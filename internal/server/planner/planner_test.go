@@ -672,6 +672,8 @@ func TestCheckRejects(t *testing.T) {
 		{"extra domain in the zone", func(in *Input) { in.Domains = []string{"lab.mesh"} }, "", "the mesh's zone"},
 		{"extra domains overlap", func(in *Input) { in.Domains = []string{"lan", "x.lan"} }, "", "inside lan"},
 		{"listen port", func(in *Input) { in.Nodes[0].ListenPort = 0 }, "vps-1", "listen port"},
+		{"spoke with a tcp port", func(in *Input) { in.Nodes[3].TCPPort = 8443 }, "nas", "only servers offer the TCP fallback"},
+		{"tcp port out of range", func(in *Input) { in.Nodes[0].TCPPort = 70000 }, "vps-1", "TCP fallback port 70000"},
 		{"bad name", func(in *Input) { in.Nodes[3].Name = "NAS box" }, "NAS box", "name"},
 		{"unknown role", func(in *Input) { in.Nodes[3].Role = "router" }, "nas", "unknown role"},
 		{"default hub", func(in *Input) { in.DefaultHub = testfix.NAS.ID }, "", "default hub"},
@@ -1008,6 +1010,61 @@ func TestFirewallRules(t *testing.T) {
 	k := mustCompute(t, topology("containers"))[testfix.VPS3.ID]
 	if k.Firewall != nil || !reflect.DeepEqual(k.Policy, CompilePolicy(topology("containers"))) {
 		t.Errorf("container-mode vps-3: firewall %+v, policy %v", k.Firewall, k.Policy != nil)
+	}
+}
+
+// A server with a TCP port offers the TCP fallback (amendment A57): it
+// listens there and opens it in firewalld, and every spoke's peer for it
+// names the port. Links between servers and phone profiles stay UDP only.
+func TestTCPFallback(t *testing.T) {
+	in := topology("full")
+	in.Nodes[0].TCPPort = 8443 // vps-1
+	out := mustCompute(t, in)
+	tcpOf := func(c proto.NodeConfig, name string) int {
+		t.Helper()
+		for _, p := range c.Peers {
+			if p.Name == name {
+				return p.TCPPort
+			}
+		}
+		t.Fatalf("%s has no peer %s", c.Node.Name, name)
+		return 0
+	}
+	vps1 := out[testfix.VPS1.ID]
+	want := []proto.FWRule{
+		{Zone: proto.ZoneMesh, Proto: proto.ProtoAll, Source: testfix.MeshCIDR, Note: "segmentation: the policy decides"},
+		{Zone: proto.ZonePublic, Proto: "tcp", Port: 8443, Note: "wireguard over tls (tcp fallback)"},
+		{Zone: proto.ZonePublic, Proto: "udp", Port: proto.DefaultListenPort, Note: "wireguard"},
+	}
+	if vps1.Interface.TCPPort != 8443 || !slices.Equal(vps1.Firewall.Rules, want) {
+		t.Fatalf("vps-1: tcp port %d, firewall rules %+v", vps1.Interface.TCPPort, vps1.Firewall.Rules)
+	}
+	if vps2 := out[testfix.VPS2.ID]; vps2.Interface.TCPPort != 0 || tcpOf(vps2, "vps-1") != 0 {
+		t.Fatalf("vps-2 offers no fallback and reaches vps-1 by UDP: %+v", vps2)
+	}
+	for _, id := range []int64{testfix.NAS.ID, testfix.Laptop.ID} {
+		c := out[id]
+		if tcpOf(c, "vps-1") != 8443 || tcpOf(c, "vps-2") != 0 || tcpOf(c, "vps-3") != 0 {
+			t.Fatalf("%s's peers: %+v", c.Node.Name, c.Peers)
+		}
+	}
+	for _, p := range out[testfix.Phone.ID].Peers {
+		if p.TCPPort != 0 {
+			t.Fatalf("a phone profile has no TCP fallback: %+v", p)
+		}
+	}
+	for id, c := range out {
+		if err := c.Validate(); err != nil {
+			t.Errorf("config of node %d: %v", id, err)
+		}
+	}
+	// A container-mode server listens too; its host publishes the port, so
+	// there is no firewalld rule.
+	in = topology("containers")
+	in.Nodes[2].TCPPort = 8443 // vps-3
+	k := mustCompute(t, in)[testfix.VPS3.ID]
+	if k.Interface.TCPPort != 8443 || k.Firewall != nil {
+		t.Fatalf("container-mode vps-3: tcp port %d, firewall %+v", k.Interface.TCPPort, k.Firewall)
 	}
 }
 

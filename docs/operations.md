@@ -12,6 +12,7 @@ place, WireGuard there is not yet. Every command and flag is in
 - [2. Enroll the server nodes](#2-enroll-the-server-nodes)
 - [3. Swarm over the mesh](#3-swarm-over-the-mesh)
 - [4. Spokes and exits](#4-spokes-and-exits)
+  - [Networks that block WireGuard](#networks-that-block-wireguard)
   - [Container mode](#container-mode)
 - [5. Day to day](#5-day-to-day)
   - [Start, stop and remove an agent](#start-stop-and-remove-an-agent)
@@ -314,6 +315,24 @@ if no heartbeat is answered within 60 s of applying it, the agent puts the previ
 The node then shows `rolled back` (red on the dashboard; `node show` says why) and stays on the
 old config until the server's config changes again. Fix what cut it off, then make the next
 change -- or roll back to a good version in the UI.
+
+### Networks that block WireGuard
+
+Some networks let one WireGuard exchange through and then drop the flow: deep packet inspection
+on an office or guest VLAN. A spoke there has no tunnel, whichever UDP port the server listens
+on. A server can offer the TCP fallback (amendment A57): WireGuard carried over TLS on a TCP port
+of its own, which such networks pass like any HTTPS connection.
+
+```
+meshctl node set vps-1 --tcp-port 8443
+```
+
+(or the TCP fallback port in the server's section of its page in the web UI; `--tcp-port 0`
+turns it off). Pick a port nothing else on the host listens on. A host-mode server opens it in
+firewalld's public zone itself (`firewall-cmd --list-ports` shows `8443/tcp`); a cloud firewall
+in front of the VPS must let it in too. A container-mode server's compose file and Swarm service
+publish it beside the UDP port, so recreate its container after setting it. Every spoke's peer
+for that server then carries the port.
 
 ### Container mode
 

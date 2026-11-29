@@ -388,6 +388,7 @@ meshctl node add <name> [flags]
 | `--mode` | `host` | host (WireGuard on the host) or container (in the agent's container: only its containers are on the mesh) |
 | `--mtu` | `0` | interface MTU (default: the mesh default, 1420) |
 | `--role` |  | server, spoke or phone (required) |
+| `--tcp-port` | `0` | servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (default: none) |
 
 ## meshctl node disable
 
@@ -462,7 +463,7 @@ meshctl node rm <name> [flags]
 
 ## meshctl node set
 
-Change a node's endpoint, hub, exit, keepalive, MTU, container network, mesh IP or groups.
+Change a node's endpoint, ports, hub, exit, keepalive, MTU, container network, mesh IP or groups.
 
 ```
 meshctl node set <name> [flags]
@@ -487,6 +488,7 @@ meshctl node set <name> [flags]
 | `--mesh-ip` |  | move the node to another mesh IP in the mesh (its peers, DNS name and agent follow) |
 | `--mesh-ip6` |  | move the node to another IPv6 mesh address in the mesh's IPv6 prefix |
 | `--mtu` | `0` | interface MTU |
+| `--tcp-port` | `0` | servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (0 turns it off) |
 
 ## meshctl node show
 

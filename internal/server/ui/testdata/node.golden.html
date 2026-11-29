@@ -45,6 +45,7 @@
 <tr><th>Role</th><td>server</td></tr>
 <tr><th>Mesh IP</th><td><span class="copy">10.77.0.1</span></td></tr>
 <tr><th>Endpoint</th><td><span class="copy">203.0.113.10:51820</span></td></tr>
+<tr><th>TCP fallback</th><td>off</td></tr>
 <tr><th>Host</th><td>vps-1.example.com (linux/amd64)</td></tr>
 <tr><th>Agent</th><td>v1.0.0, kernel WireGuard</td></tr>
 <tr><th>Config version</th><td>applied v4, current v5</td></tr>
@@ -70,6 +71,7 @@
 <label data-show="ip_family!=ipv6">Endpoint <input name="endpoint" value="203.0.113.10:51820" placeholder="203.0.113.10:51820"></label>
 <label data-show="ip_family!=ipv4">Endpoint (IPv6) <input name="endpoint6" value="" placeholder="optional: [2001:db8::10]:51820"></label>
 <label>Listen port <input name="listen_port" value="51820" required inputmode="numeric" pattern="[0-9]{1,5}" title="a port number, 1 to 65535"></label>
+<label>TCP fallback port <input name="tcp_port" value="" inputmode="numeric" pattern="[0-9]{1,5}" title="a TCP port number, 1 to 65535; empty for off" placeholder="off"></label>
 <label><input type="checkbox" name="can_exit"> Can be an internet exit</label>
 </fieldset>
 <fieldset class="section"><legend>Containers</legend>

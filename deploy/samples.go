@@ -66,6 +66,9 @@ type SampleParams struct {
 	Network, Range, Gateway, Agent string
 	Network6, Range6, Gateway6     string
 	ListenPort, PublishPort        int
+	// TCPPort is a container-mode server's TCP fallback port, published
+	// as is; 0 publishes none (amendment A57).
+	TCPPort int
 }
 
 // Sample is one way to run a node, ready to show.
@@ -127,6 +130,9 @@ func (p SampleParams) check(kind string) error {
 	if p.Server && p.Container {
 		keep(validate.Port("listen_port", p.ListenPort))
 		keep(validate.Port("publish_port", p.PublishPort))
+		if p.TCPPort != 0 {
+			keep(validate.Port("tcp_port", p.TCPPort))
+		}
 	}
 	return errors.Join(errs...)
 }

@@ -554,6 +554,20 @@ func TestNodeLifecycle(t *testing.T) {
 	if n.MTU != 1380 || n.CanExit {
 		t.Fatalf("after edit %+v (an unticked box clears can_exit)", n)
 	}
+	// A server's TCP fallback port (amendment A57): a number turns it on,
+	// an empty field off, anything else is refused and changes nothing.
+	edit := url.Values{"endpoint": {"203.0.113.10:51820"}, "listen_port": {"51820"}, "mtu": {"1380"}, "tcp_port": {"8443"}}
+	if w := post("/m/default/nodes/vps-1", edit); w.Code != http.StatusOK || r.nodes()[0].TCPPort != 8443 {
+		t.Fatalf("tcp fallback on = %d, port %d", w.Code, r.nodes()[0].TCPPort)
+	}
+	edit.Set("tcp_port", "8443x")
+	if w := post("/m/default/nodes/vps-1", edit); !strings.Contains(w.Body.String(), "must be a number") || r.nodes()[0].TCPPort != 8443 {
+		t.Fatalf("a bad tcp port = %d, port %d\n%s", w.Code, r.nodes()[0].TCPPort, w.Body)
+	}
+	edit.Set("tcp_port", "")
+	if w := post("/m/default/nodes/vps-1", edit); w.Code != http.StatusOK || r.nodes()[0].TCPPort != 0 {
+		t.Fatalf("tcp fallback off = %d, port %d", w.Code, r.nodes()[0].TCPPort)
+	}
 	for _, step := range []string{"disable", "enable"} {
 		if w := post("/m/default/nodes/vps-1/"+step, url.Values{}); w.Code != http.StatusOK {
 			t.Fatalf("%s = %d", step, w.Code)

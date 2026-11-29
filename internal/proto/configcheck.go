@@ -63,6 +63,13 @@ func (c *NodeConfig) Validate() error {
 			}
 			add(err)
 		}
+		if p.TCPPort != 0 {
+			_, err := validate.Port(field+".tcp_port", p.TCPPort)
+			if err == nil && p.Endpoint == "" {
+				err = fmt.Errorf("%s.tcp_port: needs an endpoint, whose address the TCP fallback dials", field)
+			}
+			add(err)
+		}
 		if len(p.AllowedIPs) == 0 {
 			add(fmt.Errorf("%s.allowed_ips: must not be empty", field))
 		}
@@ -143,6 +150,15 @@ func (i Interface) validate() error {
 	}
 	if i.ListenPort != nil {
 		if _, err := validate.Port("interface.listen_port", *i.ListenPort); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if i.TCPPort != 0 {
+		_, err := validate.Port("interface.tcp_port", i.TCPPort)
+		if err == nil && i.ListenPort == nil {
+			err = errors.New("interface.tcp_port: needs a listen_port to hand WireGuard to")
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}

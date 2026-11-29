@@ -94,6 +94,12 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 	firewalled := testfix.ServerConfig()
 	firewalled.Firewall.Rules[0] = proto.FWRule{Zone: proto.ZoneMesh, Proto: proto.ProtoAll, Source: testfix.MeshCIDR, Note: "the policy decides"}
 	firewalled.Policy = testfix.Policy()
+	// The TCP fallback (amendment A57): a server that offers it, a spoke
+	// whose hub peer names it.
+	offering := testfix.ServerConfig()
+	offering.Interface.TCPPort = 8443
+	reaching := testfix.SpokeConfig("")
+	reaching.Peers[0].TCPPort = 8443
 	for name, c := range map[string]proto.NodeConfig{
 		"golden":                     goldenConfig(),
 		"testfix server":             testfix.ServerConfig(),
@@ -107,6 +113,8 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 		"dual-stack spoke, exit":     testfix.DualSpokeConfig(testfix.VPS2.Name),
 		"IPv6-only spoke":            v6only(),
 		"containers with IPv6":       withContainers6(),
+		"server offering tcp":        offering,
+		"spoke with a tcp fallback":  reaching,
 	} {
 		c := c
 		if err := c.Validate(); err != nil {
@@ -149,6 +157,14 @@ func TestValidateRejects(t *testing.T) {
 			c.Peers[0].Endpoint, c.Peers[0].Fallback = "", "[2001:db8::11]:51820"
 		}, "other address family"},
 		{"IPv6 allowed ip host bits", func(c *proto.NodeConfig) { c.Peers[0].AllowedIPs = []string{"fd10:77::2/64"} }, "host bits"},
+		{"tcp port out of range", func(c *proto.NodeConfig) { c.Interface.TCPPort = 70000 }, "interface.tcp_port"},
+		{"tcp port without a listen port", func(c *proto.NodeConfig) {
+			c.Interface.ListenPort, c.Interface.TCPPort = nil, 8443
+		}, "needs a listen_port"},
+		{"peer tcp port out of range", func(c *proto.NodeConfig) { c.Peers[0].TCPPort = -1 }, "peers[0].tcp_port"},
+		{"peer tcp port without an endpoint", func(c *proto.NodeConfig) {
+			c.Peers[0].Endpoint, c.Peers[0].TCPPort = "", 8443
+		}, "needs an endpoint"},
 		{"exit6 on a non-exit", func(c *proto.NodeConfig) { c.Firewall.Exit6 = testfix.MeshCIDR6 }, "not an exit"},
 		{"exit6 garbage", func(c *proto.NodeConfig) { c.Firewall.ExitGateway, c.Firewall.Exit6 = true, "10.77.0.0/16" }, "firewall.exit6"},
 		{"exit choice", func(c *proto.NodeConfig) { c.Exit = &proto.Exit{Choices: []string{"vps-2;reboot"}} }, "exit.choices[0]"},

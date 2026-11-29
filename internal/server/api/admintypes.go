@@ -59,6 +59,9 @@ type NodeInfo struct {
 	Family           string `json:"ip_family"`
 	Endpoint6        string `json:"endpoint6,omitempty"`
 	ContainerSubnet6 string `json:"container_subnet6,omitempty"`
+	// TCPPort is a server's TCP fallback port, 0 while it offers none
+	// (amendment A57).
+	TCPPort int `json:"tcp_port,omitempty"`
 	// HostFamilies are the families its agent reported the host can use;
 	// empty when it has not said.
 	HostFamilies []string `json:"host_families,omitempty"`
@@ -121,6 +124,9 @@ type NodeAddRequest struct {
 	IP6         string `json:"ip6,omitempty"`
 	Endpoint6   string `json:"endpoint6,omitempty"`
 	Containers6 bool   `json:"containers6,omitempty"`
+	// TCPPort is a server's TCP port for WireGuard over TLS, where spokes
+	// whose UDP is blocked reach it; 0 offers none (amendment A57).
+	TCPPort int `json:"tcp_port,omitempty"`
 }
 
 // NodeSetRequest is PATCH /admin/v1/nodes/{name}: only non-nil fields
@@ -150,6 +156,9 @@ type NodeSetRequest struct {
 	MeshIP6     *string `json:"mesh_ip6,omitempty"`
 	Endpoint6   *string `json:"endpoint6,omitempty"`
 	Containers6 *bool   `json:"containers6,omitempty"`
+	// TCPPort sets a server's TCP fallback port; 0 turns it off (amendment
+	// A57).
+	TCPPort *int `json:"tcp_port,omitempty"`
 }
 
 // Enrollment is a freshly issued join token and the commands that use it.
@@ -211,7 +220,8 @@ type PhoneProfile struct {
 // names Gateway as its resolver; a Swarm service, whose tasks run on
 // several nodes, names Resolvers, the server nodes' mesh IPs, with Zone as
 // its search domain either way. A container-mode server publishes
-// PublishPort/udp on its host to ListenPort, the agent's.
+// PublishPort/udp on its host to ListenPort, the agent's, and TCPPort/tcp,
+// its TCP fallback, when it offers one (amendment A57).
 type ContainerNetwork struct {
 	Name        string   `json:"name"`
 	BridgeName  string   `json:"bridge_name"`
@@ -230,6 +240,7 @@ type ContainerNetwork struct {
 	Gateway6    string   `json:"gateway6,omitempty"`
 	PublishPort int      `json:"publish_port,omitempty"`
 	ListenPort  int      `json:"listen_port,omitempty"`
+	TCPPort     int      `json:"tcp_port,omitempty"`
 }
 
 // NodeDetail is GET /admin/v1/nodes/{name}: the node, what the server

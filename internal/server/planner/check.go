@@ -98,6 +98,13 @@ func Check(in Input) []Problem {
 		if n.Role == proto.RoleServer && (n.ListenPort < 1 || n.ListenPort > 65535) {
 			errf(n.Name, "listen port %d is outside 1-65535", n.ListenPort)
 		}
+		switch {
+		case n.TCPPort == 0:
+		case n.Role != proto.RoleServer:
+			errf(n.Name, "only servers offer the TCP fallback; set its tcp port to 0")
+		case n.TCPPort < 1 || n.TCPPort > 65535:
+			errf(n.Name, "TCP fallback port %d is outside 1-65535", n.TCPPort)
+		}
 		if n.CanExit && n.Role != proto.RoleServer {
 			errf(n.Name, "only servers can be an exit")
 		}

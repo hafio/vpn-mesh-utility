@@ -32,6 +32,7 @@
 <label data-show="ip_family!=ipv6">Endpoint <input name="endpoint" value="{{.Endpoint}}" placeholder="detected at join, or 203.0.113.10:51820"></label>
 <label data-show="ip_family!=ipv4">Endpoint (IPv6) <input name="endpoint6" value="{{.Endpoint6}}" placeholder="optional: [2001:db8::10]:51820"></label>
 <label>Listen port <input name="listen_port" value="{{.ListenPort}}" inputmode="numeric" pattern="[0-9]{1,5}" title="a port number, 1 to 65535" placeholder="the mesh's default"></label>
+<label>TCP fallback port <input name="tcp_port" value="{{.TCPPort}}" inputmode="numeric" pattern="[0-9]{1,5}" title="a TCP port number, 1 to 65535; empty for off" placeholder="off"></label>
 <label data-show="mode=host"><input type="checkbox" name="can_exit"{{if .CanExit}} checked{{end}}> Can be an internet exit</label>
 <p class="hint" data-show="mode=container">In a container the agent cannot see the host's public address: give the endpoint, with the UDP port the host publishes.</p>
 </fieldset>

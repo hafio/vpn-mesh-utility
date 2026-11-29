@@ -3,6 +3,7 @@ package export
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -161,6 +162,45 @@ func dualSnapshot() store.Snapshot {
 		ListenPort: 51820, Keepalive: 25, MTU: 1420})
 	s.DNS = append(s.DNS, store.DNSRecord{ID: 2, Name: "printer", IP6: "fd10:77::1:200"})
 	return s
+}
+
+// A server's TCP fallback port (amendment A57) is in an export only when
+// set, survives the round trip, and is held to a port's range.
+func TestTCPPortExport(t *testing.T) {
+	var b bytes.Buffer
+	if err := Write(&b, FromSnapshot(snapshot())); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "tcp_port") {
+		t.Fatalf("an export without the fallback names it:\n%s", b.String())
+	}
+	in := snapshot()
+	in.Nodes[1].TCPPort = 8443
+	b.Reset()
+	if err := Write(&b, FromSnapshot(in)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "tcp_port: 8443") {
+		t.Fatalf("export lacks the tcp port:\n%s", b.String())
+	}
+	d, err := Read(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ToSnapshot(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(got.Nodes, func(n store.SnapNode) bool { return n.Name == in.Nodes[1].Name }); i < 0 || got.Nodes[i].TCPPort != 8443 {
+		t.Fatalf("round trip lost the tcp port: %+v", got.Nodes)
+	}
+	for _, port := range []int{-1, 70000} {
+		d := FromSnapshot(in)
+		d.Nodes[0].TCPPort = port
+		if _, err := ToSnapshot(d); err == nil || !strings.Contains(err.Error(), "tcp_port") {
+			t.Errorf("tcp port %d: ToSnapshot = %v", port, err)
+		}
+	}
 }
 
 func TestDualStackExport(t *testing.T) {

@@ -131,6 +131,9 @@ type Node struct {
 	// NoIPv4 and NoIPv6 say the node's agent reported that its host cannot
 	// use that family (M8): the plan leaves it out for the node (usable).
 	NoIPv4, NoIPv6 bool
+	// TCPPort is a server's TCP fallback port, 0 while it offers none
+	// (amendment A57).
+	TCPPort int
 }
 
 // fam is a set of address families.
@@ -480,7 +483,7 @@ func (p *plan) server(n Node) proto.NodeConfig {
 	port := n.ListenPort
 	c := proto.NodeConfig{
 		Node:      proto.Self{ID: n.ID, Name: n.Name, Role: n.Role, Slot: p.in.Slot},
-		Interface: proto.Interface{Address: n.address(), Address6: n.address6(), ListenPort: &port, MTU: n.MTU},
+		Interface: proto.Interface{Address: n.address(), Address6: n.address6(), ListenPort: &port, MTU: n.MTU, TCPPort: n.TCPPort},
 		Peers:     []proto.Peer{},
 	}
 	for _, s := range p.servers {
@@ -538,6 +541,9 @@ func (p *plan) server(n Node) proto.NodeConfig {
 	// The containers' bridge forwards to and from wg0 like a relay.
 	if n.Containers.IsValid() {
 		fw.Bridge, fw.Relay = p.in.Slot.Bridge(), true
+	}
+	if n.TCPPort != 0 {
+		fw.Rules = append(fw.Rules, proto.FWRule{Zone: proto.ZonePublic, Proto: "tcp", Port: n.TCPPort, Note: "wireguard over tls (tcp fallback)"})
 	}
 	// The policy decides what crosses the mesh zone: the zone lets the
 	// whole mesh through to it, and the policy's table drops what it does
@@ -730,7 +736,7 @@ func (p *plan) spoke(n Node) proto.NodeConfig {
 		}
 		c.Peers = append(c.Peers, proto.Peer{
 			Name: s.Name, PublicKey: s.WGPubKey, Endpoint: primary, Fallback: fallback,
-			AllowedIPs: sortPrefixes(allowed), Keepalive: n.Keepalive,
+			AllowedIPs: sortPrefixes(allowed), Keepalive: n.Keepalive, TCPPort: s.TCPPort,
 		})
 	}
 	sortPeers(c.Peers)

@@ -89,6 +89,10 @@ type Interface struct {
 	MTU        int  `json:"mtu"`
 	// FwMark is set on spokes, which may switch to exit mode at any time.
 	FwMark int `json:"fwmark,omitempty"`
+	// TCPPort is set on a server that offers the TCP fallback (amendment
+	// A57): its agent takes WireGuard over TLS on this TCP port and hands
+	// it to ListenPort.
+	TCPPort int `json:"tcp_port,omitempty"`
 }
 
 // Peer is one WireGuard peer of the node.
@@ -104,6 +108,11 @@ type Peer struct {
 	// it has one the node may use (M8): the agent turns to it when Endpoint
 	// gets no handshake.
 	Fallback string `json:"fallback,omitempty"`
+	// TCPPort is the server's TCP fallback port, when it offers one
+	// (amendment A57): when neither Endpoint nor Fallback gets a
+	// handshake, the agent carries WireGuard over TLS to Endpoint's
+	// address on this port.
+	TCPPort int `json:"tcp_port,omitempty"`
 }
 
 // Exit is a spoke's internet-exit selection.

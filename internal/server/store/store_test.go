@@ -77,8 +77,8 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if v != 12 {
-			t.Errorf("schema version = %d, want 12", v)
+		if v != 13 {
+			t.Errorf("schema version = %d, want 13", v)
 		}
 		cidr, err := t2.Setting(SettingMeshCIDR)
 		if err != nil {
@@ -236,6 +236,68 @@ func TestNodeDualStackColumns(t *testing.T) {
 	})
 }
 
+// A server's TCP fallback port (amendment A57): 0 by default, written by
+// insert and update, refused out of range, absent from a snapshot while 0,
+// and restored from one.
+func TestNodeTCPPort(t *testing.T) {
+	s, _, _ := openTest(t)
+	insertTopology(t, s)
+	var snap Snapshot
+	tx(t, s, func(t2 *MeshTx) error {
+		vps1 := mustNode(t, t2, "vps-1")
+		if vps1.TCPPort != 0 {
+			t.Errorf("default tcp port %d", vps1.TCPPort)
+		}
+		if b, _ := mustSnapshot(t, t2).Encode(); strings.Contains(string(b), "tcp_port") {
+			t.Errorf("a mesh without the fallback has no tcp_port in its snapshot:\n%s", b)
+		}
+		vps1.TCPPort = 8443
+		if err := t2.UpdateNode(vps1); err != nil {
+			return err
+		}
+		four := Node{Name: "vps-4", Role: "server", MeshIP: "10.77.0.4", TCPPort: 9443}
+		if err := t2.InsertNode(&four); err != nil {
+			return err
+		}
+		if got := mustNode(t, t2, "vps-4"); got.TCPPort != 9443 {
+			t.Errorf("inserted tcp port %d", got.TCPPort)
+		}
+		bad := mustNode(t, t2, "vps-2")
+		bad.TCPPort = 70000
+		if err := t2.UpdateNode(bad); err == nil {
+			t.Error("the schema took tcp port 70000")
+		}
+		snap = mustSnapshot(t, t2)
+		return nil
+	})
+	tx(t, s, func(t2 *MeshTx) error {
+		vps1 := mustNode(t, t2, "vps-1")
+		vps1.TCPPort = 0
+		if err := t2.UpdateNode(vps1); err != nil {
+			return err
+		}
+		if err := t2.DeleteNode(mustNode(t, t2, "vps-4").ID); err != nil {
+			return err
+		}
+		if err := t2.Restore(snap); err != nil {
+			return err
+		}
+		if a, b := mustNode(t, t2, "vps-1"), mustNode(t, t2, "vps-4"); a.TCPPort != 8443 || b.TCPPort != 9443 {
+			t.Errorf("after restore: vps-1 %d, vps-4 %d", a.TCPPort, b.TCPPort)
+		}
+		return nil
+	})
+}
+
+func mustSnapshot(t *testing.T, t2 *MeshTx) Snapshot {
+	t.Helper()
+	snap, err := t2.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
 func mustNode(t *testing.T, t2 *MeshTx, name string) Node {
 	t.Helper()
 	n, err := t2.NodeByName(name)
@@ -257,8 +319,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	defer s2.Close()
 	tx(t, s2, func(t2 *MeshTx) error {
 		v, err := t2.SchemaVersion()
-		if v != 12 {
-			t.Errorf("schema version after reopen = %d, want 12", v)
+		if v != 13 {
+			t.Errorf("schema version after reopen = %d, want 13", v)
 		}
 		return err
 	})

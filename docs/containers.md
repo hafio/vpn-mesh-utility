@@ -522,6 +522,10 @@ services:
     ports: ["51820:51820/udp"]
 ```
 
+A server node with a TCP fallback port (`node set hub4 --tcp-port 8443`, amendment A57) publishes
+that TCP port too, the same on the host: `ports: ["51820:51820/udp", "8443:8443/tcp"]`; its
+compose and Swarm samples carry it.
+
 The capabilities act in the agent's namespace only; the host's network is untouched. Swarm
 services attach to the swarm-scoped network. The agent itself may be a Swarm service too, where
 Swarm does not run over this mesh, with the host's WireGuard module, pinned to its host by its
@@ -784,7 +788,7 @@ containers for SELinux may refuse the agent the socket; the same setting is the 
 | --- | --- | --- |
 | control plane | nothing (uid 65532, no capability, read-only root) | it only serves https behind a proxy |
 | client node on the host network | uid 0, `network_mode: host` / `hostNetwork`, `NET_ADMIN`, `NET_BIND_SERVICE`, `/dev/net/tun`, a host data directory | its interface, routes and DNS are the host's |
-| container-mode agent | uid 0, `NET_ADMIN`, `NET_BIND_SERVICE`, `/dev/net/tun`, the two (five with IPv6) sysctls, the runtime's socket, a published UDP port on a server node | all in its own namespace, except the socket |
+| container-mode agent | uid 0, `NET_ADMIN`, `NET_BIND_SERVICE`, `/dev/net/tun`, the two (five with IPv6) sysctls, the runtime's socket, a published UDP port on a server node (and its TCP fallback port, A57) | all in its own namespace, except the socket |
 | a node's Swarm service | as its compose sample, but no `/dev/net/tun` (kernel WireGuard), the host network as the external network `host`, a UDP port published in host mode, and no `no-new-privileges`, which a stack cannot set; the global service mounts `/etc/meshctl` read-only for its token | Swarm has no device mapping and no security options |
 
 Every compose sample keeps `privileged: false`, drops every capability first, sets

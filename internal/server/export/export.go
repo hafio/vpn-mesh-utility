@@ -75,6 +75,9 @@ type Node struct {
 	Family           string `yaml:"ip_family,omitempty"`
 	Endpoint6        string `yaml:"endpoint6,omitempty"`
 	ContainerSubnet6 string `yaml:"container_subnet6,omitempty"`
+	// TCPPort is a server's TCP fallback port (amendment A57); empty for
+	// none.
+	TCPPort int `yaml:"tcp_port,omitempty"`
 }
 
 // DNSRecord is a custom record pointing at a node (by name) or a fixed IP
@@ -112,6 +115,7 @@ func FromSnapshot(s store.Snapshot) Document {
 			OS: n.OS, Arch: n.Arch, Hostname: n.Hostname, WGBackend: n.WGBackend, CreatedAt: n.CreatedAt,
 			Mode: n.Mode, ContainerSubnet: n.ContainerSubnet,
 			MeshIP6: n.MeshIP6, Family: n.Family, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6,
+			TCPPort: n.TCPPort,
 		})
 	}
 	sort.Slice(d.Nodes, func(i, j int) bool { return d.Nodes[i].ID < d.Nodes[j].ID })
@@ -209,6 +213,10 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 		}
 		_, err = validate.Port(f+".listen_port", n.ListenPort)
 		bad(err)
+		if n.TCPPort != 0 {
+			_, err = validate.Port(f+".tcp_port", n.TCPPort)
+			bad(err)
+		}
 		_, err = validate.IntRange(f+".keepalive", n.Keepalive, 0, 3600)
 		bad(err)
 		_, err = validate.IntRange(f+".mtu", n.MTU, proto.MinMTU, proto.MaxMTU)
@@ -265,6 +273,7 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 			OS: n.OS, Arch: n.Arch, Hostname: n.Hostname, WGBackend: n.WGBackend, CreatedAt: n.CreatedAt,
 			Mode: n.Mode, ContainerSubnet: n.ContainerSubnet,
 			MeshIP6: n.MeshIP6, Family: n.Family, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6,
+			TCPPort: n.TCPPort,
 		})
 	}
 

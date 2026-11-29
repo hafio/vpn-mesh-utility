@@ -176,8 +176,8 @@ func checkComposeSample(t *testing.T, doc map[string]any) int {
 			t.Errorf("%s: no %s volume; a node needs the host's machine id", name, machineID)
 		}
 		for _, p := range list(svc["ports"]) {
-			if control && !strings.HasPrefix(p, "127.0.0.1:") || !control && !strings.HasSuffix(p, "/udp") {
-				t.Errorf("%s: port %s (the control plane on loopback behind a proxy, a node its WireGuard port)", name, p)
+			if control && !strings.HasPrefix(p, "127.0.0.1:") || !control && !strings.HasSuffix(p, "/udp") && !tcpFallback(p) {
+				t.Errorf("%s: port %s (the control plane on loopback behind a proxy, a node its WireGuard port and TCP fallback)", name, p)
 			}
 		}
 		for k, v := range env {
@@ -187,6 +187,14 @@ func checkComposeSample(t *testing.T, doc map[string]any) int {
 		}
 	}
 	return n
+}
+
+// tcpFallback reports whether a compose port publishes a server's TCP
+// fallback (amendment A57): one TCP port, the same on the host and in the
+// container.
+func tcpFallback(p string) bool {
+	host, inside, ok := strings.Cut(strings.TrimSuffix(p, "/tcp"), ":")
+	return ok && strings.HasSuffix(p, "/tcp") && host == inside && host != ""
 }
 
 // checkStackSample holds a node's Swarm services (amendment A53) to the
@@ -249,8 +257,10 @@ func checkStackSample(t *testing.T, doc map[string]any) int {
 		}
 		ports, _ := svc["ports"].([]any)
 		for _, x := range ports {
-			if p, _ := x.(map[string]any); p["protocol"] != "udp" || p["mode"] != "host" {
-				t.Errorf("%s: port %v; a node publishes its WireGuard port, UDP, in host mode", name, x)
+			p, _ := x.(map[string]any)
+			tcp := p["protocol"] == "tcp" && p["target"] == p["published"]
+			if p["protocol"] != "udp" && !tcp || p["mode"] != "host" {
+				t.Errorf("%s: port %v; a node publishes its WireGuard port, UDP, and its TCP fallback as is, in host mode", name, x)
 			}
 		}
 		for _, nw := range list(svc["networks"]) {

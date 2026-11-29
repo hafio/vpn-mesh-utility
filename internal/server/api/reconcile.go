@@ -315,7 +315,7 @@ func plannerNode(n store.Node) planner.Node {
 	p := planner.Node{
 		ID: n.ID, Name: n.Name, Role: proto.Role(n.Role), WGPubKey: n.WGPubKey, ListenPort: n.ListenPort,
 		PrimaryHub: n.PrimaryHubID, CanExit: n.CanExit, ExitVia: n.ExitVia, Keepalive: n.Keepalive,
-		MTU: n.MTU, Enrolled: n.Enrolled, Disabled: n.Disabled,
+		MTU: n.MTU, Enrolled: n.Enrolled, Disabled: n.Disabled, TCPPort: n.TCPPort,
 	}
 	if ip, err := netip.ParseAddr(n.MeshIP); err == nil {
 		p.MeshIP = ip

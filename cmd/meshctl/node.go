@@ -31,7 +31,7 @@ func nodeCommands() []command {
 		{name: "list", summary: "list the nodes and the mesh plan's warnings", setup: setupNodeList},
 		{name: "phone", args: "<name>", summary: "print a new WireGuard profile for a phone (a new key: its previous profile stops working)", setup: setupNodePhone},
 		{name: "rm", args: "<name>", summary: "remove a node; every peer drops it on the next apply", setup: nodeAction("rm")},
-		{name: "set", args: "<name>", summary: "change a node's endpoint, hub, exit, keepalive, MTU, container network, mesh IP or groups", setup: setupNodeSet},
+		{name: "set", args: "<name>", summary: "change a node's endpoint, ports, hub, exit, keepalive, MTU, container network, mesh IP or groups", setup: setupNodeSet},
 		{name: "show", args: "<name>", summary: "show a node, its container network's values, its computed config and its peers", setup: setupNodeShow},
 		{name: "token", args: "<name>", summary: "issue a new join token (revokes unused ones; cuts an enrolled node off until it joins with it)",
 			setup: nodeAction("token")},
@@ -90,6 +90,7 @@ func setupNodeAdd(fs *flag.FlagSet, e *env) action {
 	ip6 := fs.String("ip6", "", "fixed IPv6 mesh address (default: the lowest free one in the role's block, when the mesh has an IPv6 prefix)")
 	endpoint6 := fs.String("endpoint6", "", "servers: public [IPv6]:port (spokes dial it when IPv4 does not work)")
 	containers6 := fs.Bool("containers6", false, "put the containers' IPv6 on the mesh too (needs --containers or container mode)")
+	tcpPort := fs.Int("tcp-port", 0, "servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (default: none)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -102,6 +103,7 @@ func setupNodeAdd(fs *flag.FlagSet, e *env) action {
 			Name: name, Role: *role, IP: *ip, Endpoint: *endpoint, ListenPort: *listenPort, Hub: *hub,
 			CanExit: *canExit, AlwaysOn: *alwaysOn, Keepalive: *keepalive, MTU: *mtu, Mode: *mode, Containers: *containers,
 			Groups: splitComma(*groups), Family: *family, IP6: *ip6, Endpoint6: *endpoint6, Containers6: *containers6,
+			TCPPort: *tcpPort,
 		})
 		if err != nil {
 			return err
@@ -290,6 +292,9 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 		row("endpoint6", n.Endpoint6)
 		if n.Role == "server" {
 			row("listen port", strconv.Itoa(n.ListenPort))
+			if n.TCPPort != 0 {
+				row("tcp fallback", strconv.Itoa(n.TCPPort))
+			}
 			row("can exit", strconv.FormatBool(n.CanExit))
 		}
 		row("hub", n.Hub)
@@ -415,6 +420,7 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 	meshIP6 := fs.String("mesh-ip6", "", "move the node to another IPv6 mesh address in the mesh's IPv6 prefix")
 	endpoint6 := fs.String("endpoint6", "", "servers: public [IPv6]:port, or "+clearEndpoint+" to clear it")
 	containers6 := fs.Bool("containers6", false, "put the containers' IPv6 on the mesh (--containers6=false takes it off)")
+	tcpPort := fs.Int("tcp-port", 0, "servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (0 turns it off)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -455,12 +461,14 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 				req.Endpoint6 = cleared(*endpoint6, clearEndpoint)
 			case "containers6":
 				req.Containers6 = containers6
+			case "tcp-port":
+				req.TCPPort = tcpPort
 			default:
 				set-- // --data, --json, --mesh
 			}
 		})
 		if set == 0 {
-			return usagef("nothing to change; give at least one of --endpoint, --listen-port, --hub, --can-exit, --exit, --keepalive, --mtu, --containers, --mesh-ip, --groups, --family, --mesh-ip6, --endpoint6, --containers6")
+			return usagef("nothing to change; give at least one of --endpoint, --listen-port, --hub, --can-exit, --exit, --keepalive, --mtu, --containers, --mesh-ip, --groups, --family, --mesh-ip6, --endpoint6, --containers6, --tcp-port")
 		}
 		return printChange(e.stdout, e.now().Location(), *asJSON, "updated", func() (api.NodeChange, error) { return client().Set(ctx, name, req) })
 	}

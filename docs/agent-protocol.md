@@ -59,9 +59,9 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub` -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
 | `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings |
-| `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46); the answer carries its first join token, shown once (a phone gets none) |
+| `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a server's TCP fallback, A57); the answer carries its first join token, shown once (a phone gets none) |
 | `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report |
-| `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive, MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) |
+| `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive, MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a server's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
 | `DELETE /admin/v1/nodes/{name}` | remove a node |
 | `POST /admin/v1/nodes/{name}/disable` | take a node out of every peer list; its stream is closed |
 | `POST /admin/v1/nodes/{name}/enable` | put it back |
@@ -276,6 +276,13 @@ IPv6 is on the mesh add `subnet6` (a /112), `network6`, `range6`, `bridge6` and 
 IPv4-only mesh, whose configs hash as before. The server gives a new mesh a prefix at its first
 start; `PUT /admin/v1/ipv6` (above) changes or gives it up, node add and set a node's families
 and IPv6 addresses; amendment A46.
+
+**TCP fallback** (amendment A57). A server with a `tcp_port` has `interface.tcp_port` in its own
+config, and a host-mode one a `tcp` rule for it in the public zone of `firewall.rules`; every
+spoke's peer for that server carries the same `tcp_port`, beside `endpoint` and `fallback`. Links
+between servers and phone profiles have none. Both fields are absent while no server offers the
+fallback, so those configs hash as before; an agent older than A57 decodes a config with them but
+hashes it without them, so it shows as applying until it is upgraded.
 
 Its `dns` section (servers and spokes; spec S7.4, amendment A12) is the whole mesh zone: `records`
 holds one name per enrolled, enabled node and the custom records (an alias of a node that is not

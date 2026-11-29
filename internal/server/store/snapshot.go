@@ -73,6 +73,9 @@ type SnapNode struct {
 	Family           string `json:"ip_family,omitempty"`
 	Endpoint6        string `json:"endpoint6,omitempty"`
 	ContainerSubnet6 string `json:"container_subnet6,omitempty"`
+	// TCPPort is a server's TCP fallback port (amendment A57); 0 is none,
+	// so a mesh without one encodes as before.
+	TCPPort int `json:"tcp_port,omitempty"`
 }
 
 func snapNode(n Node) SnapNode {
@@ -82,7 +85,7 @@ func snapNode(n Node) SnapNode {
 		PrimaryHubID: n.PrimaryHubID, CanExit: n.CanExit, ExitVia: n.ExitVia, Keepalive: n.Keepalive,
 		MTU: n.MTU, Enrolled: n.Enrolled, Disabled: n.Disabled, OS: n.OS, Arch: n.Arch,
 		Hostname: n.Hostname, WGBackend: n.WGBackend, CreatedAt: n.CreatedAt, ContainerSubnet: n.ContainerSubnet,
-		MeshIP6: n.MeshIP6, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6,
+		MeshIP6: n.MeshIP6, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6, TCPPort: n.TCPPort,
 	}
 	if n.Mode != proto.ModeHost {
 		s.Mode = n.Mode
@@ -196,20 +199,20 @@ func (t *MeshTx) Restore(s Snapshot) error {
 			// (amendment A50).
 			_, err = t.exec(`UPDATE nodes SET name = ?, role = ?, mesh_ip = ?, endpoint = ?, listen_port = ?, can_exit = ?,
 					keepalive = ?, mtu = ?, disabled = ?, mode = ?, container_subnet = ?,
-					mesh_ip6 = ?, ip_family = ?, endpoint6 = ?, container_subnet6 = ?,
+					mesh_ip6 = ?, ip_family = ?, endpoint6 = ?, container_subnet6 = ?, tcp_port = ?,
 					primary_hub_id = NULL, exit_via = NULL
 				WHERE id = ?`, n.Name, n.Role, nullStr(n.MeshIP), n.Endpoint, n.ListenPort, boolInt(n.CanExit),
 				n.Keepalive, n.MTU, boolInt(n.Disabled), mode, n.ContainerSubnet,
-				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.ID)
+				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID)
 		} else {
 			_, err = t.exec(`INSERT INTO nodes (name, role, mesh_ip, wg_pubkey, identity_pubkey, endpoint,
 					listen_port, can_exit, keepalive, mtu, enrolled, disabled, os, arch, hostname, wg_backend,
-					mode, container_subnet, mesh_ip6, ip_family, endpoint6, container_subnet6, id, created_at, mesh_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					mode, container_subnet, mesh_ip6, ip_family, endpoint6, container_subnet6, tcp_port, id, created_at, mesh_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				n.Name, n.Role, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey), n.Endpoint,
 				n.ListenPort, boolInt(n.CanExit), n.Keepalive, n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled),
 				n.OS, n.Arch, n.Hostname, n.WGBackend, mode, n.ContainerSubnet,
-				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.ID, n.CreatedAt, t.mesh)
+				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID, n.CreatedAt, t.mesh)
 		}
 		if err != nil {
 			return fmt.Errorf("restore node %q: %w", n.Name, err)

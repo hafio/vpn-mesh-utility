@@ -32,6 +32,12 @@ services:
         published: {{.PublishPort}}
         protocol: udp
         mode: host
+{{- if .TCPPort}}
+      - target: {{.TCPPort}}
+        published: {{.TCPPort}}
+        protocol: tcp
+        mode: host
+{{- end}}
 {{- end}}
     networks: [egress, {{.NetworkName}}]
     deploy:

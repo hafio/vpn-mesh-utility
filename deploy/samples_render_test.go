@@ -119,6 +119,8 @@ func TestNodeSamples(t *testing.T) {
 	base := docSamples["box"]
 	server := base
 	server.Server, server.ListenPort, server.PublishPort = true, 51821, 51830
+	tcp := server
+	tcp.TCPPort = 8443
 	dual := base
 	dual.Network6, dual.Range6, dual.Gateway6 = "fd10:77::/64", "fd10:77::8000:8000/113", "fd10:77::8000:1"
 	hostSpoke := docSamples["nas"]
@@ -143,6 +145,8 @@ func TestNodeSamples(t *testing.T) {
 		{"container spoke", base, container, []string{"--internal", "node.labels.meshctl.default.box", "./machine-id:/etc/machine-id:ro"}},
 		{"container server", server, container,
 			[]string{`ports: ["51830:51821/udp"]`, "target: 51821", "published: 51830", "mode: host"}},
+		{"container server with the tcp fallback", tcp, container,
+			[]string{`ports: ["51830:51821/udp", "8443:8443/tcp"]`, "target: 8443", "published: 8443", "protocol: tcp"}},
 		{"container dual stack", dual, container, []string{"--ipv6 --subnet fd10:77::/64", "net.ipv6.conf.all.proxy_ndp"}},
 	} {
 		got, err := NodeSamples(c.p)
@@ -243,6 +247,7 @@ func TestSamplesRefuseHostileValues(t *testing.T) {
 			p.Network6, p.Range6, p.Gateway6 = "fd10:77::/64", "fd10:77::8000:8000/113", "x"
 		}},
 		{"publish_port", StackContainer, func(p *SampleParams) { p.Server, p.ListenPort, p.PublishPort = true, 51820, 70000 }},
+		{"tcp_port", ComposeContainer, func(p *SampleParams) { p.Server, p.ListenPort, p.PublishPort, p.TCPPort = true, 51820, 51820, -1 }},
 	} {
 		p := docSamples["box"]
 		if c.kind == ComposeHost || c.kind == StackHost {

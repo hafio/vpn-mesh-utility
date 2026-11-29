@@ -243,7 +243,7 @@ the sample to this list and forbids every other widening token, including the ho
 | network | its own namespace on two networks: an egress network and the external `meshctl-mesh` | the runtime NATs its WireGuard UDP; containers attach to the mesh network |
 | sysctls | `net.ipv4.ip_forward=1`, `net.ipv4.conf.all.proxy_arp=1`; with the containers' IPv6 also `disable_ipv6=0`, IPv6 forwarding and `proxy_ndp` | the gateway forwards and answers ARP (and neighbour discovery) for mesh addresses; all are per-namespace |
 | devices | `/dev/net/tun` unless the kernel backend | wireguard-go when the host has no module |
-| ports | one UDP port, on a server node only | the node's endpoint; nothing else is published |
+| ports | one UDP port, on a server node only; with its TCP fallback (amendment A57) also that TCP port, the same on the host | the node's endpoint and its WireGuard over TLS; nothing else is published |
 | root file system | read-only; `/tmp` is a 16 MiB tmpfs | |
 | storage | a named volume, or a host directory, at `/data` | keys and the cached config; a named volume starts as the image's `/data` (65532:0, 0770), which root writes through its group, with no `CAP_DAC_OVERRIDE` added |
 | machine id | the host's `/etc/machine-id`, read-only; on Docker Desktop for Windows a file beside the compose file holding the PC's `MachineGuid` | pins the node to its machine (amendment A50) |
@@ -327,7 +327,8 @@ network's and the bridge's names. Nodes of different meshes share a host freely.
 ## The host firewall
 
 On servers the agent creates firewalld's `mesh` zone (target DROP) bound to `wg0`, with one rule
-that accepts everything from the mesh CIDR, and udp/51820 in the public zone; what crosses the mesh
+that accepts everything from the mesh CIDR, and udp/51820 in the public zone (and the server's TCP
+fallback port, when it offers one: amendment A57); what crosses the mesh
 is the mesh firewall's to decide (below). A rule's note is display-only and never reaches
 firewall-cmd. It records what it added in `firewall.applied.json`
 and only ever removes its own rules. Every 5 minutes, and at every start, it asks firewalld again

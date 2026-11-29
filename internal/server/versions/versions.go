@@ -68,6 +68,7 @@ func fields(n store.SnapNode, names map[int64]string) [][2]string {
 		{"endpoint", n.Endpoint},
 		{"endpoint6", n.Endpoint6},
 		{"listen_port", strconv.Itoa(n.ListenPort)},
+		{"tcp_port", strconv.Itoa(n.TCPPort)},
 		{"hub", names[n.PrimaryHubID]},
 		{"can_exit", strconv.FormatBool(n.CanExit)},
 		{"exit", names[n.ExitVia]},

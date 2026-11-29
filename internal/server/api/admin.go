@@ -292,7 +292,7 @@ func containerNetwork(in planner.Input, n store.Node) *ContainerNetwork {
 		if err == nil {
 			out.PublishPort = int(ep.Port())
 		}
-		out.ListenPort = n.ListenPort
+		out.ListenPort, out.TCPPort = n.ListenPort, n.TCPPort
 	}
 	return out
 }
@@ -465,6 +465,9 @@ func (s *Nodes) Add(ctx context.Context, by Actor, req NodeAddRequest) (NodeChan
 				detail[k] = v
 			}
 		}
+		if n.TCPPort != 0 {
+			detail["tcp_port"] = n.TCPPort
+		}
 		if n.Family != proto.FamilyDual {
 			detail["ip_family"] = n.Family
 		}
@@ -542,6 +545,10 @@ func (s *Nodes) Set(ctx context.Context, by Actor, name string, req NodeSetReque
 		if req.ListenPort != nil {
 			n.ListenPort = *req.ListenPort
 			detail["listen_port"] = n.ListenPort
+		}
+		if req.TCPPort != nil {
+			n.TCPPort = *req.TCPPort
+			detail["tcp_port"] = n.TCPPort
 		}
 		if req.Hub != nil {
 			if n.PrimaryHubID, err = refID(tx, *req.Hub, "hub"); err != nil {
@@ -971,8 +978,12 @@ func newNode(req NodeAddRequest) (store.Node, netip.Addr, netip.Addr, error) {
 		keep(err)
 		n.Endpoint6 = ap.String()
 	}
-	if n.Role != string(proto.RoleServer) && (req.Endpoint != "" || req.Endpoint6 != "" || req.CanExit) {
-		keep(errors.New("endpoint, endpoint6 and can_exit apply to servers only; spokes dial out"))
+	if n.Role != string(proto.RoleServer) && (req.Endpoint != "" || req.Endpoint6 != "" || req.CanExit || req.TCPPort != 0) {
+		keep(errors.New("endpoint, endpoint6, can_exit and tcp_port apply to servers only; spokes dial out"))
+	}
+	if req.TCPPort != 0 {
+		n.TCPPort, err = validate.Port("tcp_port", req.TCPPort)
+		keep(err)
 	}
 	n.Family = proto.FamilyDual
 	if req.Family != "" {
@@ -1148,6 +1159,10 @@ func validateSet(req NodeSetRequest) error {
 		_, err := validate.Port("listen_port", *req.ListenPort)
 		check(err)
 	}
+	if req.TCPPort != nil && *req.TCPPort != 0 {
+		_, err := validate.Port("tcp_port", *req.TCPPort)
+		check(err)
+	}
 	if req.Hub != nil && *req.Hub != "" {
 		_, err := validate.Name("hub", *req.Hub)
 		check(err)
@@ -1295,6 +1310,7 @@ func nodeInfo(n store.Node, all []store.Node) NodeInfo {
 		AppliedVersion: n.AppliedVersion, InSync: n.ConfigHash != "" && n.AppliedHash == n.ConfigHash, LastSeen: n.LastSeen,
 		Mode: n.Mode, ContainerSubnet: n.ContainerSubnet, DownSince: n.DownSince,
 		MeshIP6: n.MeshIP6, Family: n.Family, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6,
+		TCPPort: n.TCPPort,
 	}
 	if n.HostFamilies != "" {
 		info.HostFamilies = strings.Split(n.HostFamilies, ",")

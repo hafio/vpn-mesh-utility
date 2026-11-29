@@ -137,6 +137,8 @@ type nodeForm struct {
 	// The IPv6 side (M8).
 	Family, IP6, Endpoint6 string
 	Containers6            bool
+	// TCPPort is a server's TCP fallback port, empty for off (A57).
+	TCPPort string
 }
 
 type nodesData struct {
@@ -201,6 +203,7 @@ func (u *ui) addNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 		Containers: r.PostFormValue("containers") != "", Groups: strings.TrimSpace(r.PostFormValue("groups")),
 		Family: r.PostFormValue("ip_family"), IP6: strings.TrimSpace(r.PostFormValue("ip6")),
 		Endpoint6: strings.TrimSpace(r.PostFormValue("endpoint6")), Containers6: r.PostFormValue("containers6") != "",
+		TCPPort: r.PostFormValue("tcp_port"),
 	}
 	req := api.NodeAddRequest{Name: f.Name, Role: f.Role, IP: f.IP, Endpoint: f.Endpoint, Hub: f.Hub, CanExit: f.CanExit, AlwaysOn: f.AlwaysOn,
 		Mode: f.Mode, Containers: f.Containers, Groups: listOf(f.Groups), Family: f.Family, IP6: f.IP6, Endpoint6: f.Endpoint6,
@@ -208,7 +211,9 @@ func (u *ui) addNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 	var err error
 	if req.ListenPort, err = atoi("listen_port", f.ListenPort); err == nil {
 		if req.Keepalive, err = atoi("keepalive", f.Keepalive); err == nil {
-			req.MTU, err = atoi("mtu", f.MTU)
+			if req.MTU, err = atoi("mtu", f.MTU); err == nil {
+				req.TCPPort, err = atoi("tcp_port", f.TCPPort)
+			}
 		}
 	}
 	var ch api.NodeChange
@@ -419,6 +424,11 @@ func (u *ui) editNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 			var port int
 			port, err = atoi("listen_port", r.PostFormValue("listen_port"))
 			req.ListenPort = &port
+		}
+		if err == nil {
+			var tcp int
+			tcp, err = atoi("tcp_port", r.PostFormValue("tcp_port"))
+			req.TCPPort = &tcp
 		}
 	} else {
 		hub := r.PostFormValue("hub")

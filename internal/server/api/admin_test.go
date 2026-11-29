@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -401,6 +402,8 @@ func TestAdminErrorCodes(t *testing.T) {
 		{"token for a disabled node", http.MethodPost, AdminNodes + "/vps-3/token", nil, 409},
 		{"set listen port 0", http.MethodPatch, AdminNodes + "/vps-1", NodeSetRequest{ListenPort: ptr(0)}, 400},
 		{"set negative keepalive", http.MethodPatch, AdminNodes + "/vps-1", NodeSetRequest{Keepalive: ptr(-1)}, 400},
+		{"set tcp port out of range", http.MethodPatch, AdminNodes + "/vps-1", NodeSetRequest{TCPPort: ptr(70000)}, 400},
+		{"set tcp port on a phone", http.MethodPatch, AdminNodes + "/phone", NodeSetRequest{TCPPort: ptr(8443)}, 409},
 		{"set bad hub name", http.MethodPatch, AdminNodes + "/vps-1", NodeSetRequest{Hub: &bad}, 400},
 		{"set bad exit name", http.MethodPatch, AdminNodes + "/vps-1", NodeSetRequest{Exit: &bad}, 400},
 		{"set endpoint with a host", http.MethodPatch, AdminNodes + "/vps-1", NodeSetRequest{Endpoint: ptr("vps.example:51820")}, 400},
@@ -410,6 +413,8 @@ func TestAdminErrorCodes(t *testing.T) {
 		{"add can_exit spoke", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", CanExit: true}, 400},
 		{"add keepalive out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", Keepalive: 5000}, 400},
 		{"add listen port out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "server", ListenPort: 70000}, 400},
+		{"add tcp port on a spoke", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", TCPPort: 8443}, 400},
+		{"add tcp port out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "server", TCPPort: 70000}, 400},
 		{"add bad hub name", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", Hub: "Bad Name"}, 400},
 		{"add bad ip", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "server", IP: "10.77.0.300"}, 400},
 		{"add not json", http.MethodPost, AdminNodes, "not an object", 400},
@@ -431,6 +436,42 @@ func TestAdminErrorCodes(t *testing.T) {
 	var l NodeList
 	if code, _ := adminCall(t, h, http.MethodGet, AdminNodes, nil, &l); code != 200 || len(l.Nodes) != 4 || h.latestVersion(t) != v {
 		t.Fatalf("refused writes changed state: %d nodes, version %d (was %d)", len(l.Nodes), h.latestVersion(t), v)
+	}
+}
+
+// A server's TCP fallback port (amendment A57) reaches its config and its
+// firewall, and 0 turns it off again.
+func TestAdminTCPFallbackPort(t *testing.T) {
+	h := newHarness(t)
+	h.seedServers(t)
+	config := func(name string) proto.NodeConfig {
+		t.Helper()
+		var d NodeDetail
+		if code, eb := adminCall(t, h, http.MethodGet, AdminNodes+"/"+name, nil, &d); code != 200 || d.Config == nil {
+			t.Fatalf("show %s: %d %s", name, code, eb.Message)
+		}
+		return *d.Config
+	}
+	var ch NodeChange
+	if code, eb := adminCall(t, h, http.MethodPatch, AdminNodes+"/vps-1", NodeSetRequest{TCPPort: ptr(8443)}, &ch); code != 200 || ch.Node.TCPPort != 8443 {
+		t.Fatalf("set tcp port: %d %s %+v", code, eb.Message, ch.Node)
+	}
+	c := config("vps-1")
+	tcp := proto.FWRule{Zone: proto.ZonePublic, Proto: "tcp", Port: 8443, Note: "wireguard over tls (tcp fallback)"}
+	if c.Interface.TCPPort != 8443 || c.Firewall == nil || !slices.Contains(c.Firewall.Rules, tcp) {
+		t.Fatalf("vps-1's config: %+v, firewall %+v", c.Interface, c.Firewall)
+	}
+	if code, eb := adminCall(t, h, http.MethodPost, AdminNodes, NodeAddRequest{Name: "vps-4", Role: "server", TCPPort: 9443}, &ch); code != 200 || ch.Node.TCPPort != 9443 {
+		t.Fatalf("add with a tcp port: %d %s %+v", code, eb.Message, ch.Node)
+	}
+	// A fresh answer: tcp_port is omitted when 0, so decoding into the
+	// last one would keep its port.
+	var off NodeChange
+	if code, eb := adminCall(t, h, http.MethodPatch, AdminNodes+"/vps-1", NodeSetRequest{TCPPort: ptr(0)}, &off); code != 200 || off.Node.TCPPort != 0 {
+		t.Fatalf("turn it off: %d %s %+v", code, eb.Message, off.Node)
+	}
+	if c := config("vps-1"); c.Interface.TCPPort != 0 || slices.Contains(c.Firewall.Rules, tcp) {
+		t.Fatalf("vps-1 still offers it: %+v, firewall %+v", c.Interface, c.Firewall.Rules)
 	}
 }
 

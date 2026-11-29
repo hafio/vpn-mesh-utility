@@ -26,7 +26,7 @@ services:
       - {{if .Windows}}./machine-id{{else}}/etc/machine-id{{end}}:/etc/machine-id:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
 {{- if .Server}}
-    ports: ["{{.PublishPort}}:{{.ListenPort}}/udp"]
+    ports: ["{{.PublishPort}}:{{.ListenPort}}/udp"{{if .TCPPort}}, "{{.TCPPort}}:{{.TCPPort}}/tcp"{{end}}]
 {{- end}}
     networks: [egress, {{.NetworkName}}]
     restart: unless-stopped

@@ -27,6 +27,7 @@
 {{- if .Node.Endpoint6}}
 <tr><th>Endpoint (IPv6)</th><td><span class="copy">{{.Node.Endpoint6}}</span></td></tr>
 {{- end}}
+<tr><th>TCP fallback</th><td>{{if .Node.TCPPort}}port {{.Node.TCPPort}}: spokes whose UDP is blocked reach it with WireGuard over TLS{{else}}off{{end}}</td></tr>
 {{- end}}
 {{- if .IsPhone}}
 <tr><th>Profile</th><td>{{.Profile}}</td></tr>
@@ -94,6 +95,7 @@
 <label data-show="ip_family!=ipv6">Endpoint <input name="endpoint" value="{{.Node.Endpoint}}" placeholder="203.0.113.10:51820"></label>
 <label data-show="ip_family!=ipv4">Endpoint (IPv6) <input name="endpoint6" value="{{.Node.Endpoint6}}" placeholder="optional: [2001:db8::10]:51820"></label>
 <label>Listen port <input name="listen_port" value="{{.Node.ListenPort}}" required inputmode="numeric" pattern="[0-9]{1,5}" title="a port number, 1 to 65535"></label>
+<label>TCP fallback port <input name="tcp_port" value="{{if .Node.TCPPort}}{{.Node.TCPPort}}{{end}}" inputmode="numeric" pattern="[0-9]{1,5}" title="a TCP port number, 1 to 65535; empty for off" placeholder="off"></label>
 {{- if not .InContainer}}
 <label><input type="checkbox" name="can_exit"{{if .Node.CanExit}} checked{{end}}> Can be an internet exit</label>
 {{- end}}

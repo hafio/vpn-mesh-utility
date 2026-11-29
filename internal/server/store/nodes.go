@@ -49,6 +49,9 @@ type Node struct {
 	Family           string
 	Endpoint6        string
 	ContainerSubnet6 string
+	// TCPPort is a server's TCP port for WireGuard over TLS, 0 while it
+	// offers none (amendment A57).
+	TCPPort int
 
 	// Written by the reconciler.
 	ConfigHash    string
@@ -79,7 +82,7 @@ const nodeCols = `id, name, role, os, arch, hostname, wg_backend, agent_version,
 	can_exit, exit_via, keepalive, mtu, enrolled, disabled, config_hash,
 	config_version, applied_version, applied_hash, last_seen, observed_ip,
 	status_json, created_at, mode, container_subnet, down_since, healthy_since,
-	mesh_ip6, ip_family, endpoint6, container_subnet6, host_families, mesh_id`
+	mesh_ip6, ip_family, endpoint6, container_subnet6, host_families, mesh_id, tcp_port`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -98,7 +101,7 @@ func scanNode(r scanner) (Node, error) {
 		&canExit, &exitVia, &n.Keepalive, &n.MTU, &enrolled, &disb, &n.ConfigHash,
 		&n.ConfigVersion, &n.AppliedVersion, &n.AppliedHash, &lastSeen, &n.ObservedIP,
 		&n.StatusJSON, &n.CreatedAt, &n.Mode, &n.ContainerSubnet, &n.DownSince, &n.HealthySince,
-		&meshIP6, &n.Family, &n.Endpoint6, &n.ContainerSubnet6, &n.HostFamilies, &n.MeshID)
+		&meshIP6, &n.Family, &n.Endpoint6, &n.ContainerSubnet6, &n.HostFamilies, &n.MeshID, &n.TCPPort)
 	if err != nil {
 		return Node{}, err
 	}
@@ -172,13 +175,13 @@ func (t *MeshTx) InsertNode(n *Node) error {
 	_, err = t.exec(`INSERT INTO nodes (id, mesh_id, name, role, mesh_ip, wg_pubkey, identity_pubkey, endpoint,
 			listen_port, primary_hub_id, can_exit, exit_via, keepalive, mtu, enrolled, disabled,
 			os, arch, hostname, wg_backend, agent_version, created_at, mode, container_subnet,
-			mesh_ip6, ip_family, endpoint6, container_subnet6)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			mesh_ip6, ip_family, endpoint6, container_subnet6, tcp_port)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.ID, n.MeshID, n.Name, n.Role, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey), n.Endpoint,
 		n.ListenPort, nullInt(n.PrimaryHubID), boolInt(n.CanExit), nullInt(n.ExitVia), n.Keepalive, n.MTU,
 		boolInt(n.Enrolled), boolInt(n.Disabled),
 		n.OS, n.Arch, n.Hostname, n.WGBackend, n.AgentVersion, n.CreatedAt, n.Mode, n.ContainerSubnet,
-		nullStr(n.MeshIP6), n.Family, n.Endpoint6, n.ContainerSubnet6)
+		nullStr(n.MeshIP6), n.Family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort)
 	if err != nil {
 		return fmt.Errorf("insert node %q: %w", n.Name, err)
 	}
@@ -207,13 +210,13 @@ func (t *Tx) UpdateNode(n Node) error {
 			endpoint = ?, listen_port = ?, primary_hub_id = ?, can_exit = ?, exit_via = ?,
 			keepalive = ?, mtu = ?, enrolled = ?, disabled = ?, os = ?, arch = ?, hostname = ?,
 			wg_backend = ?, agent_version = ?, container_subnet = ?,
-			mesh_ip6 = ?, ip_family = ?, endpoint6 = ?, container_subnet6 = ?
+			mesh_ip6 = ?, ip_family = ?, endpoint6 = ?, container_subnet6 = ?, tcp_port = ?
 		WHERE id = ?`,
 		n.Name, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey),
 		n.Endpoint, n.ListenPort, nullInt(n.PrimaryHubID), boolInt(n.CanExit), nullInt(n.ExitVia),
 		n.Keepalive, n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled), n.OS, n.Arch, n.Hostname,
 		n.WGBackend, n.AgentVersion, n.ContainerSubnet,
-		nullStr(n.MeshIP6), n.Family, n.Endpoint6, n.ContainerSubnet6, n.ID)
+		nullStr(n.MeshIP6), n.Family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID)
 	if err != nil {
 		return fmt.Errorf("update node %q: %w", n.Name, err)
 	}

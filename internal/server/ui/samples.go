@@ -39,7 +39,7 @@ func (u *ui) nodeSamples(r *http.Request, n api.NodeInfo, token string) ([]deplo
 		p.NetworkName, p.BridgeName = k.Name, k.BridgeName
 		p.Network, p.Range, p.Gateway, p.Agent = k.Network, k.Range, k.Bridge, k.Gateway
 		p.Network6, p.Range6, p.Gateway6 = k.Network6, k.Range6, k.Bridge6
-		p.ListenPort, p.PublishPort = k.ListenPort, cmp.Or(k.PublishPort, k.ListenPort)
+		p.ListenPort, p.PublishPort, p.TCPPort = k.ListenPort, cmp.Or(k.PublishPort, k.ListenPort), k.TCPPort
 	}
 	samples, err := deploy.NodeSamples(p)
 	if err != nil {
