@@ -17,6 +17,7 @@ the reason. The threat model is spec S9; the amendments that changed it are in s
 - [The host firewall](#the-host-firewall)
 - [The mesh firewall](#the-mesh-firewall)
 - [DNS](#dns)
+- [TCP fallback (internal/agent/relay)](#tcp-fallback-internalagentrelay)
 - [Changes a node asks for](#changes-a-node-asks-for)
 - [What a node sees of the others](#what-a-node-sees-of-the-others)
 - [The local UI (internal/agent/localui)](#the-local-ui-internalagentlocalui)
@@ -401,6 +402,27 @@ where it is not running. DNSSEC is off for wg0's lookups only: the mesh zone is 
 in exit mode the upstream resolvers (1.1.1.1 and 9.9.9.9 by default) validate. An agent in a
 network namespace other than the host's does not register at all, since resolved would apply its
 interface index to one of the host's interfaces.
+
+## TCP fallback (internal/agent/relay)
+
+A server with a TCP fallback port (amendment A57) takes TLS on that port and hands what arrives
+to its own WireGuard on 127.0.0.1; nothing else listens there. TLS is camouflage, not a security
+layer: the certificate is self-signed, made when the agent first listens and never written to
+disk, and spokes do not check it. WireGuard inside authenticates the hub and encrypts every
+packet, so whoever intercepts the TLS sees what a UDP observer sees without it -- sizes and
+timing, never content -- and can pose as neither end.
+
+A connection must finish the TLS handshake and send the 4-byte hello within 10 s; after that each
+frame must be a size WireGuard sends (32 bytes up to the largest MTU plus 32), or the connection
+is closed before anything reaches WireGuard. A spoke that sends no frame for 3 minutes is closed
+(its keepalive sends one far more often). At most 256 connections are open at once; more are
+closed as they arrive, logged once until a slot frees. A scanner that finds the port gets a TLS
+handshake and nothing more: WireGuard answers only datagrams its keys verify.
+
+On a spoke the fallback's socket is on 127.0.0.1 and takes datagrams from the local WireGuard's
+port only. Its TLS connection leaves the host past the tunnel: with the fwmark exit mode's rules
+let past on Linux (which needs the CAP_NET_ADMIN the agent already holds), bound to the default
+route's interface on Windows.
 
 ## Changes a node asks for
 
