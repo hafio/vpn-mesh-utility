@@ -1,7 +1,7 @@
 # meshctl
 
-A self-hosted, single-binary WireGuard mesh for a small fleet: three VPS servers that run
-Docker Swarm over the mesh, a NAS behind CGNAT, laptops that pick which server their internet
+A self-hosted, single-binary WireGuard mesh for a small fleet: three VPS hubs that run
+Docker Swarm over the mesh, a NAS behind CGNAT, laptops that pick which hub their internet
 traffic exits from, and phones that join by QR code. One binary is the server (source of truth,
 web UI, agent API), the agent on every node, and the CLI.
 
@@ -20,7 +20,7 @@ for other tools to use.
 ## Status
 
 **Pre-release.** Delivery follows the milestones in [docs/spec.md](docs/spec.md) S15.
-M1 (server via CLI, agent join/run, kernel WireGuard, the server full mesh with its firewalld
+M1 (server via CLI, agent join/run, kernel WireGuard, the hub full mesh with its firewalld
 zone) and M2 (the web UI with password + TOTP sign-in, versions and rollback, audit, users,
 import/export) are implemented. M3 has Linux spokes, relaying, `meshctl exit`, safe apply, the
 userspace WireGuard backend and the NAS container. M4 so far has the
@@ -39,11 +39,11 @@ one node's), which the agent reads from the runtime's socket, and extra DNS doma
 across the mesh. When a hub goes down, the server moves the pairs it relays to another hub and
 back once it returns (relay failover). The mesh firewall (M7, in progress) segments the mesh:
 groups (`meshctl node add --groups`), zones, address and service objects and ordered policies,
-enforced by every server in an nftables table of its own, edited on the web UI's Firewall page or
+enforced by every hub in an nftables table of its own, edited on the web UI's Firewall page or
 with `meshctl firewall`; a mesh starts with one `allow-all` policy. A policy may be scheduled (days
-and a window, in the server's time zone or one you set), and every server switches at the edge by
+and a window, in the server's time zone or one you set), and every hub switches at the edge by
 its own clock. Dual stack (M8, in progress) runs the mesh on IPv4 and IPv6 by default: a unique
-local IPv6 prefix of its own (`meshctl ipv6`), each node IPv4, IPv6 or both (`--family`), servers'
+local IPv6 prefix of its own (`meshctl ipv6`), each node IPv4, IPv6 or both (`--family`), hubs'
 IPv6 endpoints with failover between the families, IPv6 through an exit that has it, the mesh
 firewall over both, the containers' IPv6 when asked (`--containers6`), and a host without IPv6
 carried on IPv4. Containers run from their environment: the image's `meshctl start` runs the
@@ -69,7 +69,7 @@ follow.
 # on the Docker host running the control plane (deploy/compose.control.yml, or
 # deploy/stack.control.yml on Swarm; docs/containers.md has samples for every container)
 MESHCTL_VERSION=1.0.0 MESHCTL_URL=https://mesh.example.com docker compose up -d
-docker exec <container> /app/meshctl node add vps-1 --role server
+docker exec <container> /app/meshctl node add vps-1 --role hub
 # on vps-1, as root: the command node add printed
 curl -fsSL https://mesh.example.com/install.sh | sudo sh -s -- --mesh default --token <token>
 # on a Windows laptop, in an elevated PowerShell: the other command it printed
@@ -87,9 +87,9 @@ $env:MESHCTL_MESH = 'default'; irm https://mesh.example.com/uninstall.ps1 | iex
 ## How it fits together
 
 - `meshctl control` (the control plane) runs in a container on one VPS behind your reverse proxy. It stores the mesh
-  in SQLite, computes every node's peers, AllowedIPs and the servers' mesh firewall, and pushes changes to
+  in SQLite, computes every node's peers, AllowedIPs and the hubs' mesh firewall, and pushes changes to
   agents over server-sent events.
-- `meshctl agent` runs on every node, including the server VPS. It generates its keys locally
+- `meshctl agent` runs on every node, including the hub VPS. It generates its keys locally
   (private keys never leave the node), applies the config it is given idempotently, caches it
   on disk so the mesh survives a server outage, and reports status every 30 s.
 - Every agent request is signed with the node's Ed25519 identity key; joining uses a one-time

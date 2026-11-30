@@ -394,7 +394,7 @@ func Run(ctx context.Context, d Deps) error {
 		defer cancel()
 		r.engine.Close(cctx)
 	}()
-	if enr.Role == proto.RoleServer {
+	if enr.Role == proto.RoleHub {
 		r.safe = &safeApply{window: d.ConfirmWindow}
 	}
 
@@ -629,10 +629,10 @@ func (d *Deps) onHost(dir *state.Dir, enr state.Enrollment) (wg.Host, string, fu
 		w.Slot = slot
 		d.Sysctl = w
 	}
-	if d.MeshFirewall == nil && enr.Role == proto.RoleServer {
+	if d.MeshFirewall == nil && enr.Role == proto.RoleHub {
 		d.MeshFirewall = &policy.Enforcer{K: policy.NewKernel(slot), Log: d.Log, Table: slot.Table()}
 	}
-	if d.Firewall == nil && !d.NoFirewall && enr.Role == proto.RoleServer {
+	if d.Firewall == nil && !d.NoFirewall && enr.Role == proto.RoleHub {
 		d.Firewall = &firewall.Firewall{Run: execrun.Exec{}, Dir: dir.Path, Iface: iface, Slot: slot}
 	}
 	if d.DNS == nil {
@@ -1254,7 +1254,7 @@ func (r *runner) statusLoop(ctx context.Context) {
 		if moved, err := r.engine.Failover(); err != nil {
 			r.log.Warn("endpoint failover", "err", err)
 		} else if len(moved) > 0 {
-			r.log.Info("a server did not answer on its endpoint; dialling its other one", "peers", moved)
+			r.log.Info("a hub did not answer on its endpoint; dialling its other one", "peers", moved)
 		}
 		sentAt := r.d.Now()
 		rep := r.report()

@@ -217,9 +217,13 @@ func insertAt5(t *testing.T, s *Store) map[string]int64 {
 	ids := map[string]int64{}
 	tx(t, s, func(t2 *MeshTx) error {
 		for _, f := range []testfix.Node{testfix.VPS1, testfix.VPS2, testfix.VPS3, testfix.NAS, testfix.Laptop} {
+			role := string(f.Role)
+			if role == "hub" {
+				role = "server" // its name before migration 0014
+			}
 			res, err := t2.exec(`INSERT INTO nodes (name, role, mesh_ip, wg_pubkey, identity_pubkey, endpoint, listen_port,
 					keepalive, mtu, enrolled, created_at) VALUES (?, ?, ?, ?, ?, ?, 51820, 25, 1420, 1, ?)`,
-				f.Name, string(f.Role), f.MeshIP, testfix.WGKey(f.Key), testfix.IdentityKeyB64(f.Key), f.Endpoint, t2.now.Unix())
+				f.Name, role, f.MeshIP, testfix.WGKey(f.Key), testfix.IdentityKeyB64(f.Key), f.Endpoint, t2.now.Unix())
 			if err != nil {
 				return err
 			}
@@ -255,7 +259,7 @@ func TestMigrationTurnsRulesIntoPolicies(t *testing.T) {
 	}
 	names := map[int64]string{nodes["vps-1"]: "vps-1"}
 	want := LegacySegmentation(rules, names)
-	if want.Policies[0].To[0] != "node:vps-1" || want.Policies[1].To[0] != "role:server" || want.Policies[2].Name != "allow-all" {
+	if want.Policies[0].To[0] != "node:vps-1" || want.Policies[1].To[0] != "role:hub" || want.Policies[2].Name != "allow-all" {
 		t.Fatalf("LegacySegmentation = %+v", want)
 	}
 	tx(t, s, func(t2 *MeshTx) error {
@@ -272,6 +276,90 @@ func TestMigrationTurnsRulesIntoPolicies(t *testing.T) {
 			t.Error("the firewall_rules table survived the migration")
 		}
 		return err
+	})
+}
+
+// Migration 0014 renames the role server to hub (amendment A58), in nodes
+// and in the zones and policies that name it, and keeps every row that
+// references a node.
+func TestMigrationRenamesServerToHub(t *testing.T) {
+	s := openAt(t, 13)
+	nodes := insertAt5(t, s)
+	tx(t, s, func(t2 *MeshTx) error {
+		if _, err := t2.exec(`INSERT INTO peer_status (node_id, peer_id, updated_at) VALUES (?, ?, 1)`, nodes["nas"], nodes["vps-1"]); err != nil {
+			return err
+		}
+		if _, err := t2.exec(`INSERT INTO seg_zones (mesh_id, name, members) VALUES (1, 'core', 'node:nas,role:server')`); err != nil {
+			return err
+		}
+		_, err := t2.exec(`INSERT INTO seg_policies (mesh_id, position, name, from_refs, to_refs, action)
+			VALUES (1, 2, 'to-hubs', 'role:server', 'zone:core,role:server,node:vps-1', 'allow')`)
+		return err
+	})
+	if err := s.migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	tx(t, s, func(t2 *MeshTx) error {
+		for name, want := range map[string]string{"vps-1": "hub", "vps-3": "hub", "nas": "spoke", "laptop": "spoke"} {
+			if got := mustNode(t, t2, name).Role; got != want {
+				t.Errorf("%s: role %q, want %q", name, got, want)
+			}
+		}
+		var n int
+		if err := t2.queryRow(`SELECT COUNT(*) FROM peer_status`).Scan(&n); err != nil || n != 1 {
+			t.Errorf("peer_status rows after the migration: %d %v", n, err)
+		}
+		seg, err := t2.Segmentation()
+		if err != nil {
+			return err
+		}
+		var zone []string
+		for _, z := range seg.Zones {
+			if z.Name == "core" {
+				zone = z.Members
+			}
+		}
+		if !reflect.DeepEqual(zone, []string{"node:nas", "role:hub"}) {
+			t.Errorf("zone core: %q", zone)
+		}
+		var from, to []string
+		for _, p := range seg.Policies {
+			if p.Name == "to-hubs" {
+				from, to = p.From, p.To
+			}
+		}
+		if !reflect.DeepEqual(from, []string{"role:hub"}) || !reflect.DeepEqual(to, []string{"zone:core", "role:hub", "node:vps-1"}) {
+			t.Errorf("policy to-hubs: from %q to %q", from, to)
+		}
+		if _, err := t2.exec(`UPDATE nodes SET role = 'server' WHERE id = ?`, nodes["vps-1"]); err == nil {
+			t.Error("the role server is still stored")
+		}
+		return nil
+	})
+}
+
+// A snapshot made before amendment A58 names the hubs' role server; they
+// are restored as hubs.
+func TestRestoreOfASnapshotWithTheOldRoleName(t *testing.T) {
+	s, _, _ := openTest(t)
+	insertTopology(t, s)
+	tx(t, s, func(t2 *MeshTx) error {
+		snap, err := t2.Snapshot()
+		if err != nil {
+			return err
+		}
+		for i := range snap.Nodes {
+			if snap.Nodes[i].Role == "hub" {
+				snap.Nodes[i].Role = "server"
+			}
+		}
+		if err := t2.Restore(snap); err != nil {
+			return err
+		}
+		if got := mustNode(t, t2, testfix.VPS1.Name).Role; got != "hub" {
+			t.Errorf("vps-1 restored as %q", got)
+		}
+		return nil
 	})
 }
 

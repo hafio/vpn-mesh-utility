@@ -6,7 +6,7 @@
 <label>Mesh CIDR <input name="mesh_cidr" value="{{.MeshCIDR}}"{{if .CIDRLocked}} readonly{{end}}></label>
 <label>Default MTU <input name="default_mtu" value="{{.DefaultMTU}}" inputmode="numeric" pattern="[0-9]{1,4}" title="1280 to 1500"></label>
 <label>Default hub <select name="default_hub">
-<option value="">lowest-id server</option>
+<option value="">lowest-id hub</option>
 {{- range .Servers}}
 <option value="{{.}}"{{if eq . $.Data.DefaultHub}} selected{{end}}>{{.}}</option>
 {{- end}}

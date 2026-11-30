@@ -79,9 +79,9 @@ type Node struct {
 
 // The reference topology (spec S1 and S4).
 var (
-	VPS1   = Node{ID: 1, Name: "vps-1", Role: proto.RoleServer, MeshIP: "10.77.0.1", MeshIP6: "fd10:77::1", Endpoint: "203.0.113.10:51820", Key: 1}
-	VPS2   = Node{ID: 2, Name: "vps-2", Role: proto.RoleServer, MeshIP: "10.77.0.2", MeshIP6: "fd10:77::2", Endpoint: "203.0.113.11:51820", Endpoint6: "[2001:db8::11]:51820", Key: 2}
-	VPS3   = Node{ID: 3, Name: "vps-3", Role: proto.RoleServer, MeshIP: "10.77.0.3", MeshIP6: "fd10:77::3", Endpoint: "203.0.113.12:51820", Key: 3}
+	VPS1   = Node{ID: 1, Name: "vps-1", Role: proto.RoleHub, MeshIP: "10.77.0.1", MeshIP6: "fd10:77::1", Endpoint: "203.0.113.10:51820", Key: 1}
+	VPS2   = Node{ID: 2, Name: "vps-2", Role: proto.RoleHub, MeshIP: "10.77.0.2", MeshIP6: "fd10:77::2", Endpoint: "203.0.113.11:51820", Endpoint6: "[2001:db8::11]:51820", Key: 2}
+	VPS3   = Node{ID: 3, Name: "vps-3", Role: proto.RoleHub, MeshIP: "10.77.0.3", MeshIP6: "fd10:77::3", Endpoint: "203.0.113.12:51820", Key: 3}
 	NAS    = Node{ID: 4, Name: "nas", Role: proto.RoleSpoke, MeshIP: "10.77.1.1", MeshIP6: "fd10:77::1:1", Key: 4}
 	Laptop = Node{ID: 5, Name: "laptop", Role: proto.RoleSpoke, MeshIP: "10.77.2.1", MeshIP6: "fd10:77::2:1", Key: 5}
 	Phone  = Node{ID: 6, Name: "phone", Role: proto.RolePhone, MeshIP: "10.77.3.1", MeshIP6: "fd10:77::3:1", Key: 6}
@@ -115,7 +115,7 @@ func ServerConfig() proto.NodeConfig {
 	}
 	return proto.NodeConfig{
 		Version: 3,
-		Node:    proto.Self{ID: VPS1.ID, Name: VPS1.Name, Role: proto.RoleServer},
+		Node:    proto.Self{ID: VPS1.ID, Name: VPS1.Name, Role: proto.RoleHub},
 		Interface: proto.Interface{
 			Address:    VPS1.MeshIP + "/32",
 			ListenPort: &port,

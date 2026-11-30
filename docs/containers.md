@@ -44,9 +44,9 @@ image made belongs to 65532 alone, and a node stops with `permission denied` on
 `docker volume ls` names it, `<project>_meshctl-data` for a compose sample), or, if the node
 never joined, remove it (`docker compose down -v`) and start again.
 
-Only the control plane sets the mode. Whether a node is a **server node** (a hub with a public
+Only the control plane sets the mode. Whether a node is a **hub node** (with a public
 UDP endpoint) or a **client node** (a spoke that dials out) is its role on the control plane
-(`meshctl node add <name> --role server|spoke`), never the container's setting. A node's
+(`meshctl node add <name> --role hub|spoke`), never the container's setting. A node's
 container takes:
 
 | Variable | Value |
@@ -81,8 +81,8 @@ node's page in the web UI list them under "containers on the mesh". The samples 
 
 | Node | Swarm runs over | Run its agent with |
 | --- | --- | --- |
-| a server node whose host is on the mesh | anything | `install.sh` (systemd): it needs firewalld on the host for its public port, the relay and the exit |
-| a server node with only its containers on the mesh | not this mesh | container mode: compose, or a Swarm service |
+| a hub node whose host is on the mesh | anything | `install.sh` (systemd): it needs firewalld on the host for its public port, the relay and the exit |
+| a hub node with only its containers on the mesh | not this mesh | container mode: compose, or a Swarm service |
 | a client node whose host is on the mesh | not this mesh | `install.sh`, compose on the host network, or a Swarm service on the host network |
 | a client node with only its containers on the mesh | not this mesh | container mode: compose, or a Swarm service |
 | any node above | this mesh | `install.sh`, or compose -- never a Swarm service |
@@ -420,7 +420,7 @@ spec:
 the node has joined, the secret can go (`optional: true`). These manifests follow the posture of
 the compose files; they have not been through the project's live tests.
 
-**Server nodes do not run this way.** A server node on the host network needs firewalld on the
+**Hub nodes do not run this way.** A hub node on the host network needs firewalld on the
 host for its public port, the relay and the exit (`firewall-cmd`, which the image does not carry):
 install it with `install.sh` on the host, or run it in container mode below, which publishes its
 UDP port and needs no host firewall changes.
@@ -430,12 +430,12 @@ UDP port and needs no host firewall changes.
 A node added with `--mode container` runs WireGuard in its agent's own network namespace. Only the
 containers attached to the node's mesh network are on the mesh, and the agent is their gateway;
 the host, its addresses and its LAN are not (amendment A37). A container-mode **client node**
-only dials out; a container-mode **server node** publishes its WireGuard port on the host, which
+only dials out; a container-mode **hub node** publishes its WireGuard port on the host, which
 its endpoint names:
 
 ```sh
 meshctl node add box --role spoke --mode container
-meshctl node add hub4 --role server --mode container --endpoint 198.51.100.7:51820
+meshctl node add hub4 --role hub --mode container --endpoint 198.51.100.7:51820
 meshctl node show box
 ```
 
@@ -509,11 +509,11 @@ volumes:
   meshctl-data: {}
 ```
 
-`egress` is the agent's way to the internet (the servers' endpoints); the mesh network is
+`egress` is the agent's way to the internet (the hubs' endpoints); the mesh network is
 internal. The agent claims the agent address (`.2`) on the mesh network itself. The sysctls act in
 the agent's own namespace only: it forwards between WireGuard and the containers and answers ARP
 for every mesh address it routes. With the containers' IPv6, add `net.ipv6.conf.all.disable_ipv6:
-"0"`, `net.ipv6.conf.all.forwarding: "1"` and `net.ipv6.conf.all.proxy_ndp: "1"`. A **server
+"0"`, `net.ipv6.conf.all.forwarding: "1"` and `net.ipv6.conf.all.proxy_ndp: "1"`. A **hub
 node** adds the port its endpoint names, to the agent's listen port:
 
 ```yaml
@@ -522,14 +522,14 @@ services:
     ports: ["51820:51820/udp"]
 ```
 
-A server node with a TCP fallback port (`node set hub4 --tcp-port 8443`, amendment A57) publishes
+A hub node with a TCP fallback port (`node set hub4 --tcp-port 8443`, amendment A57) publishes
 that TCP port too, the same on the host: `ports: ["51820:51820/udp", "8443:8443/tcp"]`; its
 compose and Swarm samples carry it.
 
 The capabilities act in the agent's namespace only; the host's network is untouched. Swarm
 services attach to the swarm-scoped network. The agent itself may be a Swarm service too, where
 Swarm does not run over this mesh, with the host's WireGuard module, pinned to its host by its
-label (a server node publishes its port in host mode, so its peers see their own addresses):
+label (a hub node publishes its port in host mode, so its peers see their own addresses):
 
 <!-- sample: stack-container box -->
 ```yaml
@@ -612,7 +612,7 @@ networks:
 
 It gets an address from the range and reaches every mesh address -- other nodes, their
 containers, phones -- through the agent, with no route of its own; its internet stays on its other
-network. A Swarm service, whose tasks run on several nodes, names the server nodes' mesh IPs as its
+network. A Swarm service, whose tasks run on several nodes, names the hub nodes' mesh IPs as its
 `dns` instead (`node show` lists them as swarm dns): every node's resolver answers every node's
 containers.
 
@@ -693,7 +693,7 @@ about two nodes of one mesh on it). Services attach to the mesh network as in st
 A host-mode node with `--containers` (any role) keeps the host on the mesh and gives its
 containers mesh addresses too: the host's agent owns the bridge `meshctl0` and routes them
 (amendment A37). Its agent runs on the host (`install.sh`); create the runtime's network on its
-bridge once, with the node's values (here a server node at 10.77.129.0/24, whose gateway is the
+bridge once, with the node's values (here a hub node at 10.77.129.0/24, whose gateway is the
 bridge):
 
 <!-- sample: network-docker vps -->
@@ -788,7 +788,7 @@ containers for SELinux may refuse the agent the socket; the same setting is the 
 | --- | --- | --- |
 | control plane | nothing (uid 65532, no capability, read-only root) | it only serves https behind a proxy |
 | client node on the host network | uid 0, `network_mode: host` / `hostNetwork`, `NET_ADMIN`, `NET_BIND_SERVICE`, `/dev/net/tun`, a host data directory | its interface, routes and DNS are the host's |
-| container-mode agent | uid 0, `NET_ADMIN`, `NET_BIND_SERVICE`, `/dev/net/tun`, the two (five with IPv6) sysctls, the runtime's socket, a published UDP port on a server node (and its TCP fallback port, A57) | all in its own namespace, except the socket |
+| container-mode agent | uid 0, `NET_ADMIN`, `NET_BIND_SERVICE`, `/dev/net/tun`, the two (five with IPv6) sysctls, the runtime's socket, a published UDP port on a hub node (and its TCP fallback port, A57) | all in its own namespace, except the socket |
 | a node's Swarm service | as its compose sample, but no `/dev/net/tun` (kernel WireGuard), the host network as the external network `host`, a UDP port published in host mode, and no `no-new-privileges`, which a stack cannot set; the global service mounts `/etc/meshctl` read-only for its token | Swarm has no device mapping and no security options |
 
 Every compose sample keeps `privileged: false`, drops every capability first, sets

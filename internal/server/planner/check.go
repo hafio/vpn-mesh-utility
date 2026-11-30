@@ -63,9 +63,9 @@ func Check(in Input) []Problem {
 		}
 		names[n.Name] = true
 		switch n.Role {
-		case proto.RoleServer, proto.RoleSpoke, proto.RolePhone:
+		case proto.RoleHub, proto.RoleSpoke, proto.RolePhone:
 		default:
-			errf(n.Name, "unknown role %q (want server, spoke or phone)", n.Role)
+			errf(n.Name, "unknown role %q (want hub, spoke or phone)", n.Role)
 		}
 		switch {
 		case !n.MeshIP.IsValid() && !n.MeshIP6.IsValid():
@@ -95,18 +95,18 @@ func Check(in Input) []Problem {
 		if n.Keepalive < 0 || n.Keepalive > 3600 {
 			errf(n.Name, "keepalive %d is outside 0-3600 seconds", n.Keepalive)
 		}
-		if n.Role == proto.RoleServer && (n.ListenPort < 1 || n.ListenPort > 65535) {
+		if n.Role == proto.RoleHub && (n.ListenPort < 1 || n.ListenPort > 65535) {
 			errf(n.Name, "listen port %d is outside 1-65535", n.ListenPort)
 		}
 		switch {
 		case n.TCPPort == 0:
-		case n.Role != proto.RoleServer:
-			errf(n.Name, "only servers offer the TCP fallback; set its tcp port to 0")
+		case n.Role != proto.RoleHub:
+			errf(n.Name, "only hubs offer the TCP fallback; set its tcp port to 0")
 		case n.TCPPort < 1 || n.TCPPort > 65535:
 			errf(n.Name, "TCP fallback port %d is outside 1-65535", n.TCPPort)
 		}
-		if n.CanExit && n.Role != proto.RoleServer {
-			errf(n.Name, "only servers can be an exit")
+		if n.CanExit && n.Role != proto.RoleHub {
+			errf(n.Name, "only hubs can be an exit")
 		}
 		switch n.Mode {
 		case "", proto.ModeHost, proto.ModeContainer:
@@ -119,7 +119,7 @@ func Check(in Input) []Problem {
 		case n.inContainer() && !n.Containers.IsValid():
 			errf(n.Name, "is in container mode but has no container subnet")
 		case n.inContainer() && n.CanExit:
-			errf(n.Name, "a container-mode server cannot be an exit: its host is not on the mesh; revoke can-exit, or run it in host mode")
+			errf(n.Name, "a container-mode hub cannot be an exit: its host is not on the mesh; revoke can-exit, or run it in host mode")
 		}
 	}
 	checkContainers(in, errf)
@@ -127,10 +127,10 @@ func Check(in Input) []Problem {
 
 	isServer := func(id int64) bool {
 		s, ok := byID[id]
-		return ok && s.Role == proto.RoleServer
+		return ok && s.Role == proto.RoleHub
 	}
 	if in.DefaultHub != 0 && !isServer(in.DefaultHub) {
-		errf("", "the default hub (node id %d) is not a server", in.DefaultHub)
+		errf("", "the default hub (node id %d) is not a hub", in.DefaultHub)
 	}
 	checkDNS(in, names, byID, errf)
 
@@ -141,19 +141,19 @@ func Check(in Input) []Problem {
 	checkSegmentation(in, p.servers, errf, warnf)
 	for _, n := range sortedByID(in.Nodes) {
 		if n.PrimaryHub != 0 && !isServer(n.PrimaryHub) {
-			errf(n.Name, "primary hub (node id %d) is not a server", n.PrimaryHub)
+			errf(n.Name, "primary hub (node id %d) is not a hub", n.PrimaryHub)
 		}
 		if n.ExitVia != 0 {
 			exit, ok := byID[n.ExitVia]
 			switch {
-			case n.Role == proto.RoleServer:
-				errf(n.Name, "servers do not use an exit")
+			case n.Role == proto.RoleHub:
+				errf(n.Name, "hubs do not use an exit")
 			case n.Role == proto.RolePhone:
 				errf(n.Name, "phones choose their exit with the via-exit QR profile, not an exit setting")
 			case n.inContainer():
 				errf(n.Name, "a container-mode node cannot use an exit: only its containers are on the mesh; clear the exit")
-			case !ok || exit.Role != proto.RoleServer:
-				errf(n.Name, "exit (node id %d) is not a server", n.ExitVia)
+			case !ok || exit.Role != proto.RoleHub:
+				errf(n.Name, "exit (node id %d) is not a hub", n.ExitVia)
 			case !exit.CanExit:
 				errf(n.Name, "exit %q is not exit-capable; enable can-exit on it first", exit.Name)
 			case n.active() && !p.planned(exit.ID):
@@ -164,7 +164,7 @@ func Check(in Input) []Problem {
 			continue
 		}
 		switch n.Role {
-		case proto.RoleServer:
+		case proto.RoleHub:
 			if !n.Endpoint.IsValid() && !n.Endpoint6.IsValid() {
 				warnf(n.Name, "has no public endpoint, so no other node peers with it yet; set it with `meshctl node set %s --endpoint IP:PORT`", n.Name)
 			}
@@ -175,12 +175,12 @@ func Check(in Input) []Problem {
 			hub, ok := p.hub(n)
 			switch {
 			case !ok:
-				warnf(n.Name, "there is no reachable server to peer with yet")
+				warnf(n.Name, "there is no reachable hub to peer with yet")
 			case n.PrimaryHub != 0 && hub != n.PrimaryHub:
 				warnf(n.Name, "primary hub %q is not reachable; relaying through %q until it is back", byID[n.PrimaryHub].Name, byID[hub].Name)
 			}
 			if ok && !p.reachesAServer(n) {
-				warnf(n.Name, "can reach none of the servers: none shares an address family with it, or none has an endpoint its ip_family (%s) lets it dial",
+				warnf(n.Name, "can reach none of the hubs: none shares an address family with it, or none has an endpoint its ip_family (%s) lets it dial",
 					n.familyName())
 			}
 		}
@@ -237,8 +237,8 @@ func checkNode6(in Input, n Node, ips map[string]string, errf func(node, format 
 	}
 	if n.Endpoint6.IsValid() {
 		switch {
-		case n.Role != proto.RoleServer:
-			errf(n.Name, "only servers have an endpoint; clear the IPv6 endpoint %s", n.Endpoint6)
+		case n.Role != proto.RoleHub:
+			errf(n.Name, "only hubs have an endpoint; clear the IPv6 endpoint %s", n.Endpoint6)
 		case !n.Endpoint6.Addr().Is6() || n.Endpoint6.Addr().Is4In6() || n.Endpoint6.Port() == 0:
 			errf(n.Name, "IPv6 endpoint %s must be [IPv6]:port", n.Endpoint6)
 		}

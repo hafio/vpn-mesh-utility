@@ -18,10 +18,24 @@ import (
 type Role string
 
 const (
-	RoleServer Role = "server"
-	RoleSpoke  Role = "spoke"
-	RolePhone  Role = "phone"
+	RoleHub   Role = "hub"
+	RoleSpoke Role = "spoke"
+	RolePhone Role = "phone"
 )
+
+// roleServer is the hub role's name before amendment A58. What a person,
+// an older export or snapshot, an agent's enrolment or an older control
+// plane gives may still carry it; it reads as RoleHub, and nothing writes
+// it.
+const roleServer Role = "server"
+
+// Norm returns r with the hub role's old name read as RoleHub.
+func (r Role) Norm() Role {
+	if r == roleServer {
+		return RoleHub
+	}
+	return r
+}
 
 // Defaults shared by the planner (which emits them) and the agent (which
 // applies them).

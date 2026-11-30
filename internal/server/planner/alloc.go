@@ -25,7 +25,7 @@ const (
 // block; always-on spokes (the NAS) are placed in RangeAlwaysOn on request.
 func RangeFor(role proto.Role, alwaysOn bool) Range {
 	switch role {
-	case proto.RoleServer:
+	case proto.RoleHub:
 		return RangeServers
 	case proto.RolePhone:
 		return RangePhones

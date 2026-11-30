@@ -889,7 +889,7 @@ func TestJoin(t *testing.T) {
 		}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &got)
-		_ = json.NewEncoder(w).Encode(proto.JoinResponse{NodeID: nodeID, Name: "vps-1", Role: proto.RoleServer, MeshIP: "10.77.0.1",
+		_ = json.NewEncoder(w).Encode(proto.JoinResponse{NodeID: nodeID, Name: "vps-1", Role: proto.RoleHub, MeshIP: "10.77.0.1",
 			Mesh: mesh, MeshUUID: "8c2b6f3e-0d1a-4c55-9e7a-1f2d3c4b5a69", Slot: slot, ConfigKey: configKey})
 	}))
 	defer srv.Close()
@@ -925,7 +925,7 @@ func TestJoin(t *testing.T) {
 	if _, ok, _ := dir.Session(); ok {
 		t.Fatal("a join kept a session")
 	}
-	if !strings.Contains(out.String(), "start the agent with: meshctl agent run --data "+data) || !strings.Contains(out.String(), "(server, mesh IP 10.77.0.1, node id 7)") ||
+	if !strings.Contains(out.String(), "start the agent with: meshctl agent run --data "+data) || !strings.Contains(out.String(), "(hub, mesh IP 10.77.0.1, node id 7)") ||
 		got.Mesh != "default" {
 		t.Fatalf("join output: %s; the request's mesh %q", out.String(), got.Mesh)
 	}

@@ -416,7 +416,7 @@ func TestDashboard(t *testing.T) {
 	}
 
 	// A server node: no exit or keepalive, and an agent with nothing applied.
-	r.agent.st = proto.LocalStatus{Node: proto.Self{Name: "vps-1", Role: proto.RoleServer}, MeshIP: testfix.VPS1.MeshIP}
+	r.agent.st = proto.LocalStatus{Node: proto.Self{Name: "vps-1", Role: proto.RoleHub}, MeshIP: testfix.VPS1.MeshIP}
 	r.agent.mesh = proto.LocalMesh{Error: "the server did not answer: connection refused"}
 	body := r.do(http.MethodGet, "/", cookie, nil, nil).Body.String()
 	for _, want := range []string{"none applied yet", "never fetched yet", "connection refused", `name="mtu"`} {

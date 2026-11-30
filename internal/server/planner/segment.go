@@ -277,14 +277,17 @@ func (r *segResolver) ref(where, s string, kinds []string) spans {
 		return out
 	case refRole:
 		var out spans
-		switch proto.Role(name) {
-		case proto.RoleServer, proto.RoleSpoke, proto.RolePhone:
+		// role:server, the hub role's old name, still names the hubs
+		// (amendment A58).
+		role := proto.Role(name).Norm()
+		switch role {
+		case proto.RoleHub, proto.RoleSpoke, proto.RolePhone:
 		default:
-			r.report(false, "%s: the roles are server, spoke and phone", where)
+			r.report(false, "%s: the roles are hub, spoke and phone", where)
 			return nil
 		}
 		for _, n := range r.in.Nodes {
-			if n.Role == proto.Role(name) {
+			if n.Role == role {
 				out = append(out, hosts(n)...)
 			}
 		}
@@ -560,7 +563,7 @@ func checkSegmentation(in Input, servers []Node, errf, warnf func(node, format s
 	}
 	pol := r.compile(servers)
 	if len(pol.Rules) > proto.MaxPolicyRules {
-		errf("", "the policies compile to %d rules, more than the %d a server takes; merge some", len(pol.Rules), proto.MaxPolicyRules)
+		errf("", "the policies compile to %d rules, more than the %d a hub takes; merge some", len(pol.Rules), proto.MaxPolicyRules)
 	}
 	allows := false
 	for _, rule := range pol.Rules {
@@ -570,7 +573,7 @@ func checkSegmentation(in Input, servers []Node, errf, warnf func(node, format s
 		allows = allows || (rule.Action == proto.PolicyAllow && !strings.HasPrefix(rule.Name, systemPrefix))
 	}
 	if !allows {
-		warnf("", "no policy or zone allows any traffic: between nodes only ping, DNS to the servers and Swarm between them cross the mesh")
+		warnf("", "no policy or zone allows any traffic: between nodes only ping, DNS to the hubs and Swarm between them cross the mesh")
 	}
 }
 

@@ -562,7 +562,7 @@ func (l *lab) enroll(n host, args ...string) {
 	}
 	env := []string{"SSL_CERT_FILE=" + l.ca, "MESHCTL_TOKEN=" + ch.Enrollment.Token}
 	join := []string{"agent", "join", "--server", "https://192.0.2.1:8443", "--data", l.data(n.ns)}
-	if ch.Node.Role == string(proto.RoleServer) {
+	if ch.Node.Role == string(proto.RoleHub) {
 		join = append(join, "--endpoint", n.ip+":51820")
 	}
 	if out, err := l.meshctl(n.ns, env, join...); err != nil {
@@ -576,7 +576,7 @@ func (l *lab) enroll(n host, args ...string) {
 func (l *lab) startMesh() {
 	l.t.Helper()
 	for _, n := range nodes {
-		l.enroll(n, "--role", "server", "--endpoint", n.ip+":51820")
+		l.enroll(n, "--role", "hub", "--endpoint", n.ip+":51820")
 	}
 	eventually(l.t, 60*time.Second, "every server to apply a config with two peers and pass traffic", func() bool {
 		for _, n := range nodes {

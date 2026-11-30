@@ -297,7 +297,7 @@ func Compute(in Input) (map[int64]proto.NodeConfig, []Problem, error) {
 		}
 		var c proto.NodeConfig
 		switch n.Role {
-		case proto.RoleServer:
+		case proto.RoleHub:
 			c = p.server(n)
 		case proto.RoleSpoke:
 			c = p.spoke(n)
@@ -334,7 +334,7 @@ func newPlan(in Input) *plan {
 			continue
 		}
 		switch n.Role {
-		case proto.RoleServer:
+		case proto.RoleHub:
 			if n.Endpoint.IsValid() || n.Endpoint6.IsValid() {
 				p.servers = append(p.servers, n)
 				if n.CanExit {
@@ -677,7 +677,7 @@ func (p *plan) dns(n Node, exitOn bool) *proto.DNS {
 			forward = append(forward, o.Containers6.String())
 		}
 	}
-	if n.Role == proto.RoleServer {
+	if n.Role == proto.RoleHub {
 		for _, o := range p.others {
 			if o.Role != proto.RolePhone {
 				continue

@@ -197,10 +197,10 @@ func (a *api) join(w http.ResponseWriter, r *http.Request) {
 		n.OS, n.Arch, n.Hostname, n.WGBackend, n.AgentVersion = req.OS, req.Arch, req.Hostname, req.WGBackend, req.AgentVersion
 		n.Enrolled = true
 		// A family the node does not use is left as it is (M8).
-		if n.Role == string(proto.RoleServer) && n.Family != proto.FamilyIPv6 {
+		if n.Role == string(proto.RoleHub) && n.Family != proto.FamilyIPv6 {
 			n.Endpoint = pickEndpoint(req, n.Endpoint, ip, n.ListenPort)
 		}
-		if n.Role == string(proto.RoleServer) && n.Family != proto.FamilyIPv4 {
+		if n.Role == string(proto.RoleHub) && n.Family != proto.FamilyIPv4 {
 			n.Endpoint6 = pickEndpoint6(req, n.Endpoint6, ip, n.ListenPort)
 		}
 		if err := tx.UpdateNode(n); err != nil {

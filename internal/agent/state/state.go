@@ -126,6 +126,8 @@ func (d *Dir) Enrollment() (Enrollment, error) {
 	if err := json.Unmarshal(b, &e); err != nil {
 		return Enrollment{}, fmt.Errorf("read enrollment %s: %w (re-join to rewrite it)", d.file(EnrollmentFile), err)
 	}
+	// A node that joined before amendment A58 has the hub role's old name.
+	e.Role = e.Role.Norm()
 	if _, err := proto.ParseConfigKey(e.ConfigKey); err != nil {
 		return Enrollment{}, fmt.Errorf("enrollment %s has no valid control plane key (%w); re-join with a new token", d.file(EnrollmentFile), err)
 	}

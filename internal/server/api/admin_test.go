@@ -69,8 +69,12 @@ func TestAdminAddIssuesAToken(t *testing.T) {
 		t.Fatalf("audit %+v: must record the add without the token", audit)
 	}
 	// The next server takes the next free address.
-	if code, _ := adminCall(t, h, http.MethodPost, AdminNodes, NodeAddRequest{Name: "vps-4", Role: "server"}, &ch); code != 200 || ch.Node.MeshIP != "10.77.0.4" {
+	if code, _ := adminCall(t, h, http.MethodPost, AdminNodes, NodeAddRequest{Name: "vps-4", Role: "hub"}, &ch); code != 200 || ch.Node.MeshIP != "10.77.0.4" {
 		t.Fatalf("second add: %d %+v", code, ch.Node)
+	}
+	// "server", the hub role's old name, still adds a hub (amendment A58).
+	if code, _ := adminCall(t, h, http.MethodPost, AdminNodes, NodeAddRequest{Name: "vps-5", Role: "server"}, &ch); code != 200 || ch.Node.Role != "hub" {
+		t.Fatalf("add with the old role name: %d %+v", code, ch.Node)
 	}
 }
 
@@ -78,16 +82,16 @@ func TestAdminAddRefusesBadInput(t *testing.T) {
 	h := newHarness(t)
 	h.seedServers(t)
 	cases := map[string]NodeAddRequest{
-		"bad name":            {Name: "VPS_4", Role: "server"},
-		"shell in name":       {Name: "a;b", Role: "server"},
+		"bad name":            {Name: "VPS_4", Role: "hub"},
+		"shell in name":       {Name: "a;b", Role: "hub"},
 		"unknown role":        {Name: "x", Role: "router"},
-		"ip outside the mesh": {Name: "x", Role: "server", IP: "192.168.1.1"},
-		"ip taken":            {Name: "x", Role: "server", IP: "10.77.0.1"},
-		"endpoint with host":  {Name: "x", Role: "server", Endpoint: "vps.example:51820"},
+		"ip outside the mesh": {Name: "x", Role: "hub", IP: "192.168.1.1"},
+		"ip taken":            {Name: "x", Role: "hub", IP: "10.77.0.1"},
+		"endpoint with host":  {Name: "x", Role: "hub", Endpoint: "vps.example:51820"},
 		"spoke endpoint":      {Name: "x", Role: "spoke", Endpoint: "203.0.113.50:51820"},
 		"mtu too small":       {Name: "x", Role: "spoke", MTU: 576},
 		"unknown hub":         {Name: "x", Role: "spoke", Hub: "vps-9"},
-		"duplicate":           {Name: "vps-1", Role: "server"},
+		"duplicate":           {Name: "vps-1", Role: "hub"},
 	}
 	for name, req := range cases {
 		code, eb := adminCall(t, h, http.MethodPost, AdminNodes, req, nil)
@@ -196,7 +200,7 @@ func TestAdminContainerMode(t *testing.T) {
 	if code != 200 || ch.Node.Mode != proto.ModeContainer || ch.Node.ContainerSubnet != testfix.ContainerSubnet {
 		t.Fatalf("container-mode spoke: %d %+v %+v", code, ch.Node, eb)
 	}
-	ch, code, _ = add(NodeAddRequest{Name: "hub4", Role: "server", Mode: proto.ModeContainer, Endpoint: "198.51.100.7:51999"})
+	ch, code, _ = add(NodeAddRequest{Name: "hub4", Role: "hub", Mode: proto.ModeContainer, Endpoint: "198.51.100.7:51999"})
 	if code != 200 || ch.Node.ContainerSubnet != "10.77.129.0/24" {
 		t.Fatalf("container-mode server: %d %+v", code, ch.Node)
 	}
@@ -208,8 +212,8 @@ func TestAdminContainerMode(t *testing.T) {
 		req  NodeAddRequest
 		want string
 	}{
-		{NodeAddRequest{Name: "hub5", Role: "server", Mode: proto.ModeContainer}, "needs an endpoint"},
-		{NodeAddRequest{Name: "hub5", Role: "server", Mode: proto.ModeContainer, Endpoint: "198.51.100.8:51820", CanExit: true}, "cannot be an exit"},
+		{NodeAddRequest{Name: "hub5", Role: "hub", Mode: proto.ModeContainer}, "needs an endpoint"},
+		{NodeAddRequest{Name: "hub5", Role: "hub", Mode: proto.ModeContainer, Endpoint: "198.51.100.8:51820", CanExit: true}, "cannot be an exit"},
 		{NodeAddRequest{Name: "ph", Role: "phone", Mode: proto.ModeContainer}, "no agent"},
 		{NodeAddRequest{Name: "ph", Role: "phone", Containers: true}, "no agent"},
 		{NodeAddRequest{Name: "odd", Role: "spoke", Mode: "bridge"}, "mode"},
@@ -412,11 +416,11 @@ func TestAdminErrorCodes(t *testing.T) {
 		{"set unknown field", http.MethodPatch, AdminNodes + "/vps-1", map[string]any{"colour": "red"}, 400},
 		{"add can_exit spoke", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", CanExit: true}, 400},
 		{"add keepalive out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", Keepalive: 5000}, 400},
-		{"add listen port out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "server", ListenPort: 70000}, 400},
+		{"add listen port out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "hub", ListenPort: 70000}, 400},
 		{"add tcp port on a spoke", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", TCPPort: 8443}, 400},
-		{"add tcp port out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "server", TCPPort: 70000}, 400},
+		{"add tcp port out of range", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "hub", TCPPort: 70000}, 400},
 		{"add bad hub name", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "spoke", Hub: "Bad Name"}, 400},
-		{"add bad ip", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "server", IP: "10.77.0.300"}, 400},
+		{"add bad ip", http.MethodPost, AdminNodes, NodeAddRequest{Name: "x", Role: "hub", IP: "10.77.0.300"}, 400},
 		{"add not json", http.MethodPost, AdminNodes, "not an object", 400},
 		{"profile for an unknown node", http.MethodPost, AdminNodes + "/ghost/phone", PhoneRequest{}, 404},
 		{"profile for a server", http.MethodPost, AdminNodes + "/vps-1/phone", PhoneRequest{}, 409},
@@ -461,7 +465,7 @@ func TestAdminTCPFallbackPort(t *testing.T) {
 	if c.Interface.TCPPort != 8443 || c.Firewall == nil || !slices.Contains(c.Firewall.Rules, tcp) {
 		t.Fatalf("vps-1's config: %+v, firewall %+v", c.Interface, c.Firewall)
 	}
-	if code, eb := adminCall(t, h, http.MethodPost, AdminNodes, NodeAddRequest{Name: "vps-4", Role: "server", TCPPort: 9443}, &ch); code != 200 || ch.Node.TCPPort != 9443 {
+	if code, eb := adminCall(t, h, http.MethodPost, AdminNodes, NodeAddRequest{Name: "vps-4", Role: "hub", TCPPort: 9443}, &ch); code != 200 || ch.Node.TCPPort != 9443 {
 		t.Fatalf("add with a tcp port: %d %s %+v", code, eb.Message, ch.Node)
 	}
 	// A fresh answer: tcp_port is omitted when 0, so decoding into the

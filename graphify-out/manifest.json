@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/commands.go": {
-    "mtime": 1793000581.0,
-    "seen": 1796002960.935843,
-    "ast_hash": "97bd5fe1d0e06506238810fbf7cae42b",
+    "mtime": 1796015285.698311,
+    "seen": 1796017589.6883876,
+    "ast_hash": "bce65e8e51bb26ee7f2d09e7d64eaa19",
     "semantic_hash": ""
   },
   "cmd/meshctl/main.go": {
@@ -54,21 +54,21 @@
     "semantic_hash": ""
   },
   "internal/proto/config.go": {
-    "mtime": 1795923478.0,
-    "seen": 1796002960.9361393,
-    "ast_hash": "4820d8d98c77aa9b09ce43295348635a",
+    "mtime": 1796015318.8353608,
+    "seen": 1796017589.6959903,
+    "ast_hash": "d9597cfb1abb4059293cde9c99ed0c46",
     "semantic_hash": ""
   },
   "internal/proto/config_test.go": {
-    "mtime": 1795923616.0,
-    "seen": 1796002960.9361415,
-    "ast_hash": "211df9479b24aaec86e0bdc733b245bf",
+    "mtime": 1796015621.3729458,
+    "seen": 1796017589.6959932,
+    "ast_hash": "ae30b687306fe3cbb12bbcb6cd4c6c43",
     "semantic_hash": ""
   },
   "internal/proto/configcheck.go": {
-    "mtime": 1795923478.0,
-    "seen": 1796002960.9361439,
-    "ast_hash": "ebf36d253f790dda0cf65f6aad926834",
+    "mtime": 1796015376.1690845,
+    "seen": 1796017589.6959946,
+    "ast_hash": "7001164f01f8974e1abf5149af12f7f4",
     "semantic_hash": ""
   },
   "internal/proto/sign.go": {
@@ -96,33 +96,33 @@
     "semantic_hash": ""
   },
   "internal/server/planner/alloc.go": {
-    "mtime": 1792659049.0,
-    "seen": 1796002960.936259,
-    "ast_hash": "83f0a1921796b29045ea500737fa512a",
+    "mtime": 1796015344.8069055,
+    "seen": 1796017589.6986864,
+    "ast_hash": "838ec6b7043e17b5618d656a0633a15a",
     "semantic_hash": ""
   },
   "internal/server/planner/alloc_test.go": {
-    "mtime": 1792659326.0,
-    "seen": 1796002960.9362607,
-    "ast_hash": "6d1fc4d2066a583f71fc300ad8630ef8",
+    "mtime": 1796015344.807116,
+    "seen": 1796017589.698689,
+    "ast_hash": "2a9bd84b06d5fc34b129b1e6e45d9ef3",
     "semantic_hash": ""
   },
   "internal/server/planner/check.go": {
-    "mtime": 1795923497.0,
-    "seen": 1796002960.936262,
-    "ast_hash": "597c32ece53c88a767f62ee876d99818",
+    "mtime": 1796015376.1592383,
+    "seen": 1796017589.698691,
+    "ast_hash": "687bedabfe55ffcf2c55285dc2330985",
     "semantic_hash": ""
   },
   "internal/server/planner/planner.go": {
-    "mtime": 1795923492.0,
-    "seen": 1796002960.9362628,
-    "ast_hash": "a5cc1cfde2c222ec21c7886f676b93b6",
+    "mtime": 1796015344.7917438,
+    "seen": 1796017589.6986923,
+    "ast_hash": "46322ecf6afe2e3ad99a24f3c4158da8",
     "semantic_hash": ""
   },
   "internal/server/planner/planner_test.go": {
-    "mtime": 1795923632.0,
-    "seen": 1796002960.9362645,
-    "ast_hash": "0c31d5247770df4e7ba0c1ea6bb9b6cc",
+    "mtime": 1796017301.6262226,
+    "seen": 1796017589.698694,
+    "ast_hash": "124ab799c7fe883123e38d98be885691",
     "semantic_hash": ""
   },
   "internal/server/store/audit.go": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "internal/server/store/snapshot.go": {
-    "mtime": 1795923443.0,
-    "seen": 1796002960.9362912,
-    "ast_hash": "470aee4defadae1c94797de378fa0539",
+    "mtime": 1796015461.5501175,
+    "seen": 1796017589.6993296,
+    "ast_hash": "0c5ee34996b4aa28563e4119326e088b",
     "semantic_hash": ""
   },
   "internal/server/store/store.go": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "internal/server/store/store_test.go": {
-    "mtime": 1795927113.0,
-    "seen": 1796002960.9362955,
-    "ast_hash": "b59ef8914fb82bc2818cbbc6bafbfa1f",
+    "mtime": 1796015572.5013707,
+    "seen": 1796017589.6994412,
+    "ast_hash": "a0381723269fc55fb4464803ac1428ec",
     "semantic_hash": ""
   },
   "internal/server/store/tokens.go": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "internal/testfix/testfix.go": {
-    "mtime": 1792659008.0,
-    "seen": 1796002960.9363277,
-    "ast_hash": "91c9acd6891091cfe07e08892286f51d",
+    "mtime": 1796015344.8066385,
+    "seen": 1796017589.7003484,
+    "ast_hash": "cc993a3df0de0c508737dd7c154cf329",
     "semantic_hash": ""
   },
   "internal/validate/validate.go": {
@@ -240,9 +240,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1793497423.0,
-    "seen": 1796002960.936356,
-    "ast_hash": "bb3699065e7fb2d0ac177e9b6ca516d3",
+    "mtime": 1796015227.90969,
+    "seen": 1796017589.7011957,
+    "ast_hash": "580d9c93e5f23fc9ca287f6bce3605ae",
     "semantic_hash": ""
   },
   "docs/developer.md": {
@@ -252,27 +252,27 @@
     "semantic_hash": ""
   },
   "docs/spec.md": {
-    "mtime": 1795949352.0,
-    "seen": 1796002960.9363654,
-    "ast_hash": "d717d3ceca9220f78c5e7d3bc9a76ce4",
+    "mtime": 1796015729.3287716,
+    "seen": 1796017589.7012415,
+    "ast_hash": "98496fc4fc08f49cf1acadbdba63bb6a",
     "semantic_hash": ""
   },
   "docs/test.md": {
-    "mtime": 1795963849.0,
-    "seen": 1796002960.9363666,
-    "ast_hash": "e65a16d0fc69628207615c72fb341f59",
+    "mtime": 1796015787.7795622,
+    "seen": 1796017589.701243,
+    "ast_hash": "20b9a5980a6d78ce2d353bc41c9fb732",
     "semantic_hash": ""
   },
   "cmd/meshctl/agent.go": {
-    "mtime": 1793521564.0,
-    "seen": 1796002960.9358366,
-    "ast_hash": "3a3ec5f58a1ed2d5c92157c4bcf3e424",
+    "mtime": 1796015285.6958756,
+    "seen": 1796017589.6883273,
+    "ast_hash": "b3c27b05d68cce8e7c87850f8585ec5b",
     "semantic_hash": ""
   },
   "cmd/meshctl/commands_test.go": {
-    "mtime": 1793521564.0,
-    "seen": 1796002960.9358454,
-    "ast_hash": "196aaf6a94b119e24ba3b4fd744efc4a",
+    "mtime": 1796017301.6169844,
+    "seen": 1796017589.6883893,
+    "ast_hash": "e251dee4650b1689c83616a85d14b0b1",
     "semantic_hash": ""
   },
   "cmd/meshctl/docs_test.go": {
@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/node.go": {
-    "mtime": 1795923549.0,
-    "seen": 1796002960.93589,
-    "ast_hash": "9a1a3e0bafc8889b63f2a7619817348c",
+    "mtime": 1796015308.8343778,
+    "seen": 1796017589.6889665,
+    "ast_hash": "62c230b56894727c5d08f6b16a0679b3",
     "semantic_hash": ""
   },
   "cmd/meshctl/server.go": {
@@ -324,15 +324,15 @@
     "semantic_hash": ""
   },
   "internal/agent/agent.go": {
-    "mtime": 1793519333.0,
-    "seen": 1796002960.935931,
-    "ast_hash": "5ffcad1f64fc76e1f743dd3a67ef696f",
+    "mtime": 1796015397.0882273,
+    "seen": 1796017589.6898882,
+    "ast_hash": "a0511e5cbb6346912c02d1fcfe58660e",
     "semantic_hash": ""
   },
   "internal/agent/agent_test.go": {
-    "mtime": 1793004630.0,
-    "seen": 1796002960.9359326,
-    "ast_hash": "717e3b3f3e6b5d05559c318c176e578b",
+    "mtime": 1796017301.6199844,
+    "seen": 1796017589.6898906,
+    "ast_hash": "04c7457b133427ed8d6003a7d4cfd827",
     "semantic_hash": ""
   },
   "internal/agent/agentfake/agentfake.go": {
@@ -342,15 +342,15 @@
     "semantic_hash": ""
   },
   "internal/agent/apply/apply.go": {
-    "mtime": 1792984431.0,
-    "seen": 1796002960.9359372,
-    "ast_hash": "a37dd4eab0208a14d3dbfc4c5887eb89",
+    "mtime": 1796015393.0394585,
+    "seen": 1796017589.6900115,
+    "ast_hash": "edb64b5a330e37488e341e89670c480d",
     "semantic_hash": ""
   },
   "internal/agent/apply/apply_test.go": {
-    "mtime": 1792991721.0,
-    "seen": 1796002960.9359388,
-    "ast_hash": "034fb2da93d7515280d55b5051270ac5",
+    "mtime": 1796015393.0433297,
+    "seen": 1796017589.6900134,
+    "ast_hash": "ba1695b61977899b7412e2eea274289c",
     "semantic_hash": ""
   },
   "internal/agent/client/client.go": {
@@ -390,9 +390,9 @@
     "semantic_hash": ""
   },
   "internal/agent/join.go": {
-    "mtime": 1793000404.0,
-    "seen": 1796002960.935998,
-    "ast_hash": "34a5d61e5807dc20094d03653003d5a8",
+    "mtime": 1796015408.2683327,
+    "seen": 1796017589.6917448,
+    "ast_hash": "a41ebf287630b136f6ee47f8fcad1391",
     "semantic_hash": ""
   },
   "internal/agent/localapi/localapi.go": {
@@ -402,9 +402,9 @@
     "semantic_hash": ""
   },
   "internal/agent/localapi/localapi_test.go": {
-    "mtime": 1792164901.0,
-    "seen": 1796002960.9360058,
-    "ast_hash": "2bb75ab0fc60dee074aea4bb4030f173",
+    "mtime": 1796015344.8251605,
+    "seen": 1796017589.6919315,
+    "ast_hash": "03aad98e51f6a1fd417af9d67323324a",
     "semantic_hash": ""
   },
   "internal/agent/netconv/netconv.go": {
@@ -450,21 +450,21 @@
     "semantic_hash": ""
   },
   "internal/agent/state/state.go": {
-    "mtime": 1792984089.0,
-    "seen": 1796002960.9360902,
-    "ast_hash": "f64a3166ece13da6b85fb7f55b0ba6ce",
+    "mtime": 1796015408.2677293,
+    "seen": 1796017589.694518,
+    "ast_hash": "bbab2ad3776fa54c9dab0dd5b912ed28",
     "semantic_hash": ""
   },
   "internal/agent/state/state_test.go": {
-    "mtime": 1793977445.0,
-    "seen": 1796002960.9360914,
-    "ast_hash": "38294061b51365f9bb0c69e227fbb5ed",
+    "mtime": 1796015631.7608278,
+    "seen": 1796017589.69452,
+    "ast_hash": "65ef1b3811f45032101787fc34411aa5",
     "semantic_hash": ""
   },
   "internal/agent/sysctl/sysctl.go": {
-    "mtime": 1792913145.0,
-    "seen": 1796002960.9360955,
-    "ast_hash": "158ac3f7f2bf3170d55d108362643c1e",
+    "mtime": 1796015397.0960944,
+    "seen": 1796017589.6946082,
+    "ast_hash": "114f2f157d4978339526f93cb0d1c25a",
     "semantic_hash": ""
   },
   "internal/agent/sysctl/sysctl_test.go": {
@@ -504,15 +504,15 @@
     "semantic_hash": ""
   },
   "internal/server/api/admin.go": {
-    "mtime": 1795923534.0,
-    "seen": 1796002960.9361846,
-    "ast_hash": "197e5976dba294566985402467ba5ee7",
+    "mtime": 1796015376.165958,
+    "seen": 1796017589.6966493,
+    "ast_hash": "07b53488b63ebb45634596465c66d45c",
     "semantic_hash": ""
   },
   "internal/server/api/admin_test.go": {
-    "mtime": 1795927113.0,
-    "seen": 1796002960.9361858,
-    "ast_hash": "4922f66c316f541c415324bb4ffd7a65",
+    "mtime": 1796015594.8178906,
+    "seen": 1796017589.6966512,
+    "ast_hash": "b2174d2b978c2d26b2e81140b906fe54",
     "semantic_hash": ""
   },
   "internal/server/api/adminclient.go": {
@@ -528,9 +528,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/agent.go": {
-    "mtime": 1793000417.0,
-    "seen": 1796002960.9361897,
-    "ast_hash": "d3905ade4c42280554f1c7433c4d3524",
+    "mtime": 1796015344.8163164,
+    "seen": 1796017589.696739,
+    "ast_hash": "46ed115b7c9206912f998e490f5c35fb",
     "semantic_hash": ""
   },
   "internal/server/api/api.go": {
@@ -540,9 +540,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/api_test.go": {
-    "mtime": 1793324116.0,
-    "seen": 1796002960.936192,
-    "ast_hash": "db8a05890c1c8b16412520fc986e0d9b",
+    "mtime": 1796015344.808003,
+    "seen": 1796017589.696783,
+    "ast_hash": "360ba1e70c0599c3755866e4fc0fc535",
     "semantic_hash": ""
   },
   "internal/server/api/docs_test.go": {
@@ -588,9 +588,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/reconcile.go": {
-    "mtime": 1795923492.0,
-    "seen": 1796002960.9362164,
-    "ast_hash": "6a70e7333d8a1f2ac7c7c709685d38db",
+    "mtime": 1796015344.8013165,
+    "seen": 1796017589.697349,
+    "ast_hash": "3c0498bf14c1a47e4d5535601bb2f904",
     "semantic_hash": ""
   },
   "internal/server/api/reconcile_test.go": {
@@ -600,15 +600,15 @@
     "semantic_hash": ""
   },
   "internal/server/export/export.go": {
-    "mtime": 1795923549.0,
-    "seen": 1796002960.9362466,
-    "ast_hash": "cd76db72809f4ce2c4fe0a362f20861a",
+    "mtime": 1796015424.9347556,
+    "seen": 1796017589.698381,
+    "ast_hash": "3c608e9ab1d352876465a631545109bf",
     "semantic_hash": ""
   },
   "internal/server/export/export_test.go": {
-    "mtime": 1795923729.0,
-    "seen": 1796002960.9362478,
-    "ast_hash": "2e86e0344e63d1839da5097be3fdec7b",
+    "mtime": 1796015604.981376,
+    "seen": 1796017589.6983829,
+    "ast_hash": "358307452527d376745c785bcf40f546",
     "semantic_hash": ""
   },
   "internal/server/server.go": {
@@ -630,9 +630,9 @@
     "semantic_hash": ""
   },
   "test/e2e/e2e_test.go": {
-    "mtime": 1793000751.0,
-    "seen": 1796002960.9363482,
-    "ast_hash": "76163686e3450d8b81bd130c93c5d3a7",
+    "mtime": 1796015795.500549,
+    "seen": 1796017589.7010434,
+    "ast_hash": "b4b0a125cbce3301fa875d31ced9dd87",
     "semantic_hash": ""
   },
   "deploy/compose.dev.yml": {
@@ -642,27 +642,27 @@
     "semantic_hash": ""
   },
   "docs/agent-protocol.md": {
-    "mtime": 1795923899.0,
-    "seen": 1796002960.9363573,
-    "ast_hash": "ff8e0ee471e78aeb6b0c1ce3b89979c6",
+    "mtime": 1796015231.0125105,
+    "seen": 1796017589.7011974,
+    "ast_hash": "e2de8eb4e9b72acd098ac24fd5669eb4",
     "semantic_hash": ""
   },
   "docs/commands.md": {
-    "mtime": 1795923765.0,
-    "seen": 1796002960.9363587,
-    "ast_hash": "ccce501e9a2cc7c2c98f5e9a6100f2f9",
+    "mtime": 1796015695.2847197,
+    "seen": 1796017589.7011986,
+    "ast_hash": "fb72d5400fcba96c19a6812ae23c6531",
     "semantic_hash": ""
   },
   "docs/operations.md": {
-    "mtime": 1795923919.0,
-    "seen": 1796002960.9363625,
-    "ast_hash": "2f4c9cc4cbc2bea87f5afa0390137e97",
+    "mtime": 1796015225.8155193,
+    "seen": 1796017589.7012386,
+    "ast_hash": "a479c6cf7a1fd2075e9ef96e1cd64920",
     "semantic_hash": ""
   },
   "docs/security.md": {
-    "mtime": 1795963849.0,
-    "seen": 1796002960.936364,
-    "ast_hash": "916997982df966750b291411c89f1e76",
+    "mtime": 1796015218.9288828,
+    "seen": 1796017589.70124,
+    "ast_hash": "c6bc4ba9937cc7a47043dc5213176cef",
     "semantic_hash": ""
   },
   "cmd/meshctl/import.go": {
@@ -780,9 +780,9 @@
     "semantic_hash": ""
   },
   "internal/server/import_test.go": {
-    "mtime": 1792890793.0,
-    "seen": 1796002960.9362524,
-    "ast_hash": "45d4a5ee66df832464c46faa1cc109bd",
+    "mtime": 1796015572.5008266,
+    "seen": 1796017589.698518,
+    "ast_hash": "f75f093ad6ba03478b7a8c0963629dd5",
     "semantic_hash": ""
   },
   "internal/server/lock_unix.go": {
@@ -810,9 +810,9 @@
     "semantic_hash": ""
   },
   "internal/server/versions/versions_test.go": {
-    "mtime": 1792634194.0,
-    "seen": 1796002960.9363241,
-    "ast_hash": "c7bab2d8c08624907ff98520bae052d2",
+    "mtime": 1796015572.5048945,
+    "seen": 1796017589.700267,
+    "ast_hash": "7f426b24f4fc933f98e04da2c43279dc",
     "semantic_hash": ""
   },
   "internal/server/ui/login.go": {
@@ -822,9 +822,9 @@
     "semantic_hash": ""
   },
   "internal/server/ui/pages.go": {
-    "mtime": 1795923511.0,
-    "seen": 1796002960.9363081,
-    "ast_hash": "54071bed687cd643fb88c2988d53a39a",
+    "mtime": 1796015344.8127918,
+    "seen": 1796017589.699834,
+    "ast_hash": "f82043e6e1c8e0100ec7f64a4e5f8226",
     "semantic_hash": ""
   },
   "internal/server/ui/render.go": {
@@ -846,9 +846,9 @@
     "semantic_hash": ""
   },
   "internal/server/ui/ui_test.go": {
-    "mtime": 1795923863.0,
-    "seen": 1796002960.9363217,
-    "ast_hash": "40d32ae3ab318fdafcad2be47fb88deb",
+    "mtime": 1796015572.5059698,
+    "seen": 1796017589.70022,
+    "ast_hash": "664932b79f373e6448dbaa62b0c5e04f",
     "semantic_hash": ""
   },
   "internal/server/ui/templates/account.html": {
@@ -906,15 +906,15 @@
     "semantic_hash": ""
   },
   "internal/server/ui/templates/node.html": {
-    "mtime": 1795923511.0,
-    "seen": 1796002960.9363904,
-    "ast_hash": "93650850e17aafe961e636acb964ba3a",
+    "mtime": 1796015655.0160317,
+    "seen": 1796017589.7019854,
+    "ast_hash": "8910b07bbabb11911f7a82124c765ba7",
     "semantic_hash": ""
   },
   "internal/server/ui/templates/nodes.html": {
-    "mtime": 1795923511.0,
-    "seen": 1796002960.9363918,
-    "ast_hash": "5b0ab8e5fc4fe4fabc45f29f3e72e083",
+    "mtime": 1796015655.0163045,
+    "seen": 1796017589.7019873,
+    "ast_hash": "2c901e379ab61ac6bcf0300166000c05",
     "semantic_hash": ""
   },
   "internal/server/ui/templates/remove.html": {
@@ -924,9 +924,9 @@
     "semantic_hash": ""
   },
   "internal/server/ui/templates/settings.html": {
-    "mtime": 1793320705.0,
-    "seen": 1796002960.9364123,
-    "ast_hash": "8242f63ae28d09fc7c6f2bb1a51ab0b5",
+    "mtime": 1796015655.016637,
+    "seen": 1796017589.7022371,
+    "ast_hash": "c29bb260ada8af8288035798881cb5b5",
     "semantic_hash": ""
   },
   "internal/server/ui/templates/totp.html": {
@@ -954,15 +954,15 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/exit.go": {
-    "mtime": 1793000527.0,
-    "seen": 1796002960.9358559,
-    "ast_hash": "d40638b89291107e4ce0dcd43e1c812d",
+    "mtime": 1796015308.8313777,
+    "seen": 1796017589.6885784,
+    "ast_hash": "354a750798d0db40cc3a474091817a7a",
     "semantic_hash": ""
   },
   "cmd/meshctl/exit_test.go": {
-    "mtime": 1792450549.0,
-    "seen": 1796002960.9358582,
-    "ast_hash": "876994082ef8fc63ad094bacf0b3b5ae",
+    "mtime": 1796015312.3613718,
+    "seen": 1796017589.6885805,
+    "ast_hash": "3d2febe10999d4fc5599b7ba56d2787e",
     "semantic_hash": ""
   },
   "internal/agent/exitmode/exitmode.go": {
@@ -1128,21 +1128,21 @@
     "semantic_hash": ""
   },
   "internal/server/ui/templates/dns.html": {
-    "mtime": 1793320667.0,
-    "seen": 1796002960.936378,
-    "ast_hash": "9fd5dcbb1ecd30624de7e72a55a95332",
+    "mtime": 1796015655.0168426,
+    "seen": 1796017589.7016888,
+    "ast_hash": "84c14e361f9849d16b60fc78af8f5bc3",
     "semantic_hash": ""
   },
   "internal/server/ui/templates/firewall.html": {
-    "mtime": 1792895371.0,
-    "seen": 1796002960.9363835,
-    "ast_hash": "1b51bf0e8d676b99486120f4b91caf03",
+    "mtime": 1796015655.0149457,
+    "seen": 1796017589.7018378,
+    "ast_hash": "7c505103c957d1b9de6ea68be9b8f18e",
     "semantic_hash": ""
   },
   "internal/server/api/phone.go": {
-    "mtime": 1792983966.0,
-    "seen": 1796002960.936214,
-    "ast_hash": "09879bdd5edd8e3a4fd4941c4d3fa60c",
+    "mtime": 1796015376.1677754,
+    "seen": 1796017589.6973054,
+    "ast_hash": "960ddca60293523e20792cce56008513",
     "semantic_hash": ""
   },
   "internal/server/api/phone_test.go": {
@@ -1206,9 +1206,9 @@
     "semantic_hash": ""
   },
   "internal/proto/mesh.go": {
-    "mtime": 1792493883.0,
-    "seen": 1796002960.9361482,
-    "ast_hash": "15e206167f17186f7da38bd055f309b7",
+    "mtime": 1796015331.5470755,
+    "seen": 1796017589.6960387,
+    "ast_hash": "1a82661a43144650e5d0f1484db5433a",
     "semantic_hash": ""
   },
   "internal/proto/mesh_test.go": {
@@ -1224,9 +1224,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/health_test.go": {
-    "mtime": 1793323508.0,
-    "seen": 1796002960.9362028,
-    "ast_hash": "ebf16e5405446e7a702296a1262dd67f",
+    "mtime": 1796015572.5021498,
+    "seen": 1796017589.6970866,
+    "ast_hash": "204c3342f7062a7d7c00e7540241d38b",
     "semantic_hash": ""
   },
   "cmd/meshctl/ui.go": {
@@ -1248,9 +1248,9 @@
     "semantic_hash": ""
   },
   "internal/agent/localui/localui_test.go": {
-    "mtime": 1794027796.0,
-    "seen": 1796002960.9360085,
-    "ast_hash": "58756648100a0dd872716a8ba69bd49a",
+    "mtime": 1796015344.8083665,
+    "seen": 1796017589.6919758,
+    "ast_hash": "0fbced578184b86a13c1d0ad174f7240",
     "semantic_hash": ""
   },
   "internal/agent/localui/pages.go": {
@@ -1548,9 +1548,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/failover.go": {
-    "mtime": 1792861965.0,
-    "seen": 1796002960.936197,
-    "ast_hash": "09578e5c8d7444dfb6a114c91532b5fe",
+    "mtime": 1796015344.8166337,
+    "seen": 1796017589.6969159,
+    "ast_hash": "8781841e9f7052e1eade5dbaff1f5b79",
     "semantic_hash": ""
   },
   "internal/server/api/failover_test.go": {
@@ -1590,15 +1590,15 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/firewall.go": {
-    "mtime": 1792684956.0,
-    "seen": 1796002960.935863,
-    "ast_hash": "b4ae9ad32a16afe8eb8eda2474dc634c",
+    "mtime": 1796015308.8373778,
+    "seen": 1796017589.6886263,
+    "ast_hash": "379cd98b2b280fc14c2d9a96e2921a1d",
     "semantic_hash": ""
   },
   "cmd/meshctl/firewall_test.go": {
-    "mtime": 1792634165.0,
-    "seen": 1796002960.935865,
-    "ast_hash": "6cfac81daef4e33daf865bfe9143dcee",
+    "mtime": 1796015572.5082555,
+    "seen": 1796017589.6886277,
+    "ast_hash": "02a369c1dd7695fca5b618b17b54b572",
     "semantic_hash": ""
   },
   "internal/proto/policy.go": {
@@ -1626,27 +1626,27 @@
     "semantic_hash": ""
   },
   "internal/server/planner/segment.go": {
-    "mtime": 1792684482.0,
-    "seen": 1796002960.936266,
-    "ast_hash": "df3eac9efc8e13fd825058864a2520ed",
+    "mtime": 1796015461.5519435,
+    "seen": 1796017589.6986954,
+    "ast_hash": "1ba86607c71a56823e2beabd86e2abe1",
     "semantic_hash": ""
   },
   "internal/server/planner/segment_test.go": {
-    "mtime": 1792684610.0,
-    "seen": 1796002960.9362674,
-    "ast_hash": "d18ff67cd8a422bad7b6f0bfaaca7a39",
+    "mtime": 1796015587.7439027,
+    "seen": 1796017589.6986969,
+    "ast_hash": "cffdfe96c84d570369983e99a568ad73",
     "semantic_hash": ""
   },
   "internal/server/store/segments.go": {
-    "mtime": 1792861453.0,
-    "seen": 1796002960.9362836,
-    "ast_hash": "445b326d548f9c8feb7d21692cdc4271",
+    "mtime": 1796015376.162529,
+    "seen": 1796017589.6991973,
+    "ast_hash": "c1e7238eafce061ba0cff8b585fbafa9",
     "semantic_hash": ""
   },
   "internal/server/store/segments_test.go": {
-    "mtime": 1792861516.0,
-    "seen": 1796002960.936285,
-    "ast_hash": "662143d03ef9e59ced14d69fd9b7f529",
+    "mtime": 1796015554.08196,
+    "seen": 1796017589.6991987,
+    "ast_hash": "7e53466bd6ef1d87cc9316d797a1ebb3",
     "semantic_hash": ""
   },
   "internal/server/ui/firewall_test.go": {
@@ -1668,9 +1668,9 @@
     "semantic_hash": ""
   },
   "internal/server/ui/templates/firewall.partial.html": {
-    "mtime": 1793320667.0,
-    "seen": 1796002960.936385,
-    "ast_hash": "ecc9f59c5fb078869139a687a7d86e5f",
+    "mtime": 1796015655.0157833,
+    "seen": 1796017589.7018406,
+    "ast_hash": "d13c34e899b7955ce88d9eab0b823625",
     "semantic_hash": ""
   },
   "internal/server/ui/templates/objects.html": {
@@ -1728,9 +1728,9 @@
     "semantic_hash": ""
   },
   "internal/agent/policy/policy.go": {
-    "mtime": 1792913654.0,
-    "seen": 1796002960.936034,
-    "ast_hash": "43a6e1cccb0ebabb2554a4fe13cf499f",
+    "mtime": 1796015397.0922275,
+    "seen": 1796017589.6927683,
+    "ast_hash": "2d8127c5154f7f457d905a2906d70e17",
     "semantic_hash": ""
   },
   "internal/agent/policy/policy_test.go": {
@@ -1788,9 +1788,9 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/ipv6_test.go": {
-    "mtime": 1792674951.0,
-    "seen": 1796002960.9358761,
-    "ast_hash": "ce1d561e762da54fce850f3a4a7fb9b0",
+    "mtime": 1796015572.5088282,
+    "seen": 1796017589.688752,
+    "ast_hash": "d000b53b93b7c96670428565187ac105",
     "semantic_hash": ""
   },
   "internal/server/api/ipv6.go": {
@@ -1800,9 +1800,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/ipv6_test.go": {
-    "mtime": 1792861916.0,
-    "seen": 1796002960.9362075,
-    "ast_hash": "e8295bc089e2ed1afb74fa430cb62441",
+    "mtime": 1796015572.5030782,
+    "seen": 1796017589.697216,
+    "ast_hash": "09fa5ec13daf7a7c68c884ebb7424ab4",
     "semantic_hash": ""
   },
   "internal/agent/apply/forhost_test.go": {
@@ -1818,9 +1818,9 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/start.go": {
-    "mtime": 1793323643.0,
-    "seen": 1796002960.9358943,
-    "ast_hash": "6e029c31055f2699ca604b0373ffcfd7",
+    "mtime": 1796015292.0824063,
+    "seen": 1796017589.6890178,
+    "ast_hash": "7bffd4171a9e5fe8e282d2d9c1fd3adc",
     "semantic_hash": ""
   },
   "cmd/meshctl/start_test.go": {
@@ -1860,15 +1860,15 @@
     "semantic_hash": ""
   },
   "docs/containers.md": {
-    "mtime": 1795923941.0,
-    "seen": 1796002960.9363601,
-    "ast_hash": "5966bb37308528b12653fe27f20dd583",
+    "mtime": 1796015216.7985346,
+    "seen": 1796017589.7012007,
+    "ast_hash": "edbcb468f79af22ec8b81c248edd9a52",
     "semantic_hash": ""
   },
   "internal/server/api/meshes_test.go": {
-    "mtime": 1792983806.0,
-    "seen": 1796002960.9362102,
-    "ast_hash": "78d9ebd56b54a68808aebab82e015864",
+    "mtime": 1796017301.6235898,
+    "seen": 1796017589.6972196,
+    "ast_hash": "504002b9f953271030c767c1e6a17c9f",
     "semantic_hash": ""
   },
   "internal/server/store/meshes.go": {
@@ -1884,21 +1884,21 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/mesh.go": {
-    "mtime": 1792889045.0,
-    "seen": 1796002960.9358869,
-    "ast_hash": "ff8e758932f953362edeb5ebb2bb34f1",
+    "mtime": 1796015285.6990838,
+    "seen": 1796017589.6889632,
+    "ast_hash": "df2da0d72b53099cd7d41d9970abde33",
     "semantic_hash": ""
   },
   "cmd/meshctl/mesh_test.go": {
-    "mtime": 1792890267.0,
-    "seen": 1796002960.9358883,
-    "ast_hash": "898f6f6a68961b10bded1e5ab61c0af6",
+    "mtime": 1796015572.5090733,
+    "seen": 1796017589.6889648,
+    "ast_hash": "956bd62413b8923ae4015fcfbb0a7819",
     "semantic_hash": ""
   },
   "internal/server/api/meshes.go": {
-    "mtime": 1792888935.0,
-    "seen": 1796002960.936209,
-    "ast_hash": "f35ebc8b618fbd31ab3a6e6ca4c09371",
+    "mtime": 1796015376.1681914,
+    "seen": 1796017589.6972177,
+    "ast_hash": "ce40c117ab40c1e01279ada9f0792a36",
     "semantic_hash": ""
   },
   "internal/server/ui/meshes.go": {
@@ -1932,9 +1932,9 @@
     "semantic_hash": ""
   },
   "test/e2e/meshes_test.go": {
-    "mtime": 1793000751.0,
-    "seen": 1796002960.9363518,
-    "ast_hash": "aae995523edbb0739e3806acca050992",
+    "mtime": 1796015795.5021257,
+    "seen": 1796017589.7011232,
+    "ast_hash": "22ae028630ccbf1263bf520c23d46a58",
     "semantic_hash": ""
   },
   "internal/agent/wg/adapter.go": {
@@ -1980,9 +1980,9 @@
     "semantic_hash": ""
   },
   "internal/server/api/trust_test.go": {
-    "mtime": 1792945512.0,
-    "seen": 1796002960.9362261,
-    "ast_hash": "04c3dd89c4e8fdecc338d5deedafa593",
+    "mtime": 1796015344.8227499,
+    "seen": 1796017589.6976607,
+    "ast_hash": "1d47823a4e371a59754676b41036a4ab",
     "semantic_hash": ""
   },
   "internal/server/store/keys.go": {
@@ -2142,9 +2142,9 @@
     "semantic_hash": ""
   },
   "internal/server/ui/static/forms.js": {
-    "mtime": 1793320773.0,
-    "seen": 1796002960.936318,
-    "ast_hash": "a737f8f14fd3b98efbb177397560c807",
+    "mtime": 1796015655.018813,
+    "seen": 1796017589.7001216,
+    "ast_hash": "b480cf7218f5a6e0d4c39bcf10ec8397",
     "semantic_hash": ""
   },
   "cmd/meshctl/contents_test.go": {
@@ -2166,9 +2166,9 @@
     "semantic_hash": ""
   },
   "internal/server/ui/samples.go": {
-    "mtime": 1795923534.0,
-    "seen": 1796002960.9363139,
-    "ast_hash": "d2d2a0a39fcd4a76520a1b18247c6bd7",
+    "mtime": 1796015376.168381,
+    "seen": 1796017589.6999888,
+    "ast_hash": "ed9ff9d862ab69f722978310cc227b29",
     "semantic_hash": ""
   },
   "internal/server/ui/static/copy.js": {
@@ -2190,9 +2190,9 @@
     "semantic_hash": ""
   },
   "cmd/meshctl/tcp_test.go": {
-    "mtime": 1795923745.0,
-    "seen": 1796002960.9359019,
-    "ast_hash": "280309de617e6fe03c30dc4b526ead1a",
+    "mtime": 1796015572.509332,
+    "seen": 1796017589.6891007,
+    "ast_hash": "0b74ad02f48c44253a0164019b3283c3",
     "semantic_hash": ""
   },
   "internal/agent/relay/bypass.go": {

@@ -18,7 +18,7 @@ func snapshot() store.Snapshot {
 		Nodes: []store.SnapNode{
 			{ID: 4, Name: "nas", Role: "spoke", MeshIP: testfix.NAS.MeshIP, ListenPort: 51820, PrimaryHubID: 1, Keepalive: 25, MTU: 1420,
 				Enrolled: true, WGPubKey: testfix.WGKey(4), Mode: "container", ContainerSubnet: testfix.ContainerSubnet},
-			{ID: 1, Name: "vps-1", Role: "server", MeshIP: testfix.VPS1.MeshIP, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
+			{ID: 1, Name: "vps-1", Role: "hub", MeshIP: testfix.VPS1.MeshIP, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
 				CanExit: true, Keepalive: 25, MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(1), IdentityPubKey: testfix.IdentityKeyB64(1)},
 		},
 		DNS: []store.DNSRecord{{ID: 1, Name: "files", NodeID: 4}},
@@ -36,6 +36,11 @@ func snapshot() store.Snapshot {
 // legacy is an export made before the mesh firewall: custom rules instead.
 func legacy() Document {
 	d := FromSnapshot(snapshot())
+	for i := range d.Nodes {
+		if d.Nodes[i].Role == "hub" {
+			d.Nodes[i].Role = "server" // the role's name before amendment A58
+		}
+	}
 	d.Segmentation = nil
 	d.Firewall = []FirewallRule{{Node: "vps-1", Proto: "tcp", Port: 9000, Source: "10.77.1.0/24", Note: "nas backup"}, {Proto: "udp", Port: 161, Source: "0.0.0.0/0"}}
 	return d
@@ -256,18 +261,18 @@ func TestDualStackExport(t *testing.T) {
 }
 
 // An export made before the mesh firewall imports its custom rules as
-// policies, in their order, above allow-all.
+// policies, in their order, above allow-all, and its servers as hubs.
 func TestToSnapshotReadsAnOlderExport(t *testing.T) {
 	got, err := ToSnapshot(legacy())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Segmentation != nil || len(got.Firewall) != 2 || got.Firewall[0].NodeID != 1 || got.Firewall[1].ID != 2 {
+	if got.Segmentation != nil || len(got.Firewall) != 2 || got.Firewall[0].NodeID != 1 || got.Firewall[1].ID != 2 || got.Nodes[0].Role != "hub" {
 		t.Fatalf("ToSnapshot = %+v", got)
 	}
 	seg := got.EffectiveSegmentation()
 	if len(seg.Policies) != 3 || seg.Policies[0].Name != "firewall-1" || seg.Policies[0].To[0] != "node:vps-1" ||
-		seg.Policies[1].To[0] != "role:server" || seg.Policies[2].Name != "allow-all" {
+		seg.Policies[1].To[0] != "role:hub" || seg.Policies[2].Name != "allow-all" {
 		t.Fatalf("restored as %+v", seg.Policies)
 	}
 }

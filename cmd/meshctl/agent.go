@@ -36,8 +36,8 @@ func joinFlags(fs *flag.FlagSet, e *env) func() (agent.JoinOptions, error) {
 	// The token is never a flag default: -h would print it.
 	token := fs.String("token", "", "one-time join token (or set MESHCTL_TOKEN, which keeps it out of the process list)")
 	name := fs.String("name", "", "the node name the token must belong to (a safety check)")
-	endpoint := fs.String("endpoint", "", "servers only: public IPv4:port, when auto-detection would be wrong")
-	endpoint6 := fs.String("endpoint6", "", "servers only: public [IPv6]:port, when auto-detection would be wrong")
+	endpoint := fs.String("endpoint", "", "hubs only: public IPv4:port, when auto-detection would be wrong")
+	endpoint6 := fs.String("endpoint6", "", "hubs only: public [IPv6]:port, when auto-detection would be wrong")
 	mesh := fs.String("mesh", "", "the token's node's mesh, which names the data dir (default: default, unless --data or MESHCTL_DATA names one)")
 	data := fs.String("data", "", dataHelp(e))
 	machine := machineIDFlag(fs)
@@ -153,9 +153,9 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 	runtime := fs.String("runtime-socket", agent.RuntimeAuto,
 		"the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path")
 	statusEvery := fs.Duration("status-every", 30*time.Second,
-		"how often the agent reports to the server; the server's --hub-down-after must be longer on a server")
+		"how often the agent reports to the server; the server's --hub-down-after must be longer on a hub")
 	endpointRetry := fs.Duration("endpoint-retry", 45*time.Second,
-		"how long a spoke waits for a first handshake on a server's endpoint before it dials the server's other-family one")
+		"how long a spoke waits for a first handshake on a hub's endpoint before it dials the hub's other-family one")
 	machine := machineIDFlag(fs)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {

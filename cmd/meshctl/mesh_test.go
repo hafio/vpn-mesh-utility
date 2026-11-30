@@ -130,7 +130,7 @@ func TestImportIntoAMesh(t *testing.T) {
 	write := func(cidr, zone string, id int64, name, ip string, key byte) string {
 		t.Helper()
 		doc := export.Document{Format: export.Format, Settings: map[string]string{"mesh_cidr": cidr, "dns_zone": zone},
-			Nodes: []export.Node{{ID: id, Name: name, Role: "server", MeshIP: ip, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
+			Nodes: []export.Node{{ID: id, Name: name, Role: "hub", MeshIP: ip, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
 				Keepalive: 25, MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(key), IdentityPublicKey: testfix.IdentityKeyB64(key)}}}
 		var b bytes.Buffer
 		if err := export.Write(&b, doc); err != nil {

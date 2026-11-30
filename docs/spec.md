@@ -46,7 +46,7 @@
 
 Three VPS nodes need a private network for Docker Swarm. A home NAS behind CGNAT, a Windows laptop, a Linux laptop and phones need to join that network, and the laptops need to pick which VPS their internet traffic exits from. Today this means hand-written `wg0.conf` files on every node, manual key exchange, manual firewall rules and no single view of what is connected.
 
-Existing tools either add a control plane you do not own (Tailscale), bring their own reverse proxy that clashes with Dokploy's Traefik (Pangolin, NetBird), or are moving too fast to trust for the Swarm base. The hard part those tools solve, NAT traversal between two NAT'd peers, is not needed here: every server has a public IP, and every other device dials out.
+Existing tools either add a control plane you do not own (Tailscale), bring their own reverse proxy that clashes with Dokploy's Traefik (Pangolin, NetBird), or are moving too fast to trust for the Swarm base. The hard part those tools solve, NAT traversal between two NAT'd peers, is not needed here: every hub has a public IP, and every other device dials out.
 
 ## 2. Goals
 
@@ -54,12 +54,12 @@ Existing tools either add a control plane you do not own (Tailscale), bring thei
 2. **Zero hand-edited configs.** Add a node in the UI, run one join command on it, and it is in the mesh within 60 seconds.
 3. **Server outage never breaks the mesh.** Agents keep their last applied config on disk. Only changes need the server.
 4. **One view of the whole mesh.** Any node's UI shows every node's handshake age, traffic and applied config version.
-5. **Exit switching in one click.** A laptop can switch its internet exit between servers, or turn it off, without reconnecting.
+5. **Exit switching in one click.** A laptop can switch its internet exit between hubs, or turn it off, without reconnecting.
 
 ## 3. Non-goals
 
 - **No app publishing or deployment.** meshctl does not configure Traefik, Dokploy, Docker, Swarm or Immich. It only exposes each node's mesh IP and `.mesh` hostname for other tools to use.
-- **No NAT traversal between spokes.** Two NAT'd devices talk via a server. Hole punching and relays are a separate project.
+- **No NAT traversal between spokes.** Two NAT'd devices talk via a hub. Hole punching and relays are a separate project.
 - **No IPv6 inside the mesh in v1.** The schema reserves fields for it.
 - **No SSO/OIDC in v1.** Built-in user + TOTP only. The auth layer is an interface so OIDC can be added later.
 - **No per-user ACLs.** Access control is per node: AllowedIPs, and the mesh firewall's zones and policies (amendment A43).
@@ -70,17 +70,17 @@ Existing tools either add a control plane you do not own (Tailscale), bring thei
 
 | Role | Examples | Public IP | Listens | Peers with | Can be exit |
 | --- | --- | --- | --- | --- | --- |
-| `server` | VPS nodes | Yes | UDP 51820 | All servers (full mesh), all spokes | Yes |
-| `spoke` | NAS, laptops | No | No fixed port | All servers | No |
-| `phone` | iOS/Android | No | No | All servers (static profile) | No |
+| `hub` | VPS nodes | Yes | UDP 51820 | All hubs (full mesh), all spokes | Yes |
+| `spoke` | NAS, laptops | No | No fixed port | All hubs | No |
+| `phone` | iOS/Android | No | No | All hubs (static profile) | No |
 
 **Rules the server applies when it computes peer lists:**
 
-- Servers form a full mesh. Each server's AllowedIPs for another server is that server's `/32`.
-- Every spoke peers directly with every server. Servers have public endpoints, so no relay is needed for spoke-to-server traffic.
-- Spoke-to-spoke traffic relays through the spoke's **primary hub** (a server chosen per spoke, default: lowest ID). Only the primary hub carries the other spokes' `/32`s in the spoke's AllowedIPs, because WireGuard allows a given IP in only one peer's AllowedIPs.
-- A spoke with an **exit** set gets `0.0.0.0/0` added to that server's AllowedIPs, and the agent installs policy routing (see §7.3).
-- Spokes set `PersistentKeepalive = 25` toward every server. Servers set no keepalive toward each other.
+- Hubs form a full mesh. Each hub's AllowedIPs for another hub is that hub's `/32`.
+- Every spoke peers directly with every hub. Hubs have public endpoints, so no relay is needed for spoke-to-hub traffic.
+- Spoke-to-spoke traffic relays through the spoke's **primary hub** (a hub chosen per spoke, default: lowest ID). Only the primary hub carries the other spokes' `/32`s in the spoke's AllowedIPs, because WireGuard allows a given IP in only one peer's AllowedIPs.
+- A spoke with an **exit** set gets `0.0.0.0/0` added to that hub's AllowedIPs, and the agent installs policy routing (see §7.3).
+- Spokes set `PersistentKeepalive = 25` toward every hub. Hubs set no keepalive toward each other.
 - Every node's peer set, AllowedIPs, endpoint and keepalive are derived by the server. Agents never edit peer lists locally.
 
 **Address plan (v1 default, configurable at setup):**
@@ -88,7 +88,7 @@ Existing tools either add a control plane you do not own (Tailscale), bring thei
 | Range | Use |
 | --- | --- |
 | `10.77.0.0/16` | Mesh |
-| `10.77.0.1–254` | Servers |
+| `10.77.0.1–254` | Hubs |
 | `10.77.1.0/24` | NAS and other always-on spokes |
 | `10.77.2.0/24` | Laptops |
 | `10.77.3.0/24` | Phones |
@@ -133,7 +133,7 @@ Existing tools either add a control plane you do not own (Tailscale), bring thei
 4. The agent generates two keys locally and stores them in its data dir:
    - Ed25519 identity key, used to sign every API request.
    - WireGuard private key (Curve25519). Neither private key ever leaves the node.
-5. The agent POSTs both public keys, hostname, OS, arch, detected WireGuard support (kernel/userspace) and, for servers, the public endpoint it detected.
+5. The agent POSTs both public keys, hostname, OS, arch, detected WireGuard support (kernel/userspace) and, for hubs, the public endpoint it detected.
 6. The server validates the token, stores the node, assigns the mesh IP, and returns `node_id` and `config_version`.
 7. The agent installs itself as a service (`systemd` unit or Windows service) and starts `meshctl agent run`. (A51: install.sh and install.ps1 install the service and run the join; the binary installs none.)
 
@@ -176,7 +176,7 @@ The server rejects timestamps outside ±60 s and caches recent signatures to blo
 
 ### 6.4 Safe apply
 
-For `server` nodes only: after applying a new config, the agent must receive a successful status response within 60 s. If not, it reverts to the previous config and reports `rollback`. This prevents a bad change from locking you out of a VPS.
+For `hub` nodes only: after applying a new config, the agent must receive a successful status response within 60 s. If not, it reverts to the previous config and reports `rollback`. This prevents a bad change from locking you out of a VPS.
 
 ## 7. Agent
 
@@ -194,11 +194,11 @@ For `server` nodes only: after applying a new config, the agent must receive a s
 
 ### 7.3 Exit switching (spokes)
 
-- **On:** add `0.0.0.0/0` to the exit server's AllowedIPs, set interface fwmark 51820, add `ip rule add not fwmark 51820 table 51820`, `ip rule add table main suppress_prefixlength 0`, `ip route add default dev wg0 table 51820`. Windows: add `0.0.0.0/1` and `128.0.0.0/1` via the tunnel and a host route to the endpoint via the physical gateway.
+- **On:** add `0.0.0.0/0` to the exit hub's AllowedIPs, set interface fwmark 51820, add `ip rule add not fwmark 51820 table 51820`, `ip rule add table main suppress_prefixlength 0`, `ip route add default dev wg0 table 51820`. Windows: add `0.0.0.0/1` and `128.0.0.0/1` via the tunnel and a host route to the endpoint via the physical gateway.
 - **Switch:** move `0.0.0.0/0` from one peer's AllowedIPs to another. Routes stay. No reconnect.
 - **Off:** remove `0.0.0.0/0` and the policy rules. Normal internet returns. meshctl is not a kill switch.
 - In exit mode the agent's DNS resolver forwards upstream queries through the tunnel, so DNS does not leak.
-- Exit servers get `net.ipv4.ip_forward=1` and firewalld masquerade on their public zone, rendered by the server.
+- Exit hubs get `net.ipv4.ip_forward=1` and firewalld masquerade on their public zone, rendered by the server.
 
 ### 7.4 DNS
 
@@ -212,14 +212,14 @@ For `server` nodes only: after applying a new config, the agent must receive a s
 
 ### 7.5 Firewall rendering
 
-- `server` nodes (AlmaLinux): firewalld via `firewall-cmd` (D-Bus in a later version). The agent owns a zone named `mesh` bound to `wg0`:
-  - Swarm ports 2377/tcp, 7946/tcp+udp, 4789/udp allowed only from server `/32`s.
+- `hub` nodes (AlmaLinux): firewalld via `firewall-cmd` (D-Bus in a later version). The agent owns a zone named `mesh` bound to `wg0`:
+  - Swarm ports 2377/tcp, 7946/tcp+udp, 4789/udp allowed only from hub `/32`s.
   - 53/udp+tcp and the local UI port allowed from the mesh range.
   - Default policy for the zone: drop.
   - Public zone: 51820/udp, plus masquerade if the node is an exit.
 - `spoke` nodes: no system firewall changes. The agent binds every listener to the mesh IP or loopback only. The UI shows a reminder for the NAS to allow its app ports from `10.77.0.0/16` in the TOS firewall.
 - Rules are rendered from the same data as peers, so removing a node removes its rules on the next apply.
-- Amendment A43: the mesh firewall's zones and policies decide mesh traffic on every server, in a table of the agent's own; the `mesh` zone keeps its DROP target with one accept-all rule from the mesh CIDR, and the Swarm, DNS and ping openings above are the policy's system rules.
+- Amendment A43: the mesh firewall's zones and policies decide mesh traffic on every hub, in a table of the agent's own; the `mesh` zone keeps its DROP target with one accept-all rule from the mesh CIDR, and the Swarm, DNS and ping openings above are the policy's system rules.
 
 ### 7.6 Local UI
 
@@ -250,7 +250,7 @@ SQLite (`modernc.org/sqlite`, no cgo) at `/data/mesh.db`. WAL mode. Nightly `mes
 | `nodes` | id, name, role, os, arch, wg_backend, mesh_ip, wg_pubkey, identity_pubkey, endpoint, listen_port, tcp_port (A57), primary_hub_id, can_exit, exit_via, keepalive, mtu, applied_version, last_seen, created_at, disabled |
 | `join_tokens` | token_hash, node_id, expires_at, used_at |
 | `dns_records` | id, name, ip, node_id (null for custom), created_at |
-| `firewall_rules` | id, node_id (null = all servers), proto, port, source_cidr, note |
+| `firewall_rules` | id, node_id (null = all hubs), proto, port, source_cidr, note |
 | `peer_status` | node_id, peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, transport (A57), updated_at |
 | `config_versions` | version, created_at, user_id, summary, snapshot_json |
 | `users` | id, username, password_hash (argon2id), totp_secret (encrypted), created_at |
@@ -290,9 +290,9 @@ Server-rendered Go templates + HTMX, embedded with `go:embed`. No build step, no
 | Node private keys | Generated on the node, stored `0600` in the data dir, never transmitted. |
 | Agent identity | Ed25519 signed requests with timestamp and replay cache. |
 | Join tokens | 32 random bytes, stored hashed, single use, 1 h expiry. |
-| Server compromise | Attacker can add a rogue peer or change routes, but cannot read node keys or decrypt traffic. Mitigations: TOTP, audit log, versions with rollback, safe-apply on servers, optional restriction of the UI to the mesh after bootstrap. |
-| NAS compromise | Its AllowedIPs on every server are its own `/32`; firewall drops its traffic to Swarm ports. |
-| Lost laptop | Disable the node in the UI; every server drops its peer on the next apply (seconds). |
+| Server compromise | Attacker can add a rogue peer or change routes, but cannot read node keys or decrypt traffic. Mitigations: TOTP, audit log, versions with rollback, safe-apply on hubs, optional restriction of the UI to the mesh after bootstrap. |
+| NAS compromise | Its AllowedIPs on every hub are its own `/32`; firewall drops its traffic to Swarm ports. |
+| Lost laptop | Disable the node in the UI; every hub drops its peer on the next apply (seconds). |
 | Local UI | Loopback only; OS user boundary is the auth boundary. |
 
 ## 10. Requirements
@@ -302,22 +302,22 @@ Server-rendered Go templates + HTMX, embedded with `go:embed`. No build step, no
 - [ ] Single Go binary; builds for `linux/amd64`, `linux/arm64`, `windows/amd64`.
 - [ ] `server`: SQLite, UI with user + TOTP, node CRUD, join tokens, config computation per §4, SSE push, heartbeat intake.
 - [ ] `agent`: join, run as service, kernel + userspace WireGuard, idempotent apply, cached config on disk, status reporting.
-- [ ] Server full mesh suitable for Swarm: `/32` AllowedIPs, no keepalive, MTU 1420, firewalld zone with Swarm ports restricted to servers.
-- [ ] Spokes: NAS container and laptops join, reach all servers, reach each other via primary hub.
+- [ ] Hub full mesh suitable for Swarm: `/32` AllowedIPs, no keepalive, MTU 1420, firewalld zone with Swarm ports restricted to hubs.
+- [ ] Spokes: NAS container and laptops join, reach all hubs, reach each other via primary hub.
 - [ ] Exit switching on Linux and Windows: on / switch / off without reconnect, DNS via tunnel in exit mode.
 - [ ] DNS: `.mesh` zone, automatic + custom records, split-DNS via systemd-resolved and NRPT, never writes `/etc/hosts`.
 - [ ] Phone QR: mesh-only and via-exit profiles.
 - [ ] Add/remove/disable nodes from the server UI; removal propagates to every node.
 - [ ] Local UI on every node: full read-only mesh view, local-only edits.
 - [ ] Config versions with diff and rollback; audit log.
-- [ ] Safe-apply rollback on server nodes.
+- [ ] Safe-apply rollback on hub nodes.
 
 **Acceptance (sample):**
 
-- Given a new VPS, when I paste the join command, then it appears green on the dashboard within 60 s and `wg show` on an existing server lists it with a recent handshake.
+- Given a new VPS, when I paste the join command, then it appears green on the dashboard within 60 s and `wg show` on an existing hub lists it with a recent handshake.
 - Given a laptop with exit off, when I click "Exit via vps-2", then `curl ifconfig.me` returns vps-2's IP within 5 s and no existing SSH session over the mesh drops.
 - Given the server container is stopped, when any node reboots, then it rejoins the mesh from its cached config and `nas.mesh` still resolves on the laptop.
-- Given a node is disabled in the UI, when 30 s pass, then no server has it in `wg show` and its mesh IP is unreachable.
+- Given a node is disabled in the UI, when 30 s pass, then no hub has it in `wg show` and its mesh IP is unreachable.
 
 ### P1 — fast follow
 
@@ -325,7 +325,7 @@ Server-rendered Go templates + HTMX, embedded with `go:embed`. No build step, no
 - [ ] Local UI reachable on the mesh IP with server session.
 - [ ] firewalld via D-Bus instead of `firewall-cmd` exec.
 - [ ] Prometheus `/metrics` on the server.
-- [ ] Email/webhook alert when a server node misses 3 heartbeats.
+- [ ] Email/webhook alert when a hub node misses 3 heartbeats.
 - [ ] Multiple exit groups ("EU", "Asia") with latency display in the exit picker.
 
 ### P2 — design for, do not build
@@ -339,7 +339,7 @@ Server-rendered Go templates + HTMX, embedded with `go:embed`. No build step, no
 
 ```
 meshctl control [--data /data] [--listen :8080] [--url https://mesh.example.com]   # `server` before A48
-meshctl node add <name> --role server|spoke|phone [--ip] [--endpoint] [--hub] [--can-exit] [--always-on]
+meshctl node add <name> --role hub|spoke|phone [--ip] [--endpoint] [--hub] [--can-exit] [--always-on]
 meshctl node list | show <name> | set <name> [flags] | disable <name> | enable <name> | rm <name> | token <name>
 meshctl user add <name> | reset-totp <name>
 meshctl export [--out mesh.yaml] | import mesh.yaml
@@ -438,13 +438,13 @@ docker swarm init --advertise-addr 10.77.0.1 --listen-addr 10.77.0.1 --data-path
 docker network create -d overlay --opt com.docker.network.driver.mtu=1370 <name>
 ```
 
-The rendered firewall rules already restrict Swarm ports to server peers.
+The rendered firewall rules already restrict Swarm ports to hub peers.
 
 ## 15. Milestones
 
 | Milestone | Delivers |
 | --- | --- |
-| **M1 Core** | server (no UI, CLI only) + agent join/run/apply, kernel WireGuard, server full mesh, cached config. Swarm can run on it. |
+| **M1 Core** | server (no UI, CLI only) + agent join/run/apply, kernel WireGuard, hub full mesh, cached config. Swarm can run on it. |
 | **M2 UI + auth** | Dashboard, nodes, versions, user + TOTP, audit. |
 | **M3 Spokes + exit** | NAS container (userspace fallback), Linux laptop, exit on/switch/off, safe-apply. |
 | **M4 DNS + firewall + phones** | Resolver, split-DNS, firewalld zone rendering, QR profiles, local UI. |
@@ -455,9 +455,9 @@ The rendered firewall rules already restrict Swarm ports to server peers.
 | Question | Blocking? | Owner |
 | --- | --- | --- |
 | Does the TerraMaster kernel ship the WireGuard module? (`ls /sys/module/wireguard`) Decides whether userspace fallback is needed in M3. | No | Owner |
-| Keep 2 hubs per spoke or peer spokes to all servers (current plan: all servers)? | No | Owner |
+| Keep 2 hubs per spoke or peer spokes to all hubs (current plan: all hubs)? | No | Owner |
 | Should the server UI be restricted to the mesh after bootstrap, with the public path serving only `/api/v1/agent/*`? | No | Owner |
-| Exit-mode DNS: forward to upstream via tunnel (plan) or to the exit server's resolver? | No | Owner |
+| Exit-mode DNS: forward to upstream via tunnel (plan) or to the exit hub's resolver? | No | Owner |
 
 ## 17. Amendments
 
@@ -524,3 +524,4 @@ text above.
 | A55 | install.sh and install.ps1 only install; reinstall.sh and uninstall.sh look after a mesh a Linux host has installed, reinstall.ps1 and uninstall.ps1 one a Windows PC has. install.sh stops, before it downloads anything or uses the token, where the mesh has a joined node (`/var/lib/meshctl/<mesh>/state.json`): it says what is there and prints both scripts' commands, and without `--mesh` says that another mesh is another `--mesh` (its own service). reinstall.sh says what is installed and asks at the terminal, or takes `--action`: `reinstall` (meshctl and the unit again from the control plane, a restart; the node keeps its keys), `rejoin` (a new token, new keys, the data where it is; a failed join starts the earlier agent again) or `fresh` (`meshctl agent reset`, the data deleted, then a join with a new token, in `/var/lib/meshctl/<mesh>` or `--data <dir>`). The token comes from `--token`, `MESHCTL_TOKEN` or the terminal without echo. uninstall.sh asks (or takes `--yes`), stops and disables the instance, runs `meshctl agent reset`, and deletes the data dir, the link and the drop-in; it deletes only a directory with meshctl's files and nothing when the reset fails, and with the last mesh gone also the binary and the unit template. The three share one part (`deploy/lib.sh.tmpl`) the control plane writes into each, and are served at `/reinstall.sh` and `/uninstall.sh` beside `/install.sh`; the token page and `node token` print reinstall.sh's `--action rejoin` command. The `--data` drop-in also runs the agent on the directory itself (`ExecStart=` reset, then `agent run --data <dir> --socket /run/meshctl/<mesh>.sock`), so the service names its real data dir. The public listener now routes `/install.ps1` (and the new scripts) to the API; it went to the web UI. Windows, the same way: install.ps1 stops where `%ProgramData%\meshctl\<mesh>\state.json` exists (without `MESHCTL_MESH` it says another mesh is another `MESHCTL_MESH`); reinstall.ps1 asks, or takes `$env:MESHCTL_ACTION`, for the same three actions (`reinstall` stops every running mesh's service while the shared binary is replaced and starts them again; `fresh` keeps the service registered and updates it); uninstall.ps1 asks, or takes `$env:MESHCTL_YES = 'yes'`, stops the service, runs `meshctl agent reset`, deletes the service and the data dir (only meshctl's, nothing when the reset fails), and with the last mesh gone `Program Files\meshctl`. They share `deploy/lib.ps1.tmpl`, are served at `/reinstall.ps1` and `/uninstall.ps1`, and the token page and `node token` print reinstall.ps1's rejoin. Each Windows script is one script block (nothing of it stays in the session) and clears the variables that authorize a change once read (`MESHCTL_ACTION`, `MESHCTL_YES`) and the token once the join used it; the token reaches `meshctl agent join` in its environment, never its command line. Refines A51, A54. | A re-run of install.sh quietly gave an installed node new keys, even with another node's token; the operator wants install to install only, a reinstall that asks, and an uninstall. |
 | A56 | No link for `--data`: a mesh installed with `install.sh --data <dir>` (or `reinstall.sh --action fresh --data <dir>`) has its data dir recorded in `/etc/meshctl/<mesh>.env`, one line `MESHCTL_DATA=<dir>` (root's, 0644), written with the drop-in after the join and deleted with it by uninstall.sh; nothing is made under `/var/lib/meshctl` for that mesh. The drop-in's command is the unit's with `--data <dir> --socket /run/meshctl/%i.sock` (`agent run --mesh %i --data <dir> ...`). The drop-in resets `ReadWritePaths=` before it sets `<dir>`: such a host may have no `/var/lib/meshctl`, and systemd does not start a unit whose `ReadWritePaths` is missing (status 226/NAMESPACE, found on the first live run). meshctl finds a data dir the same way in every command that takes one: `--data`, else `MESHCTL_DATA`, else the record for `--mesh` (Linux), else `/var/lib/meshctl/<mesh>` (`%ProgramData%\meshctl\<mesh>`); without `--mesh`, the one mesh that has joined on the host, recorded or under `/var/lib/meshctl` (a record wins over a dir there). A data dir given outright whose enrollment names another mesh than `--mesh` is refused, by local commands and `agent join`. The socket of a mesh installed on a Linux host is `/run/meshctl/<mesh>.sock` wherever its data is (`agent.MeshSocket`); any other data dir keeps `<data>/agent.sock`. A record that is not a path `--data` takes stops meshctl (`validate.DataDir`) and the scripts with what to correct. `--data` also takes `@` (Synology keeps package data in `@`-folders such as `/volume2/@apps`): `@` means nothing to systemd (its specifiers are `%`) or to the shell, so the drop-in still takes the path unquoted. The scripts list, check and remove meshes through the records, and uninstall.sh keeps the binary while any record is left. Hosts installed with `--data` before this have a link instead: uninstall.sh and install.sh again (no conversion). Refines A54, A55. | The operator found the link confusing: `/var/lib/meshctl/<mesh>` looked like the data and was not. FHS puts the data under `/var/lib` (or the operator's dir) and the operator's choice of where under `/etc`; one variable for the whole host would not reach `sudo`, could not hold two meshes' dirs, and is not seen by `curl | sudo sh` or cron. |
 | A57 | TCP fallback: WireGuard over TLS on a TCP port a server offers. A server's `tcp_port` (0, the default, offers none; `meshctl node add` or `node set --tcp-port`, the web UI's server section, exports) goes into its own config as `interface.tcp_port` and into every spoke's peer for it as `peers[].tcp_port`; links between servers and phone profiles stay UDP only. A host-mode server's firewalld opens it (`tcp`, public zone); a container-mode server's compose and Swarm samples publish it as is, beside the UDP port. The server's agent takes TLS there (a self-signed certificate made at start) and hands each connection's datagrams to its own WireGuard port on 127.0.0.1, where WireGuard roams the spoke to that socket. A spoke turns to it after its UDP endpoints (and the other family's) got no handshake, with the same judgement as the endpoint failover: its peer's endpoint becomes a local UDP socket that carries the datagrams, length-prefixed, over TLS to the endpoint's address on `tcp_port`, dialled past the tunnel (the fwmark on Linux, the default-route interface on Windows). It stays there while handshakes are fresh and tries UDP again when that connection drops. The certificate is not pinned: WireGuard authenticates and encrypts both ends, TLS only stops the traffic looking like WireGuard. An agent older than this release decodes a config with these fields but hashes it without them, so it shows as applying until it is upgraded. | Networks that let one WireGuard exchange through and then drop the flow (deep packet inspection) while TCP passes: a laptop on such a VLAN had no tunnel at all, and changing the UDP port does not help against inspection. A port of its own per server keeps it apart from the control plane's HTTPS. |
+| A58 | The node role `server` is called `hub`: the stored, wire and config value (`proto.RoleHub`), the CLI (`node add --role hub`), the admin API, the web UI, exports and the firewall's role selector (`role:hub`). `server`, the old name, is still read wherever a role comes in -- `--role`, the admin API, an import, a snapshot restored by a rollback, `role:server` in a policy, an agent's enrolment and its cached config, a config or mesh view from an older control plane -- and nothing writes it. Migration 0014 replaces `nodes.role` (its CHECK names `hub`) and rewrites `role:server` in zones and policies. Every config's hash changes, so every node gets a new version; an agent older than this refuses role `hub`, so the control plane is upgraded first and every node with it. Names of the control plane stay (`internal/server`, the enrolment's `server` URL). Refines S4, A43, A48. | "Server" still named both the control plane and a node with a public endpoint that the others dial (A48 renamed only the command); that node is the hub of its spokes, as `primary hub` and `--default-hub` already said. |

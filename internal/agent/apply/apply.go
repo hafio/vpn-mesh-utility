@@ -371,7 +371,7 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 	// policy it does not enforce (safe apply puts the previous one back).
 	if rules != nil {
 		if e.d.MeshFirewall == nil {
-			return fail(StepPolicy, errors.New("this node enforces no mesh firewall, but its config has a policy (only servers do)"))
+			return fail(StepPolicy, errors.New("this node enforces no mesh firewall, but its config has a policy (only hubs do)"))
 		}
 		n, err := e.d.MeshFirewall.Sync(rules)
 		res.Changes += n

@@ -366,7 +366,7 @@ func TestPagesNeedAFullSession(t *testing.T) {
 func TestChangesNeedOriginAndCSRF(t *testing.T) {
 	r := newRig(t)
 	cookie, csrf := r.signIn()
-	add := url.Values{"name": {"vps-1"}, "role": {"server"}}
+	add := url.Values{"name": {"vps-1"}, "role": {"hub"}}
 	if w := r.do(http.MethodPost, "/m/default/nodes", cookie, add); w.Code != http.StatusForbidden {
 		t.Fatalf("without the CSRF token = %d", w.Code)
 	}
@@ -415,7 +415,7 @@ func TestTokenForARunningNode(t *testing.T) {
 		form.Set("csrf", csrf)
 		return r.do(http.MethodPost, path, cookie, form)
 	}
-	if w := post("/m/default/nodes", url.Values{"name": {"vps-1"}, "role": {"server"}, "endpoint": {"203.0.113.10:51820"}}); w.Code != http.StatusOK {
+	if w := post("/m/default/nodes", url.Values{"name": {"vps-1"}, "role": {"hub"}, "endpoint": {"203.0.113.10:51820"}}); w.Code != http.StatusOK {
 		t.Fatalf("add = %d", w.Code)
 	}
 	if err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
@@ -473,7 +473,7 @@ func TestEnrollmentShowsSamples(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{url.Values{"name": {"vps-1"}, "role": {"server"}, "endpoint": {"203.0.113.10:51820"}},
+		{url.Values{"name": {"vps-1"}, "role": {"hub"}, "endpoint": {"203.0.113.10:51820"}},
 			[]string{"Or in a container", "runs from install.sh", "add it again in container mode", "add <code>--data &lt;dir&gt;</code>"},
 			[]string{"<details", "docker compose"}},
 		{url.Values{"name": {"nas"}, "role": {"spoke"}},
@@ -488,7 +488,7 @@ func TestEnrollmentShowsSamples(t *testing.T) {
 	} {
 		body := post("/m/default/nodes", c.form)
 		want := c.want
-		if len(want) > 0 && c.form.Get("role") != "server" {
+		if len(want) > 0 && c.form.Get("role") != "hub" {
 			want = append(want, "MESHCTL_TOKEN="+token(body)+" docker")
 		}
 		for _, w := range want {
@@ -517,17 +517,17 @@ func TestNodeLifecycle(t *testing.T) {
 		return r.do(http.MethodPost, path, cookie, form)
 	}
 
-	w := post("/m/default/nodes", url.Values{"name": {"vps-1"}, "role": {"server"}, "endpoint": {"203.0.113.10:51820"}, "can_exit": {"on"}})
+	w := post("/m/default/nodes", url.Values{"name": {"vps-1"}, "role": {"hub"}, "endpoint": {"203.0.113.10:51820"}, "can_exit": {"on"}})
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, "shown once") || !strings.Contains(body, "install.sh | sudo sh -s -- --mesh default --token ") ||
 		!strings.Contains(body, "elevated PowerShell") || !strings.Contains(body, "reinstall.sh | sudo sh -s -- --mesh default --action rejoin --token ") ||
 		!strings.Contains(body, "/reinstall.ps1 | iex") {
 		t.Fatalf("add = %d\n%s", w.Code, body)
 	}
-	if w := post("/m/default/nodes", url.Values{"name": {"Bad Name"}, "role": {"server"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `value="Bad Name"`) {
+	if w := post("/m/default/nodes", url.Values{"name": {"Bad Name"}, "role": {"hub"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `value="Bad Name"`) {
 		t.Fatalf("a bad name = %d (and the form must keep what was typed)", w.Code)
 	}
-	if w := post("/m/default/nodes", url.Values{"name": {"x"}, "role": {"server"}, "mtu": {"lots"}}); w.Code != http.StatusBadRequest {
+	if w := post("/m/default/nodes", url.Values{"name": {"x"}, "role": {"hub"}, "mtu": {"lots"}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("a non-numeric MTU = %d", w.Code)
 	}
 	if w := r.do(http.MethodGet, "/m/default/nodes/vps-1", cookie, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "203.0.113.10:51820") {
@@ -969,7 +969,7 @@ func (r *rig) seedServers() {
 	r.t.Helper()
 	err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
 		for _, f := range []testfix.Node{testfix.VPS1, testfix.VPS2} {
-			n := store.Node{Name: f.Name, Role: "server", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, Keepalive: 25,
+			n := store.Node{Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, Keepalive: 25,
 				MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key), IdentityPubKey: testfix.IdentityKeyB64(f.Key)}
 			if err := tx.InsertNode(&n); err != nil {
 				return err
@@ -1319,7 +1319,7 @@ func TestPageGoldens(t *testing.T) {
 	base := page{User: "admin", CSRF: "csrf-token", Version: "v1.0.0", Mesh: "default", Base: "/m/default", Meshes: []string{"default", "lab"},
 		Admin: true}
 	rows := []nodeRow{
-		{Name: "vps-1", Role: "server", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", Class: "ok", State: "in sync",
+		{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", Class: "ok", State: "in sync",
 			Versions: "v4 / v4", Agent: "v1.0.0", Seen: "12s ago", Peers: []peerAge{{Name: "vps-2", Age: "40s ago"}}},
 		{Name: "nas", Role: "spoke", MeshIP: "10.77.1.1", Class: "off", State: "not joined", Versions: "v0 / v0", Seen: "never"},
 	}
@@ -1335,7 +1335,7 @@ func TestPageGoldens(t *testing.T) {
 			p := base
 			p.Title, p.Nav, p.Flash = "vps-1", "nodes", "Saved; config v5 is on its way to the agents"
 			p.Data = nodeData{
-				Node:  api.NodeInfo{Name: "vps-1", Role: "server", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, MTU: 1420, Enrolled: true, AgentVersion: "v1.0.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5},
+				Node:  api.NodeInfo{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, MTU: 1420, Enrolled: true, AgentVersion: "v1.0.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5},
 				Class: "warn", State: "applying v5", Seen: "12s ago", Config: "{\n  \"version\": 5\n}",
 				Peers: []peerRow{{Name: "vps-2", Endpoint: "203.0.113.11:51820", Handshake: "40s ago", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
 				DNS: dnsState(proto.DNSUnavailable),
@@ -1406,7 +1406,7 @@ func TestFormsShowWhatApplies(t *testing.T) {
 		data any
 	}{
 		{"nodes", nodesData{IPv6: true, Servers: []string{"vps-1"}}},
-		{"node", nodeData{IPv6: true, IsServer: true, Node: api.NodeInfo{Name: "vps-1", Role: "server"}}},
+		{"node", nodeData{IPv6: true, IsServer: true, Node: api.NodeInfo{Name: "vps-1", Role: "hub"}}},
 		{"node", nodeData{IPv6: true, IsSpoke: true, Servers: []string{"vps-1"}, Exits: []string{"vps-2"}, Node: api.NodeInfo{Name: "nas", Role: "spoke"}}},
 		{"node", nodeData{IPv6: true, IsSpoke: true, InContainer: true, Node: api.NodeInfo{Name: "box", Role: "spoke"}}},
 		{"users", usersData{Meshes: []string{"default"}}},

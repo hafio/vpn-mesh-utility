@@ -54,13 +54,13 @@ func TestTwoMeshes(t *testing.T) {
 	lab1 := host{vps1.ns, "vps-1", vps1.ip, "10.78.0.1"}
 	lab3 := host{nodes[2].ns, "vps-3", nodes[2].ip, "10.78.0.2"}
 	// The default mesh first: with two, every node command names its mesh.
-	l.enroll(vps1, "--role", "server", "--endpoint", vps1.ip+":51820")
-	l.enroll(vps2, "--role", "server", "--endpoint", vps2.ip+":51820")
+	l.enroll(vps1, "--role", "hub", "--endpoint", vps1.ip+":51820")
+	l.enroll(vps2, "--role", "hub", "--endpoint", vps2.ip+":51820")
 	if out, err := l.meshctl("", nil, "mesh", "add", "lab", "--data", l.data("server")); err != nil {
 		t.Fatalf("mesh add lab: %v\n%s", err, out)
 	}
-	l.joinIn("lab", "a-lab", lab1, "--role", "server")
-	l.joinIn("lab", lab3.ns, lab3, "--role", "server")
+	l.joinIn("lab", "a-lab", lab1, "--role", "hub")
+	l.joinIn("lab", lab3.ns, lab3, "--role", "hub")
 	eventually(t, 60*time.Second, "both meshes to pass traffic, vps-1 in both", func() bool {
 		for _, d := range []string{"a", "b", "a-lab", "c"} {
 			st, err := l.status(d)

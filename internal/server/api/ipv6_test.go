@@ -166,8 +166,8 @@ func TestDualStackNodes(t *testing.T) {
 		"ip6 not IPv6":       {Name: "x", Role: "spoke", IP6: "10.77.2.9"},
 		"ip6 with a zone":    {Name: "x", Role: "spoke", IP6: "fe80::1%eth0"},
 		"spoke endpoint6":    {Name: "x", Role: "spoke", Endpoint6: "[2001:db8::20]:51820"},
-		"endpoint6 is IPv4":  {Name: "x", Role: "server", Endpoint6: "203.0.113.20:51820"},
-		"endpoint6 injected": {Name: "x", Role: "server", Endpoint6: "[2001:db8::20]:51820\nrole: phone"},
+		"endpoint6 is IPv4":  {Name: "x", Role: "hub", Endpoint6: "203.0.113.20:51820"},
+		"endpoint6 injected": {Name: "x", Role: "hub", Endpoint6: "[2001:db8::20]:51820\nrole: phone"},
 		"containers6 alone":  {Name: "x", Role: "spoke", Containers6: true},
 		"containers6 ipv4":   {Name: "x", Role: "spoke", Family: proto.FamilyIPv4, Containers: true, Containers6: true},
 		"containers6 ipv6":   {Name: "x", Role: "spoke", Family: proto.FamilyIPv6, Containers: true, Containers6: true},
@@ -190,7 +190,7 @@ func TestDualStackNodes(t *testing.T) {
 		}
 	}
 	// The mesh firewall filters IPv6 too, so a server may be IPv6 only.
-	if n, code, msg := add(NodeAddRequest{Name: "v6vps", Role: "server", Family: proto.FamilyIPv6}); code != 200 || n.MeshIP != "" || n.MeshIP6 != "fd10:77::4" {
+	if n, code, msg := add(NodeAddRequest{Name: "v6vps", Role: "hub", Family: proto.FamilyIPv6}); code != 200 || n.MeshIP != "" || n.MeshIP6 != "fd10:77::4" {
 		t.Errorf("an IPv6-only server: %d %+v %q", code, n, msg)
 	}
 
@@ -208,7 +208,7 @@ func TestDualStackNodes(t *testing.T) {
 	if n, code, _ := add(NodeAddRequest{Name: "fixed", Role: "spoke", IP6: "FD10:77::2:0099"}); code != 200 || n.MeshIP6 != "fd10:77::2:99" {
 		t.Errorf("fixed ip6: %d %+v", code, n)
 	}
-	if n, code, _ := add(NodeAddRequest{Name: "vps-4", Role: "server", Endpoint6: "[2001:DB8::20]:51820"}); code != 200 || n.Endpoint6 != "[2001:db8::20]:51820" {
+	if n, code, _ := add(NodeAddRequest{Name: "vps-4", Role: "hub", Endpoint6: "[2001:DB8::20]:51820"}); code != 200 || n.Endpoint6 != "[2001:db8::20]:51820" {
 		t.Errorf("server with endpoint6: %d %+v", code, n)
 	}
 	if n, code, _ := add(NodeAddRequest{Name: "box", Role: "spoke", Containers: true, Containers6: true}); code != 200 ||

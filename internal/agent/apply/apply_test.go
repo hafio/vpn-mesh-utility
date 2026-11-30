@@ -481,7 +481,7 @@ func TestMeshFirewallStep(t *testing.T) {
 	// is not a config to apply.
 	spoke := apply.New(apply.Deps{Host: agentfake.NewHost(), Routes: agentfake.NewRoutes(), Exit: &agentfake.Policy{}, Sysctl: &agentfake.Sysctl{},
 		Iface: "wg0", Key: r.key})
-	if _, err := spoke.Apply(ctx, cfg); !isStep(err, apply.StepPolicy) || !strings.Contains(err.Error(), "only servers") {
+	if _, err := spoke.Apply(ctx, cfg); !isStep(err, apply.StepPolicy) || !strings.Contains(err.Error(), "only hubs") {
 		t.Fatalf("a policy without a mesh firewall = %v", err)
 	}
 	elsewhere := testfix.ServerConfig()

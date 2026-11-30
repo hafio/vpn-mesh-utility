@@ -186,7 +186,7 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 			bad(fmt.Errorf("%s.name: %q appears twice", f, n.Name))
 		}
 		ids[n.Name] = n.ID
-		_, err = validate.Enum(f+".role", n.Role, string(proto.RoleServer), string(proto.RoleSpoke), string(proto.RolePhone))
+		_, err = proto.ParseRole(f+".role", n.Role)
 		bad(err)
 		if n.MeshIP == "" && n.MeshIP6 == "" {
 			bad(fmt.Errorf("%s: needs a mesh_ip, a mesh_ip6 or both", f))
@@ -267,7 +267,7 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 	for i, n := range d.Nodes {
 		f := fmt.Sprintf("nodes[%d]", i)
 		s.Nodes = append(s.Nodes, store.SnapNode{
-			ID: n.ID, Name: n.Name, Role: n.Role, MeshIP: n.MeshIP, Endpoint: n.Endpoint, ListenPort: n.ListenPort,
+			ID: n.ID, Name: n.Name, Role: string(proto.Role(n.Role).Norm()), MeshIP: n.MeshIP, Endpoint: n.Endpoint, ListenPort: n.ListenPort,
 			PrimaryHubID: ref(f+".hub", n.Hub), CanExit: n.CanExit, ExitVia: ref(f+".exit", n.Exit), Keepalive: n.Keepalive,
 			MTU: n.MTU, Enrolled: n.Enrolled, Disabled: n.Disabled, WGPubKey: n.WGPublicKey, IdentityPubKey: n.IdentityPublicKey,
 			OS: n.OS, Arch: n.Arch, Hostname: n.Hostname, WGBackend: n.WGBackend, CreatedAt: n.CreatedAt,

@@ -115,6 +115,14 @@ func TestEnrollmentRoundTrip(t *testing.T) {
 	if p := e.Pinned(); p.NodeID != 4 || p.Slot != 3 || !p.Key.Equal(testfix.Pinned(4).Key) {
 		t.Fatalf("Pinned = %+v", p)
 	}
+	// A hub that joined before amendment A58 has the role's old name.
+	e.Role = "server"
+	if err := d.SaveEnrollment(e); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Enrollment(); err != nil || got.Role != proto.RoleHub {
+		t.Fatalf("Enrollment of a server = %+v, %v", got, err)
+	}
 	key := `,"config_key":"` + testfix.ConfigKeyB64() + `"`
 	for _, bad := range []string{`{"server":"ftp://x","node_id":4` + key + `}`, `{"server":"https://mesh.example.com","node_id":4,"slot":64` + key + `}`,
 		`{"server":"https://mesh.example.com","node_id":4}`, `{"server":"https://mesh.example.com","node_id":4,"config_key":"c2hvcnQ="}`} {
@@ -464,7 +472,7 @@ func TestMeshCache(t *testing.T) {
 	if st, err := os.Stat(filepath.Join(d.Path, MeshFile)); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("mode = %v, %v", st.Mode().Perm(), err)
 	}
-	for _, bad := range []string{"{", `{"nodes":[{"name":"vps-1;id","role":"server","mesh_ip":"10.77.0.1","health":"ok","state":""}]}`} {
+	for _, bad := range []string{"{", `{"nodes":[{"name":"vps-1;id","role":"hub","mesh_ip":"10.77.0.1","health":"ok","state":""}]}`} {
 		b := proto.SignedBody{Body: []byte(bad), Nonce: testfix.Nonce}
 		b.Signature = proto.SignBody(testfix.ConfigKey(), proto.SignedMesh, vps1.NodeID, 0, testfix.Nonce, b.Body)
 		if err := d.SaveMesh(b, 1); err != nil {

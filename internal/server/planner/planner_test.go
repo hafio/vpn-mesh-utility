@@ -192,11 +192,11 @@ func TestServerPeersForSpokesAreExactly32(t *testing.T) {
 		role[n.Name], ips[n.Name] = n.Role, n.prefix()
 	}
 	for _, c := range out {
-		if c.Node.Role != proto.RoleServer {
+		if c.Node.Role != proto.RoleHub {
 			continue
 		}
 		for _, p := range c.Peers {
-			if role[p.Name] == proto.RoleServer {
+			if role[p.Name] == proto.RoleHub {
 				continue
 			}
 			if len(p.AllowedIPs) != 1 || p.AllowedIPs[0] != ips[p.Name] {
@@ -267,7 +267,7 @@ func TestEveryPairCanTalk(t *testing.T) {
 				if six {
 					ip = n.MeshIP6
 				}
-				if c, ok := out[n.ID]; ok && ip.IsValid() && (n.Role != proto.RoleServer || n.Endpoint.IsValid() || n.Endpoint6.IsValid()) {
+				if c, ok := out[n.ID]; ok && ip.IsValid() && (n.Role != proto.RoleHub || n.Endpoint.IsValid() || n.Endpoint6.IsValid()) {
 					cfgs[n.Name], ips[n.Name] = c, ip
 				}
 			}
@@ -662,17 +662,17 @@ func TestCheckRejects(t *testing.T) {
 		{"duplicate key", func(in *Input) { in.Nodes[3].WGPubKey = in.Nodes[0].WGPubKey }, "nas", "same WireGuard key"},
 		{"ip outside mesh", func(in *Input) { in.Nodes[3].MeshIP = netip.MustParseAddr("192.168.1.5") }, "nas", "outside the mesh"},
 		{"mesh too big", func(in *Input) { in.MeshCIDR = netip.MustParsePrefix("10.0.0.0/8") }, "", "/16 to /22"},
-		{"hub not a server", func(in *Input) { in.Nodes[3].PrimaryHub = testfix.Laptop.ID }, "nas", "not a server"},
+		{"hub not a server", func(in *Input) { in.Nodes[3].PrimaryHub = testfix.Laptop.ID }, "nas", "not a hub"},
 		{"server with exit", func(in *Input) { in.Nodes[0].ExitVia = testfix.VPS2.ID }, "vps-1", "do not use an exit"},
 		{"exit not capable", func(in *Input) { in.Nodes[4].ExitVia = testfix.VPS3.ID }, "laptop", "not exit-capable"},
 		{"phone with exit", func(in *Input) { in.Nodes[5].ExitVia = testfix.VPS2.ID }, "phone", "via-exit QR profile"},
-		{"spoke can exit", func(in *Input) { in.Nodes[3].CanExit = true }, "nas", "only servers"},
+		{"spoke can exit", func(in *Input) { in.Nodes[3].CanExit = true }, "nas", "only hubs"},
 		{"mtu", func(in *Input) { in.Nodes[3].MTU = 9000 }, "nas", "MTU"},
 		{"keepalive", func(in *Input) { in.Nodes[3].Keepalive = -1 }, "nas", "keepalive"},
 		{"extra domain in the zone", func(in *Input) { in.Domains = []string{"lab.mesh"} }, "", "the mesh's zone"},
 		{"extra domains overlap", func(in *Input) { in.Domains = []string{"lan", "x.lan"} }, "", "inside lan"},
 		{"listen port", func(in *Input) { in.Nodes[0].ListenPort = 0 }, "vps-1", "listen port"},
-		{"spoke with a tcp port", func(in *Input) { in.Nodes[3].TCPPort = 8443 }, "nas", "only servers offer the TCP fallback"},
+		{"spoke with a tcp port", func(in *Input) { in.Nodes[3].TCPPort = 8443 }, "nas", "only hubs offer the TCP fallback"},
 		{"tcp port out of range", func(in *Input) { in.Nodes[0].TCPPort = 70000 }, "vps-1", "TCP fallback port 70000"},
 		{"bad name", func(in *Input) { in.Nodes[3].Name = "NAS box" }, "NAS box", "name"},
 		{"unknown role", func(in *Input) { in.Nodes[3].Role = "router" }, "nas", "unknown role"},
@@ -738,7 +738,7 @@ func TestCheckRejectsIPv6(t *testing.T) {
 		{"ipv6 node with IPv4", func(in *Input) { in.Nodes[3].Family = proto.FamilyIPv6 }, "nas", "IPv6-only"},
 		{"unknown family", func(in *Input) { in.Nodes[3].Family = "both" }, "nas", "unknown ip_family"},
 		{"no address at all", func(in *Input) { in.Nodes[4].MeshIP, in.Nodes[4].MeshIP6 = netip.Addr{}, netip.Addr{} }, "laptop", "no mesh address"},
-		{"endpoint6 on a spoke", func(in *Input) { in.Nodes[3].Endpoint6 = netip.MustParseAddrPort("[2001:db8::9]:51820") }, "nas", "only servers"},
+		{"endpoint6 on a spoke", func(in *Input) { in.Nodes[3].Endpoint6 = netip.MustParseAddrPort("[2001:db8::9]:51820") }, "nas", "only hubs"},
 		{"container subnet6 size", func(in *Input) { in.Nodes[3].Containers6 = netip.MustParsePrefix("fd10:77::8000:0/111") }, "nas", "IPv6 /112"},
 		{"container subnet6 outside", func(in *Input) { in.Nodes[3].Containers6 = netip.MustParsePrefix("fd10:77::5:0/112") }, "nas", "outside the container part"},
 		{"container subnet6 alone", func(in *Input) { in.Nodes[4].Containers6 = netip.MustParsePrefix("fd10:77::8001:0/112") }, "laptop", "no IPv4 container network"},
@@ -901,7 +901,7 @@ func TestDualStack(t *testing.T) {
 	}
 	// Without any server it can dial, it is warned.
 	in.Nodes[1].Endpoint6 = netip.AddrPort{}
-	if _, problems, _ := Compute(in); !hasProblem(problems, "laptop", "can reach none of the servers", true) {
+	if _, problems, _ := Compute(in); !hasProblem(problems, "laptop", "can reach none of the hubs", true) {
 		t.Fatalf("no warning: %v", problems)
 	}
 }
@@ -993,7 +993,7 @@ func TestFirewallRules(t *testing.T) {
 	pol := CompilePolicy(topology("full"))
 	for _, n := range topology("full").Nodes {
 		c := out[n.ID]
-		if n.Role != proto.RoleServer {
+		if n.Role != proto.RoleHub {
 			if c.Policy != nil {
 				t.Errorf("%s (a %s) has a policy", n.Name, n.Role)
 			}

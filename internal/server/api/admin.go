@@ -283,7 +283,7 @@ func containerNetwork(in planner.Input, n store.Node) *ContainerNetwork {
 		Range: k.Range, Bridge: k.Bridge, Gateway: k.Gateway, Zone: in.ZoneName(), Resolvers: planner.ServerIPs(in),
 		Subnet6: k.Subnet6, Network6: k.Network6, Range6: k.Range6, Bridge6: k.Bridge6, Gateway6: k.Gateway6,
 	}
-	if k.Mode == proto.ModeContainer && n.Role == string(proto.RoleServer) {
+	if k.Mode == proto.ModeContainer && n.Role == string(proto.RoleHub) {
 		// The endpoint names the host's port; none known yet leaves it out.
 		ep, err := netip.ParseAddrPort(n.Endpoint)
 		if err != nil {
@@ -757,7 +757,7 @@ func moveMeshIP(tx *store.MeshTx, n *store.Node, ip string) ([]string, error) {
 	n.MeshIP = addr.String()
 	notes := []string{fmt.Sprintf("%s moves from %s to %s; open connections to the old address drop", n.Name, old, n.MeshIP)}
 	switch n.Role {
-	case string(proto.RoleServer):
+	case string(proto.RoleHub):
 		notes = append(notes, fmt.Sprintf("anything set up with %s on %s keeps it -- Swarm's advertise address above all: rejoin Swarm there with --advertise-addr %s", old, n.Name, n.MeshIP))
 	case string(proto.RolePhone):
 		notes = append(notes, fmt.Sprintf("the phone's profile still has %s: make a new one (`meshctl node phone %s`)", old, n.Name))
@@ -962,8 +962,9 @@ func newNode(req NodeAddRequest) (store.Node, netip.Addr, netip.Addr, error) {
 	}
 	n.Name, err = validate.Name("name", req.Name)
 	keep(err)
-	n.Role, err = validate.Enum("role", req.Role, string(proto.RoleServer), string(proto.RoleSpoke), string(proto.RolePhone))
+	role, err := proto.ParseRole("role", req.Role)
 	keep(err)
+	n.Role = string(role)
 	if req.IP != "" {
 		ip, err = validate.IPv4("ip", req.IP)
 		keep(err)
@@ -978,8 +979,8 @@ func newNode(req NodeAddRequest) (store.Node, netip.Addr, netip.Addr, error) {
 		keep(err)
 		n.Endpoint6 = ap.String()
 	}
-	if n.Role != string(proto.RoleServer) && (req.Endpoint != "" || req.Endpoint6 != "" || req.CanExit || req.TCPPort != 0) {
-		keep(errors.New("endpoint, endpoint6, can_exit and tcp_port apply to servers only; spokes dial out"))
+	if n.Role != string(proto.RoleHub) && (req.Endpoint != "" || req.Endpoint6 != "" || req.CanExit || req.TCPPort != 0) {
+		keep(errors.New("endpoint, endpoint6, can_exit and tcp_port apply to hubs only; spokes dial out"))
 	}
 	if req.TCPPort != 0 {
 		n.TCPPort, err = validate.Port("tcp_port", req.TCPPort)
@@ -1033,11 +1034,11 @@ func newNode(req NodeAddRequest) (store.Node, netip.Addr, netip.Addr, error) {
 	container := n.Mode == proto.ModeContainer
 	switch {
 	case n.Role == string(proto.RolePhone) && (container || req.Containers):
-		keep(errors.New("a phone has no agent, so it has no container network; mode and containers apply to servers and spokes"))
-	case container && n.Role == string(proto.RoleServer) && req.Endpoint == "" && req.Endpoint6 == "":
-		keep(errors.New("a container-mode server needs an endpoint, <public IPv4>:<port the host publishes>: inside its container the agent cannot see the host's address"))
+		keep(errors.New("a phone has no agent, so it has no container network; mode and containers apply to hubs and spokes"))
+	case container && n.Role == string(proto.RoleHub) && req.Endpoint == "" && req.Endpoint6 == "":
+		keep(errors.New("a container-mode hub needs an endpoint, <public IPv4>:<port the host publishes>: inside its container the agent cannot see the host's address"))
 	case container && req.CanExit:
-		keep(errors.New("a container-mode server cannot be an exit: its host is not on the mesh"))
+		keep(errors.New("a container-mode hub cannot be an exit: its host is not on the mesh"))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return store.Node{}, netip.Addr{}, netip.Addr{}, invalid(err)

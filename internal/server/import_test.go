@@ -26,7 +26,7 @@ func linuxOnly(t *testing.T) {
 func document() export.Document {
 	d := export.Document{Format: export.Format, Settings: map[string]string{store.SettingMeshCIDR: testfix.MeshCIDR}}
 	for _, f := range testfix.Servers {
-		d.Nodes = append(d.Nodes, export.Node{ID: f.ID, Name: f.Name, Role: "server", MeshIP: f.MeshIP, Endpoint: f.Endpoint,
+		d.Nodes = append(d.Nodes, export.Node{ID: f.ID, Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint,
 			ListenPort: 51820, Keepalive: 25, MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(f.Key),
 			IdentityPublicKey: testfix.IdentityKeyB64(f.Key)})
 	}

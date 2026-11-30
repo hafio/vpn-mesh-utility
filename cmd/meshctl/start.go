@@ -18,7 +18,7 @@ import (
 // `meshctl start` is the image's command (amendment A47): the container's
 // environment says what runs, so a compose file needs no command line. The
 // control plane and a node are told apart by MESHCTL_MODE alone (amendment
-// A48); whether a node is a server or a client is its role on the control
+// A48); whether a node is a hub or a client is its role on the control
 // plane, never the container's setting.
 
 // The modes MESHCTL_MODE picks; unset is modeNode, so only the control
@@ -41,7 +41,7 @@ type envVar struct {
 func startVars() []envVar {
 	return []envVar{
 		{name: "MESHCTL_MODE", def: modeNode,
-			meaning: "what the container runs: control, the control plane (database, web UI, agent API), or node, an agent -- a server or a client as its role on the control plane says"},
+			meaning: "what the container runs: control, the control plane (database, web UI, agent API), or node, an agent -- a hub or a client as its role on the control plane says"},
 		{name: "MESHCTL_URL", flag: "url",
 			meaning: "the control plane's public origin, e.g. https://mesh.example.com: the control plane's own (required), the one a node joins (needed with a join token)"},
 		{name: "MESHCTL_DATA", def: "/data", meaning: "the data directory, where the volume is mounted"},
@@ -53,8 +53,8 @@ func startVars() []envVar {
 		{name: "MESHCTL_TOKEN", mode: modeNode,
 			meaning: "the node's join token: start joins with a token it has not used before, then runs; with the same token or none, a node that has joined just runs"},
 		{name: "MESHCTL_TOKEN_FILE", mode: modeNode, meaning: "an absolute path to a file holding the join token, in place of MESHCTL_TOKEN (a compose secret); a file that does not exist holds none"},
-		{name: "MESHCTL_ENDPOINT", mode: modeNode, meaning: "server nodes only: the public IPv4:port to join with, when auto-detection would be wrong"},
-		{name: "MESHCTL_ENDPOINT6", mode: modeNode, meaning: "server nodes only: the public [IPv6]:port to join with, when auto-detection would be wrong"},
+		{name: "MESHCTL_ENDPOINT", mode: modeNode, meaning: "hub nodes only: the public IPv4:port to join with, when auto-detection would be wrong"},
+		{name: "MESHCTL_ENDPOINT6", mode: modeNode, meaning: "hub nodes only: the public [IPv6]:port to join with, when auto-detection would be wrong"},
 		{name: "MESHCTL_WG_BACKEND", mode: modeNode, flag: "wg-backend"},
 		{name: "MESHCTL_RUNTIME_SOCKET", mode: modeNode, flag: "runtime-socket"},
 		{name: "MESHCTL_UI_LISTEN", mode: modeNode, flag: "ui-listen"},
@@ -103,7 +103,7 @@ func setupStart(_ *flag.FlagSet, e *env) action {
 
 // startMode is MESHCTL_MODE, else modeNode. The names before amendment A48
 // are refused, never taken as aliases: "server" named the control plane,
-// which a server node is not.
+// which a hub node is not.
 func startMode(e *env) (string, error) {
 	switch m := e.getenv("MESHCTL_MODE"); m {
 	case "":
@@ -111,7 +111,7 @@ func startMode(e *env) (string, error) {
 	case modeControl, modeNode:
 		return m, nil
 	case "server", "agent":
-		return "", usagef("MESHCTL_MODE=%s is gone: set control for the control plane, or leave it out (node) for a node, server and client alike", m)
+		return "", usagef("MESHCTL_MODE=%s is gone: set control for the control plane, or leave it out (node) for a node, hub and client alike", m)
 	default:
 		return "", usagef("MESHCTL_MODE must be control or node (got %q): leave it out for a node", m)
 	}

@@ -38,7 +38,7 @@ func commands() []command {
 		{name: "agent", summary: "join this node to a mesh, or run the agent", sub: agentCommands()},
 		{name: "control", summary: "run the control plane: the database, the web UI and the agent API (no WireGuard of its own)", setup: setupControl},
 		{name: "dns", args: "[on|off]", summary: "show or switch this node's split DNS for the mesh zone's names (stays on the node)", setup: setupDNS},
-		{name: "exit", args: "[<server>|off]", summary: "show or switch this spoke's internet exit (through the local agent)", setup: setupExit},
+		{name: "exit", args: "[<hub>|off]", summary: "show or switch this spoke's internet exit (through the local agent)", setup: setupExit},
 		{name: "export", summary: "write a mesh's desired state as YAML (reads the database directly)", setup: setupExport},
 		{name: "firewall", summary: "show, check and replace the mesh firewall (policies and zones) on the running control plane", sub: firewallCommands()},
 		{name: "healthcheck", summary: "exit 0 when the local control plane or agent answers", sub: healthCommands()},

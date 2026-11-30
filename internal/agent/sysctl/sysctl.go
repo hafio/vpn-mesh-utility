@@ -46,7 +46,7 @@ func (w *Writer) Apply(params []proto.Sysctl) (int, error) {
 		case w.NoProc && p.Key == proto.SysctlSrcValidMark:
 			continue
 		case w.NoProc:
-			return n, fmt.Errorf("set %s = %s: this host has no %s; only a Linux server relays or is an exit", p.Key, p.Value, p.Key)
+			return n, fmt.Errorf("set %s = %s: this host has no %s; only a Linux hub relays or is an exit", p.Key, p.Value, p.Key)
 		}
 		if p.Key == proto.SysctlIPv6Forward && p.Value == "1" {
 			k, err := w.keepRAs()

@@ -11,7 +11,7 @@ import (
 
 func TestIPv6Command(t *testing.T) {
 	data, _ := startAdmin(t)
-	if code, out, errOut := runArgs("node", "add", "vps-1", "--role", "server", "--endpoint", testfix.VPS1.Endpoint, "--data", data); code != exitOK {
+	if code, out, errOut := runArgs("node", "add", "vps-1", "--role", "hub", "--endpoint", testfix.VPS1.Endpoint, "--data", data); code != exitOK {
 		t.Fatalf("add vps-1: %d %s%s", code, out, errOut)
 	}
 	if code, out, _ := runArgs("ipv6", "--data", data); code != exitOK || !strings.Contains(out, "runs IPv4 only") {
@@ -47,7 +47,7 @@ func TestIPv6Command(t *testing.T) {
 		!strings.Contains(out, "its containers: 10.77.128.0/24, "+testfix.ContainerSubnet6) {
 		t.Fatalf("add --ip6 --containers6: %d\n%s", code, out)
 	}
-	if code, out, _ = runArgs("node", "add", "vps-2", "--role", "server", "--endpoint6", "[2001:db8::11]:51820", "--data", data); code != exitOK {
+	if code, out, _ = runArgs("node", "add", "vps-2", "--role", "hub", "--endpoint6", "[2001:db8::11]:51820", "--data", data); code != exitOK {
 		t.Fatalf("add --endpoint6: %d\n%s", code, out)
 	}
 	if code, out, _ = runArgs("node", "list", "--data", data); code != exitOK || !strings.Contains(out, "fd10:77::2:1") || !strings.Contains(out, "[2001:db8::11]:51820") {

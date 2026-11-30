@@ -12,7 +12,7 @@ import (
 
 // hostServerNote says why a server node on its host's network has no
 // container samples (amendment A53).
-const hostServerNote = "A server node on its host's network runs from install.sh (above): it needs firewalld on the host " +
+const hostServerNote = "A hub node on its host's network runs from install.sh (above): it needs firewalld on the host " +
 	"for its public port, the relay and the exit, which the image does not carry, so it has no compose file. To run it in " +
 	"Docker, remove it and add it again in container mode (a node's mode is chosen when it is added): only its containers " +
 	"are then on the mesh, and this page shows its compose files."
@@ -25,7 +25,7 @@ func (u *ui) nodeSamples(r *http.Request, n api.NodeInfo, token string) ([]deplo
 		return nil, ""
 	}
 	p := deploy.SampleParams{URL: u.ServerURL, Version: u.Version, Mesh: u.mesh.Name, Name: n.Name,
-		Server: n.Role == string(proto.RoleServer), Container: n.Mode == proto.ModeContainer}
+		Server: n.Role == string(proto.RoleHub), Container: n.Mode == proto.ModeContainer}
 	note := ""
 	if p.Server && !p.Container {
 		note = hostServerNote

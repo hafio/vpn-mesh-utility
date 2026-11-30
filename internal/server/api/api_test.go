@@ -333,7 +333,7 @@ func TestJoinEnrollsAndConsumesTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := h.node(t, "vps-2")
-	if resp.NodeID != n.ID || resp.Role != proto.RoleServer || resp.MeshIP != testfix.VPS2.MeshIP || resp.ConfigVersion == 0 {
+	if resp.NodeID != n.ID || resp.Role != proto.RoleHub || resp.MeshIP != testfix.VPS2.MeshIP || resp.ConfigVersion == 0 {
 		t.Fatalf("response %+v", resp)
 	}
 	if !n.Enrolled || n.WGPubKey != testfix.WGKey(testfix.VPS2.Key) || n.Hostname != "vps-2.example.com" {

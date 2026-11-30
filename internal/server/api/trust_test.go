@@ -108,7 +108,7 @@ func TestTokenCutsTheNodeOff(t *testing.T) {
 	if w, eb := postJoin(h, joinBody(t, tok, testfix.VPS2, nil)); w.Code != http.StatusConflict || !strings.Contains(eb.Message, "fresh keys") {
 		t.Fatalf("a join with the cut-off key: %d %+v", w.Code, eb)
 	}
-	fresh := testfix.Node{ID: testfix.VPS2.ID, Name: "vps-2", Role: proto.RoleServer, Key: 60}
+	fresh := testfix.Node{ID: testfix.VPS2.ID, Name: "vps-2", Role: proto.RoleHub, Key: 60}
 	if w, eb := postJoin(h, joinBody(t, tok, fresh, nil)); w.Code != 200 {
 		t.Fatalf("a join with fresh keys: %d %+v", w.Code, eb)
 	}

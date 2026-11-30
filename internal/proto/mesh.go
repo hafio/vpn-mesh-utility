@@ -71,7 +71,7 @@ func (v *MeshView) Validate() error {
 		if _, err := validate.Name(field+".name", n.Name); err != nil {
 			errs = append(errs, err)
 		}
-		if _, err := validate.Enum(field+".role", string(n.Role), string(RoleServer), string(RoleSpoke), string(RolePhone)); err != nil {
+		if _, err := ParseRole(field+".role", string(n.Role)); err != nil {
 			errs = append(errs, err)
 		}
 		if _, err := validate.IPv4(field+".mesh_ip", n.MeshIP); err != nil {

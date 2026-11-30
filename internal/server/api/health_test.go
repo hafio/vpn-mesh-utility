@@ -38,7 +38,7 @@ func TestDashboardHealth(t *testing.T) {
 	}
 	// A hub relay failover judged down (amendment A40) says so, and since
 	// when, even while its heartbeat is back.
-	down := NodeInfo{Role: "server", Enrolled: true, LastSeen: seen(time.Second), InSync: true, DownSince: seen(time.Hour)}
+	down := NodeInfo{Role: "hub", Enrolled: true, LastSeen: seen(time.Second), InSync: true, DownSince: seen(time.Hour)}
 	if got, label := Health(down, now); got != proto.HealthBad || label != "down since 2026-10-12 07:00 UTC; its pairs relay through other hubs" {
 		t.Errorf("a down hub = %s %q", got, label)
 	}

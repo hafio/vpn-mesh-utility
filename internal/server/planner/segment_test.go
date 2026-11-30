@@ -22,7 +22,7 @@ func meshFirewall() Segmentation {
 		Services:  map[string][]string{"smb": {"tcp/445", "tcp/139"}},
 		Zones:     []SegZone{{Name: "home", Intra: proto.PolicyAllow, Members: []string{"group:storage", "addr:printer"}}},
 		Policies: []SegPolicy{
-			{Name: "firewall-1", From: []string{"0.0.0.0/0"}, To: []string{"role:server"}, Services: []string{"tcp/9100"}, Action: proto.PolicyAllow},
+			{Name: "firewall-1", From: []string{"0.0.0.0/0"}, To: []string{"role:hub"}, Services: []string{"tcp/9100"}, Action: proto.PolicyAllow},
 			{Name: "laptop-smb", From: []string{"group:laptops"}, To: []string{"zone:home"}, Services: []string{"svc:smb"}, Action: proto.PolicyAllow},
 			{Name: "phones-out", From: []string{"role:phone"}, To: []string{"zone:home"}, Action: proto.PolicyDeny},
 			{Name: "later", Disabled: true, From: []string{"node:nas"}, Action: proto.PolicyDeny},
@@ -55,6 +55,12 @@ func TestPolicyCompiles(t *testing.T) {
 	}
 	if _, err := got.Matcher(); err != nil {
 		t.Fatalf("the compiled policy does not pass the agent's check: %v", err)
+	}
+	// role:server, the hub role's old name, still names the hubs (A58).
+	old := topology("full")
+	old.Segmentation.Policies[0].To = []string{"role:server"}
+	if again := CompilePolicy(old); !reflect.DeepEqual(again, want) {
+		t.Fatalf("with role:server, CompilePolicy =\n%s", encode(t, again))
 	}
 	// Without any segmentation the servers keep the system rules only.
 	bare := CompilePolicy(topology("servers"))

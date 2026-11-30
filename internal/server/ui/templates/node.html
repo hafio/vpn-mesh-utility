@@ -47,7 +47,7 @@
 {{- end}}
 </table>
 {{- with .Node.Rollback}}
-<p class="error">Safe apply rolled this server back from v{{.From}} to v{{.To}}: {{.Reason}}. It stays on v{{.To}} until the next change.</p>
+<p class="error">Safe apply rolled this hub back from v{{.From}} to v{{.To}}: {{.Reason}}. It stays on v{{.To}} until the next change.</p>
 {{- end}}
 {{- range .Node.Errors}}
 <p class="error">{{.}}</p>
@@ -91,7 +91,7 @@
 <label>MTU <input name="mtu" value="{{.Node.MTU}}" required inputmode="numeric" pattern="[0-9]{1,4}" title="1280 to 1500"></label>
 </fieldset>
 {{- if .IsServer}}
-<fieldset class="section"><legend>Server</legend>
+<fieldset class="section"><legend>Hub</legend>
 <label data-show="ip_family!=ipv6">Endpoint <input name="endpoint" value="{{.Node.Endpoint}}" placeholder="203.0.113.10:51820"></label>
 <label data-show="ip_family!=ipv4">Endpoint (IPv6) <input name="endpoint6" value="{{.Node.Endpoint6}}" placeholder="optional: [2001:db8::10]:51820"></label>
 <label>Listen port <input name="listen_port" value="{{.Node.ListenPort}}" required inputmode="numeric" pattern="[0-9]{1,5}" title="a port number, 1 to 65535"></label>

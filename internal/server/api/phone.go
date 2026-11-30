@@ -32,7 +32,7 @@ func (a *api) adminPhone(s *Nodes, w http.ResponseWriter, r *http.Request) {
 // reachable is a server the planner puts in other nodes' peer lists: joined,
 // enabled, with an endpoint (amendment A17).
 func reachable(n store.Node) bool {
-	return n.Role == string(proto.RoleServer) && n.Enrolled && !n.Disabled && n.WGPubKey != "" && n.Endpoint != ""
+	return n.Role == string(proto.RoleHub) && n.Enrolled && !n.Disabled && n.WGPubKey != "" && n.Endpoint != ""
 }
 
 // Phone makes a phone's WireGuard profile with a new key pair. An empty
@@ -71,7 +71,7 @@ func (s *Nodes) Phone(ctx context.Context, by Actor, name string, req PhoneReque
 		}
 		if !slices.ContainsFunc(nodes, reachable) {
 			return errorf(http.StatusConflict, proto.CodeConflict,
-				"no server has joined with an endpoint yet; a phone's profile lists the servers it dials, so join one first")
+				"no hub has joined with an endpoint yet; a phone's profile lists the hubs it dials, so join one first")
 		}
 		if req.Exit != "" {
 			ex, err := nodeByName(tx, req.Exit, "exit")
@@ -80,7 +80,7 @@ func (s *Nodes) Phone(ctx context.Context, by Actor, name string, req PhoneReque
 			}
 			if !reachable(ex) || !ex.CanExit {
 				return errorf(http.StatusConflict, proto.CodeConflict,
-					"%s cannot be this phone's exit: it must be a joined, enabled server with an endpoint that can be an exit (`meshctl node set %s --can-exit`)",
+					"%s cannot be this phone's exit: it must be a joined, enabled hub with an endpoint that can be an exit (`meshctl node set %s --can-exit`)",
 					ex.Name, ex.Name)
 			}
 		}

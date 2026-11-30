@@ -9,7 +9,7 @@ place, WireGuard there is not yet. Every command and flag is in
 ## Contents
 
 - [1. Run the control plane (Dokploy)](#1-run-the-control-plane-dokploy)
-- [2. Enroll the server nodes](#2-enroll-the-server-nodes)
+- [2. Enroll the hub nodes](#2-enroll-the-hub-nodes)
 - [3. Swarm over the mesh](#3-swarm-over-the-mesh)
 - [4. Spokes and exits](#4-spokes-and-exits)
   - [Networks that block WireGuard](#networks-that-block-wireguard)
@@ -41,7 +41,7 @@ container: compose, `podman run` and Kubernetes. meshctl generates no container 
 The image runs `meshctl start`, which reads what to run from the container's environment
 (amendments A47, A48): the compose file sets `MESHCTL_MODE=control` and takes the rest from the
 app's environment (Dokploy's, a `.env` file beside the compose file, or the shell's). A node's
-container leaves the mode out (it means `node`): whether a node is a server node or a client node
+container leaves the mode out (it means `node`): whether a node is a hub node or a client node
 is its role here, not its container's setting. No file has a command line;
 [commands.md](commands.md#meshctl-start) lists every variable `start` reads.
 
@@ -70,12 +70,12 @@ If a GeoIP allowlist fronts the domain, `/api/v1/agent/*`, `/install.sh`, `/inst
 `/reinstall.sh`, `/uninstall.sh`, `/reinstall.ps1`, `/uninstall.ps1` and `/dl/*` must stay
 reachable from every node's country.
 
-## 2. Enroll the server nodes
+## 2. Enroll the hub nodes
 
 For each VPS, on the Docker host:
 
 ```
-docker exec <container> /app/meshctl node add vps-1 --role server
+docker exec <container> /app/meshctl node add vps-1 --role hub
 ```
 
 It prints a join token (valid for an hour, shown once) and the command to run on the VPS, as
@@ -98,12 +98,12 @@ find it by themselves while the host has one mesh's agent (`--mesh <mesh>` with 
 whose token belongs to another mesh's node is refused before the token is used, saying which.
 Without systemd (in a container) install.sh joins and says to run `meshctl agent run --mesh
 <mesh>`. The agent creates `wg0` with the node's mesh IP, opens udp/51820 in
-firewalld's public zone, the Swarm ports from the other servers and DNS from the mesh in the
+firewalld's public zone, the Swarm ports from the other hubs and DNS from the mesh in the
 `mesh` zone, and answers `.mesh` names on its mesh IP (section 6).
 
-The server's public endpoint is detected from the VPS's own interfaces. When that is wrong (a
+The hub's public endpoint is detected from the VPS's own interfaces. When that is wrong (a
 NAT'd VPS), pass it: `sudo sh -s -- --mesh default --token <token> --endpoint 203.0.113.10:51820`, or set it on
-the server with `meshctl node set vps-1 --endpoint 203.0.113.10:51820`.
+the hub with `meshctl node set vps-1 --endpoint 203.0.113.10:51820`.
 
 To keep the agent's data somewhere else, such as a NAS's data volume, add `--data <dir>` (or set
 `MESHCTL_DATA`; amendment A54): `sudo sh -s -- --mesh default --token <token> --data
@@ -132,7 +132,7 @@ back. uninstall.sh deletes the directory with the record and the drop-in. instal
 is for Linux only: install.ps1 keeps `%ProgramData%\meshctl\<mesh>` (meshctl itself takes
 `--data` and `MESHCTL_DATA` on Windows too).
 
-Within a minute `meshctl node list` shows the node `in sync` and `wg show` on the other servers
+Within a minute `meshctl node list` shows the node `in sync` and `wg show` on the other hubs
 lists it. WireGuard handshakes on first traffic: `ping 10.77.0.2` from vps-1 starts one.
 
 The VPS this server runs on joins the same way: its agent is a normal node.
@@ -147,7 +147,7 @@ docker network create -d overlay --opt com.docker.network.driver.mtu=1370 <name>
 ```
 
 The `mesh` firewalld zone allows 2377/tcp, 7946/tcp+udp and 4789/udp only from the other
-servers' /32s.
+hubs' /32s.
 
 A Swarm that runs over the mesh never runs the agents: after a reboot it reaches its managers only
 through the mesh, so it could not start the agent that brings the mesh up. Its hosts run the agent
@@ -158,8 +158,8 @@ may be a Swarm service, and one global service can make every labelled Swarm nod
 
 ## 4. Spokes and exits
 
-A spoke is a node without a public address: a laptop, the NAS. It dials every server and keeps
-the tunnel open with a 25 s keepalive. Traffic between two spokes goes through one server, the
+A spoke is a node without a public address: a laptop, the NAS. It dials every hub and keeps
+the tunnel open with a 25 s keepalive. Traffic between two spokes goes through one hub, the
 same one in both directions (amendment A3): the hub of the spoke that was added first.
 
 **A Linux laptop.** On the server host:
@@ -172,9 +172,9 @@ then, on the laptop as root, the install command it prints. The page the web UI 
 adding a node (or giving it a new token) also lists the ways to run it in a container -- a compose
 file, a Swarm service and, for its containers, the network commands; a container-mode node also
 Docker Desktop on Windows, in PowerShell -- filled with the node's values and token (amendment
-A53); a server node on its host's network runs from `install.sh` only, and the page says why.
-The laptop gets an address from 10.77.2.0/24; `--hub` names the server that relays for it (default: the mesh's default hub, else
-the first server). A host without the WireGuard kernel module runs WireGuard inside the agent
+A53); a hub node on its host's network runs from `install.sh` only, and the page says why.
+The laptop gets an address from 10.77.2.0/24; `--hub` names the hub that relays for it (default: the mesh's default hub, else
+the first hub). A host without the WireGuard kernel module runs WireGuard inside the agent
 instead (wireguard-go on `/dev/net/tun`): the agent picks that itself (`agent run --wg-backend
 auto`), and `meshctl status` names the backend in use.
 
@@ -263,7 +263,7 @@ on 7443 plus the slot and its pipe `\\.\pipe\meshctl-agent-<slot>` (the CLI find
 its NRPT rules sit under keys of its own slot. One mesh's exit at a time: a second one stays off
 (degraded `exit`), and while an exit is on, the other meshes' tunnels run through it.
 
-**Exits.** Allow a server to be an exit once: `node set vps-2 --can-exit`. Its agent turns on
+**Exits.** Allow a hub to be an exit once: `node set vps-2 --can-exit`. Its agent turns on
 forwarding and firewalld's `meshctl-exit` policy, which masquerades mesh traffic to the
 internet. Then, on the laptop (root, or a member of group `meshctl`):
 
@@ -295,8 +295,8 @@ server makes the key pair, keeps the public half and shows the profile once, so 
 replaces the key and the previous profile stops working (amendment A6). Two kinds:
 
 - mesh only (no `--exit`): only mesh addresses go through the tunnel;
-- via an exit (`--exit vps-2`, an exit-capable server): all of the phone's traffic, IPv6
-  included, goes through that server (and out of it when the server has public IPv6; dropped
+- via an exit (`--exit vps-2`, an exit-capable hub): all of the phone's traffic, IPv6
+  included, goes through that hub (and out of it when the hub has public IPv6; dropped
   there when not).
 
 On a dual-stack mesh the profile gives the phone both mesh addresses and both of its hub's
@@ -306,11 +306,11 @@ side alone. A profile made before the mesh had IPv6 has none: make a new one.
 Either way the phone sends its DNS lookups to its hub's resolver, which answers `.mesh` names and
 forwards the rest upstream. The phone gets an address from 10.77.3.0/24 and reaches spokes
 through its hub; two phones reach each other only when they share a hub. A profile is static:
-when the servers or the phone's hub change, the phone shows `profile out of date` until you make
-a new one. It shows `tunnel on` while a server has seen a handshake in the last 3 minutes,
+when the hubs or the phone's hub change, the phone shows `profile out of date` until you make
+a new one. It shows `tunnel on` while a hub has seen a handshake in the last 3 minutes,
 `idle` otherwise.
 
-**Safe apply.** On a server node every pushed change has to prove the server is still reachable:
+**Safe apply.** On a hub node every pushed change has to prove the server is still reachable:
 if no heartbeat is answered within 60 s of applying it, the agent puts the previous config back.
 The node then shows `rolled back` (red on the dashboard; `node show` says why) and stays on the
 old config until the server's config changes again. Fix what cut it off, then make the next
@@ -319,20 +319,20 @@ change -- or roll back to a good version in the UI.
 ### Networks that block WireGuard
 
 Some networks let one WireGuard exchange through and then drop the flow: deep packet inspection
-on an office or guest VLAN. A spoke there has no tunnel, whichever UDP port the server listens
-on. A server can offer the TCP fallback (amendment A57): WireGuard carried over TLS on a TCP port
+on an office or guest VLAN. A spoke there has no tunnel, whichever UDP port the hub listens
+on. A hub can offer the TCP fallback (amendment A57): WireGuard carried over TLS on a TCP port
 of its own, which such networks pass like any HTTPS connection.
 
 ```
 meshctl node set vps-1 --tcp-port 8443
 ```
 
-(or the TCP fallback port in the server's section of its page in the web UI; `--tcp-port 0`
-turns it off). Pick a port nothing else on the host listens on. A host-mode server opens it in
+(or the TCP fallback port in the hub's section of its page in the web UI; `--tcp-port 0`
+turns it off). Pick a port nothing else on the host listens on. A host-mode hub opens it in
 firewalld's public zone itself (`firewall-cmd --list-ports` shows `8443/tcp`); a cloud firewall
-in front of the VPS must let it in too. A container-mode server's compose file and Swarm service
+in front of the VPS must let it in too. A container-mode hub's compose file and Swarm service
 publish it beside the UDP port, so recreate its container after setting it. Every spoke's peer
-for that server then carries the port.
+for that hub then carries the port.
 
 ### Container mode
 
@@ -340,20 +340,20 @@ for that server then carries the port.
 
 A node in container mode runs its WireGuard in the agent's container, in that container's own
 network namespace. Only the containers attached to the node's `meshctl-mesh` network are on the
-mesh; the host, its addresses and its LAN are not. A server node in container mode is still a hub
+mesh; the host, its addresses and its LAN are not. A hub node in container mode is still a hub
 with a public endpoint (the host publishes its WireGuard port); a client node only dials out.
 
 ```
 docker exec <container> /app/meshctl node add box --role spoke --mode container --hub vps-1
-docker exec <container> /app/meshctl node add hub4 --role server --mode container --endpoint 198.51.100.7:51820
+docker exec <container> /app/meshctl node add hub4 --role hub --mode container --endpoint 198.51.100.7:51820
 docker exec <container> /app/meshctl node show box
 ```
 
 The node gets a mesh IP as any node and a /24 for its containers (10.77.128.0/24, then .129, ...;
-the mesh needs to be a /21 or larger). A container-mode server node needs `--endpoint`: inside its
+the mesh needs to be a /21 or larger). A container-mode hub node needs `--endpoint`: inside its
 container the agent cannot see the host's public address. `node show` (and the node's page in the
 web UI) lists the container network's values -- the subnet on the link, the range the runtime
-hands out, the bridge, the agent's address, the resolvers, the port a server node publishes --
+hands out, the bridge, the agent's address, the resolvers, the port a hub node publishes --
 which [containers.md](containers.md#container-mode) puts into the commands that create the mesh
 network once (Docker, Podman, or Swarm for Swarm services), the agent's compose file and a
 service's attachment. Start the agent with the token; it joins on its first start, as above.
@@ -385,8 +385,8 @@ Docker, Podman and Swarm commands): Docker takes the existing bridge without mas
 filtering ports (`inhibit_ipv4`, `nat-unprotected`), Podman attaches to it unmanaged, Swarm uses a
 config-only network with the same options. A service then attaches as in container mode, with
 the bridge's `.1` as its `dns`; a Swarm service, whose tasks run on several nodes, names the
-server nodes' mesh IPs instead (`node show` lists them), since every node's resolver answers every
-node's containers. On a firewalld server node the agent puts an unzoned `meshctl0` into the mesh
+hub nodes' mesh IPs instead (`node show` lists them), since every node's resolver answers every
+node's containers. On a firewalld hub node the agent puts an unzoned `meshctl0` into the mesh
 zone (Docker's own bridges stay in its docker zone). `--containers=false` takes the rules away;
 the bridge stays until you remove the runtime's network.
 
@@ -417,12 +417,12 @@ node ...`. Each change is versioned, audited and pushed to the affected agents a
 | --- | --- |
 | see the mesh | `node list`, `node show vps-2` |
 | a node's public address changed | `node set vps-2 --endpoint 198.51.100.4:51820` |
-| take a node out (lost, compromised) | `node disable vps-3` -- every server drops it within seconds |
+| take a node out (lost, compromised) | `node disable vps-3` -- every hub drops it within seconds |
 | put it back | `node enable vps-3` |
 | join a node again (new keys) | `node token vps-3`, then on its host the `reinstall.sh ... --action rejoin` command it prints (below) |
 | a phone's new profile (a new key) | `node phone <name>`, `--exit vps-2` for all its traffic |
 | remove a node | `node rm vps-3`, and on its host uninstall.sh (below) |
-| move a node to another mesh IP | `node set laptop --mesh-ip 10.77.2.9`, or Mesh IP on its page: peers, its DNS name and its agent follow; the answer lists what does not (a server's Swarm advertise address, a phone's profile, a firewall zone, object or policy naming the old address) |
+| move a node to another mesh IP | `node set laptop --mesh-ip 10.77.2.9`, or Mesh IP on its page: peers, its DNS name and its agent follow; the answer lists what does not (a hub's Swarm advertise address, a phone's profile, a firewall zone, object or policy naming the old address) |
 | put a node in firewall groups | `node add laptop --role spoke --groups laptops,office`, `node set laptop --groups laptops`, or Groups on its page |
 
 **IPv6** (amendment A46). A mesh carries both families by default: its server's first start
@@ -434,7 +434,7 @@ the current one -- right after the first start, say; `meshctl ipv6 auto` draws a
 --role spoke --family ipv4` for a host without usable IPv6, `node set nas --family dual` later;
 the address a family adds is allocated, the one it drops is freed. `--ip6` and `--mesh-ip6` pick
 an IPv6 address as `--ip` and `--mesh-ip` do; `--endpoint6 [2001:db8::10]:51820` publishes a
-server's IPv6 endpoint, which spokes dial when IPv4 does not work (a server's join finds it
+hub's IPv6 endpoint, which spokes dial when IPv4 does not work (a hub's join finds it
 itself, or takes `agent join --endpoint6`); `--containers6` puts a node's
 containers' IPv6 on the mesh beside their IPv4: its /112,
 the upper half handed out; `node show` then lists the IPv6 values too, the mesh network is
@@ -481,14 +481,14 @@ the agents never meet:
 | Slot | 0 (`default`) | s (e.g. 1) |
 | --- | --- | --- |
 | WireGuard interface | `wg0` | `wg<s>` (`wg1`) |
-| a server's default port | 51820/udp | 51820+s (51821) |
+| a hub's default port | 51820/udp | 51820+s (51821) |
 | local UI (`--ui-listen auto`) | 127.0.0.1:7443 | 7443+s (7444) |
 | exit mode | rules 32764/32765, table 51820 | 10*s lower (32754/32755), table 51820+2s (51822) |
 | container network | rules 1000../5200.., table 51821, bridge `meshctl0`, runtime network `meshctl-mesh` | 10*s higher (1010../5210..), table 51821+2s, `meshctl<s>`, `meshctl-mesh<s>` |
 | firewalld | zone `mesh`, policies `meshctl-relay`, `meshctl-exit` | `mesh<s>`, `meshctl<s>-relay`, `meshctl<s>-exit` |
 | mesh firewall | `table inet meshctl` | `table inet meshctl<s>` |
 
-The public zone is shared: each server agent opens its own port there. A node keeps the port it
+The public zone is shared: each hub agent opens its own port there. A node keeps the port it
 was added with, so a mesh imported from an export keeps its 51820; on a host already holding it,
 `node set --mesh <mesh> <name> --listen-port 51821`. One mesh at a time carries a host's internet:
 `meshctl exit` on a second mesh leaves its exit off, reported as degraded `exit` with the interface
@@ -499,10 +499,10 @@ sender's own (WireGuard's allowed IPs).
 
 **Relay failover** (amendment A40). Two spokes with different hubs talk through one of them (the
 lower-id spoke's hub). When that hub goes down, the server moves the pair to the other spoke's hub,
-else the default hub, else the lowest-id server that is up, as a new config version audited
+else the default hub, else the lowest-id hub that is up, as a new config version audited
 `relay.failover` by `system`; the dashboard shows the hub "down since ...". A hub counts as down
 when its agent has not reported for 2 minutes AND no node has seen a handshake with it for 3: an
-agent that merely stopped, or a server that cannot reach the hub, moves nothing while its tunnels
+agent that merely stopped, or a hub that cannot reach the hub, moves nothing while its tunnels
 work. It comes back (`relay.restore`) once its agent has reported steadily for 5 minutes, so a
 flapping hub does not bounce the pairs. `meshctl control --hub-down-after 2m` (`MESHCTL_HUB_DOWN_AFTER`) sets the first
 threshold (the others follow it; `0` turns failover off) and must stay above the agents'
@@ -599,7 +599,7 @@ too. `$env:MESHCTL_YES = 'yes'` skips the question for that run (the script clea
 
 ## 6. DNS
 
-Every server and spoke answers the `mesh` zone on its mesh IP, port 53 (and on its IPv6 mesh IP,
+Every hub and spoke answers the `mesh` zone on its mesh IP, port 53 (and on its IPv6 mesh IP,
 with AAAA records beside the A ones, on a dual-stack mesh): one name per node
 (`vps-1.mesh`, `nas.mesh`) and the custom records of the web UI's DNS page -- an alias that
 follows a node's mesh IP, or a fixed mesh IP. The answers come from the node's cached config, so
@@ -654,7 +654,7 @@ every container name and how it resolves.
 
 ## 7. Firewall
 
-On servers the agent owns firewalld's `mesh` zone on wg0 (target DROP, one rule accepting the mesh
+On hubs the agent owns firewalld's `mesh` zone on wg0 (target DROP, one rule accepting the mesh
 CIDR) and what it opened in the public zone (udp/51820); what crosses the mesh is the mesh
 firewall's to decide (section 8, "The mesh firewall"), in a table of the agent's own. Rules you
 make yourself elsewhere are never touched; to change what the mesh allows, use the Firewall page
@@ -697,8 +697,8 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Users | (admins) add users, an admin or not; grant and revoke their meshes; make or stop making them admins; disable them, reset their authenticator |
 | Account | change your password (signs you out everywhere) |
 
-Forms are in sections and show only the fields that apply to what is chosen: a server's endpoint
-and port for a server, the hub and keepalive for a spoke or phone, the containers' options for a
+Forms are in sections and show only the fields that apply to what is chosen: a hub's endpoint
+and port for a hub, the hub and keepalive for a spoke or phone, the containers' options for a
 node that can have them, the IPv6 fields for a family that has IPv6. A hidden field is not sent.
 Without JavaScript every field shows, and the control plane checks the form as always.
 
@@ -712,14 +712,14 @@ alive; 12 hours without using the UI signs you out, and 7 days always do.
 
 ### The mesh firewall
 
-Every server enforces the mesh firewall (amendment A43) on the mesh traffic it relays, receives and
-sends -- and every packet between two nodes crosses a server, so the policies segment the whole
+Every hub enforces the mesh firewall (amendment A43) on the mesh traffic it relays, receives and
+sends -- and every packet between two nodes crosses a hub, so the policies segment the whole
 mesh. A mesh starts with one policy, `allow-all`; narrow it from there:
 
 1. Put nodes in **groups**: `node add ... --groups laptops`, `node set nas --groups storage`, or the
    node's page.
 2. Make **zones** (Firewall, Zones): their members are `node:nas`, `containers:nas` (its container
-   network), `group:laptops`, `role:server|spoke|phone`, `addr:<object>` and addresses
+   network), `group:laptops`, `role:hub|spoke|phone`, `addr:<object>` and addresses
    (`10.77.1.5`, `10.77.1.0/24`, `10.77.1.5-10.77.1.20`). Within a zone traffic is allowed unless
    the zone says deny.
 3. Write **policies** (Firewall, Policies), first match wins: `allow from zone:laptops to node:nas
@@ -731,10 +731,10 @@ mesh. A mesh starts with one policy, `allow-all`; narrow it from there:
    `09:00`-`18:00`, or `22:00`-`06:00` across midnight (none is the whole day). Outside it the
    policy is not in force and the next one decides. Schedules are read in one time zone, the
    server's unless the Firewall page (or `timezone:` in the YAML) names another, such as
-   `Europe/Berlin`. Each server switches at the edge by its own clock, with the control plane down
-   too, and a window that closes cuts the connections it allowed -- so keep the servers on NTP.
+   `Europe/Berlin`. Each hub switches at the edge by its own clock, with the control plane down
+   too, and a window that closes cuts the connections it allowed -- so keep the hubs on NTP.
 
-Ping across the mesh, DNS to the servers and Swarm between them always pass (system rules). Check
+Ping across the mesh, DNS to the hubs and Swarm between them always pass (system rules). Check
 before and after: Firewall, Reachability (one flow, or the zone matrix), or
 
 ```
@@ -767,7 +767,7 @@ segmentation:
 scheduled policies not in force then.
 
 A change applies to new connections at once; the servers re-check existing mesh connections too.
-On a server, `nft list table inet meshctl` shows what it enforces (the first rule's comment carries
+On a hub, `nft list table inet meshctl` shows what it enforces (the first rule's comment carries
 the policy's fingerprint), and `meshctl status` there reports a policy the kernel refused as the
 error of the config it could not apply.
 
@@ -911,9 +911,9 @@ server is back. When it is, agents reconnect within a minute.
 | `/etc/meshctl/<mesh>.env records '...' as the data dir`, `... correct or remove that file` | the record of an install.sh `--data` install holds no plain absolute path: put back `MESHCTL_DATA=<dir>` (the directory the drop-in names); to remove the mesh, delete the file, then run uninstall.sh with `--data <dir>` |
 | a node stays `applying` | it applied an older version and is failing the new one; `meshctl status` on it shows the error |
 | `exit "vps-3" is not exit-capable` | allow it first: `node set vps-3 --can-exit` |
-| `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a server; exits are for spokes |
+| `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a hub; exits are for spokes |
 | `apply step exit: ... operation not permitted` | the agent lacks root or CAP_NET_ADMIN; run it as the installed service |
-| a server shows `rolled back` | safe apply: no heartbeat was answered within 60 s of a change, so the previous config is back. See what the change did (endpoint, MTU, firewall), fix it, and make the next change |
+| a hub shows `rolled back` | safe apply: no heartbeat was answered within 60 s of a change, so the previous config is back. See what the change did (endpoint, MTU, firewall), fix it, and make the next change |
 | `the server accepted the change, but the agent has not applied it` | `meshctl status` on the node shows the error the apply hit |
 | `the data dir is in use: stop the meshctl control plane first` | `import` ran beside a running control plane; stop it, import, start it |
 | `... secret.key is readable by other users` | the key that seals TOTP secrets lost its mode: `chmod 600 /data/secret.key` |
@@ -923,10 +923,10 @@ server is back. When it is, agents reconnect within a minute.
 | a node container stops with `lock the data dir: open /data/agent.lock: permission denied` | its volume was made by an older image and belongs to the control plane's uid 65532; the agent runs as root without `CAP_DAC_OVERRIDE`. Give the volume to root, or remove it if the node never joined (docs/containers.md, "One image, two modes") |
 | `dns` listed as degraded, `is another DNS server using port 53 on this address?` | something else listens on port 53 of the mesh IP or of every address (a DNS app on the NAS); bind it to another address |
 | `DNS record "nas" has the name of a node` | a custom record cannot take a node's name; that name resolves already |
-| `no server has joined with an endpoint yet` for a phone | a phone's profile lists the servers it dials; join a server first |
-| `... cannot be this phone's exit` | the exit must be a joined server with an endpoint that can be an exit: `node set vps-2 --can-exit` |
-| a phone shows `profile out of date` | the servers or its hub changed under its static profile: make a new profile and import it |
-| a phone resolves nothing while its tunnel is on | its profile sends every lookup to its hub's resolver: that server is down, or the phone's hub changed (make a new profile) |
+| `no hub has joined with an endpoint yet` for a phone | a phone's profile lists the hubs it dials; join a hub first |
+| `... cannot be this phone's exit` | the exit must be a joined hub with an endpoint that can be an exit: `node set vps-2 --can-exit` |
+| a phone shows `profile out of date` | the hubs or its hub changed under its static profile: make a new profile and import it |
+| a phone resolves nothing while its tunnel is on | its profile sends every lookup to its hub's resolver: that hub is down, or the phone's hub changed (make a new profile) |
 | `fetch the mesh view failed; will retry` | the server is unreachable (the node shows its cached view meanwhile), or older than the agent and has no mesh view yet: upgrade the server |
 | `this reader fell behind the log and was dropped` | `meshctl logs -f` was read too slowly (a paused terminal); run it again |
 | `the local UI is not running: ... address already in use` | another program has port 7443: `agent run --ui-listen 127.0.0.1:<port>` (and forward that port) |

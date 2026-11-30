@@ -14,8 +14,8 @@ func TestRangeFor(t *testing.T) {
 		alwaysOn bool
 		want     Range
 	}{
-		{proto.RoleServer, false, RangeServers},
-		{proto.RoleServer, true, RangeServers},
+		{proto.RoleHub, false, RangeServers},
+		{proto.RoleHub, true, RangeServers},
 		{proto.RoleSpoke, false, RangeLaptops},
 		{proto.RoleSpoke, true, RangeAlwaysOn},
 		{proto.RolePhone, false, RangePhones},

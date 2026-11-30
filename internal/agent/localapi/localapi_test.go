@@ -37,7 +37,7 @@ func TestStatusOverTheSocket(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	want := proto.LocalStatus{Node: proto.Self{ID: 1, Name: "vps-1", Role: proto.RoleServer}, AppliedVersion: 7, Peers: []proto.PeerStatus{{Name: "vps-2"}}}
+	want := proto.LocalStatus{Node: proto.Self{ID: 1, Name: "vps-1", Role: proto.RoleHub}, AppliedVersion: 7, Peers: []proto.PeerStatus{{Name: "vps-2"}}}
 	go func() {
 		done <- Serve(ctx, ln, Handler(Funcs{Status: func(context.Context) (proto.LocalStatus, error) { return want, nil }}))
 	}()

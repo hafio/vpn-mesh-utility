@@ -30,7 +30,7 @@ the reason. The threat model is spec S9; the amendments that changed it are in s
 | Asset | Protection |
 | --- | --- |
 | Node private keys | generated on the node by `agent join` (`identity.key` Ed25519, `wg.key` X25519), mode 0600 in a 0700 data dir; the agent refuses to start if either is readable by others. Only public keys are sent. |
-| Phone private keys | the one exception (amendment A6): a phone has no agent, so the server generates its X25519 key pair when an operator asks for its profile, keeps only the public key, and puts the private key in that one answer (the profile page, `meshctl node phone`). It is never stored, logged, audited or exported, and no error carries it (`TestRenderRefuses`, `TestPhonePage`); the page is `Cache-Control: no-store` and draws the QR code inline, so no second request has to fetch it. A new profile is a new key, so a profile seen by someone else is revoked by making another; disabling the phone drops it from every server. |
+| Phone private keys | the one exception (amendment A6): a phone has no agent, so the server generates its X25519 key pair when an operator asks for its profile, keeps only the public key, and puts the private key in that one answer (the profile page, `meshctl node phone`). It is never stored, logged, audited or exported, and no error carries it (`TestRenderRefuses`, `TestPhonePage`); the page is `Cache-Control: no-store` and draws the QR code inline, so no second request has to fetch it. A new profile is a new key, so a profile seen by someone else is revoked by making another; disabling the phone drops it from every hub. |
 | Agent identity | every request after join is signed: method, path with query, timestamp, a per-request nonce and the body hash (docs/agent-protocol.md). +-60 s skew; signatures are remembered for 120 s against replay. |
 | Join tokens | 32 random bytes, stored as SHA-256, single use, valid one hour; issuing a new one revokes the node's unused ones. Never logged, audited or exported; masked in every error. |
 | Admin API | a Unix socket in the data dir, mode 0600: only the server's own user (in the container, `docker exec`) can reach it. Every write is audited with actor `cli`. |
@@ -119,7 +119,7 @@ The image is distroless static, built `CGO_ENABLED=0` from pinned base-image dig
 `deploy/meshctl-agent@.service` is installed unchanged by install.sh (amendment A51), one
 instance per mesh (`meshctl-agent@<mesh>`, data in `/var/lib/meshctl/<mesh>`); `TestUnitPosture`
 pins its `[Service]` section exactly. The agent owns its interface, its routes, two sysctls and
-(on servers) firewalld, so it runs as root -- but bounded:
+(on hubs) firewalld, so it runs as root -- but bounded:
 
 | Setting | Why |
 | --- | --- |
@@ -127,7 +127,7 @@ pins its `[Service]` section exactly. The agent owns its interface, its routes, 
 | `NoNewPrivileges=yes`, `RestrictSUIDSGID=yes` | nothing it starts can gain privileges |
 | `ProtectSystem=strict`, `ReadWritePaths=/var/lib/meshctl` | the file system is read-only except the data dir and the two runtime dirs below |
 | `RuntimeDirectory=meshctl wireguard`, `RuntimeDirectoryPreserve=yes` | `/run/meshctl` holds every mesh's local API socket (`<mesh>.sock`), `/run/wireguard` the userspace backend's UAPI socket that `wg show` reads; both are kept across restarts, so another WireGuard daemon's socket in `/run/wireguard` is never removed with the agent's |
-| no `ProtectKernelTunables` | deliberate: relay and exit servers need `net.ipv4.ip_forward` written to `/proc/sys` |
+| no `ProtectKernelTunables` | deliberate: relay and exit hubs need `net.ipv4.ip_forward` written to `/proc/sys` |
 | `ProtectHome`, `PrivateTmp`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `RestrictNamespaces`, `RestrictRealtime`, `LockPersonality`, `MemoryDenyWriteExecute`, `SystemCallArchitectures=native` | standard hardening; none of it is needed by the agent |
 | `DevicePolicy=closed`, `DeviceAllow=/dev/net/tun rw` | only the tun device, for the userspace backend |
 | `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` | sockets, D-Bus to firewalld, and netlink for links and routes |
@@ -215,7 +215,7 @@ Every value `meshctl start` reads from the environment passes `internal/validate
 used, as on the command line. The samples carry no secret (amendment A47): a compose file
 references `${MESHCTL_TOKEN:-}`, which compose fills from a `.env` file or the shell, `podman run
 -e MESHCTL_TOKEN` takes it from the shell, and the Kubernetes manifest mounts a secret as a file
-for `MESHCTL_TOKEN_FILE`. A server node does not run on the host network in a container: its
+for `MESHCTL_TOKEN_FILE`. A hub node does not run on the host network in a container: its
 firewall step needs firewalld on the host, which the image cannot reach.
 
 **The join token in a container (amendment A47).** `meshctl start` reads the token from
@@ -244,7 +244,7 @@ the sample to this list and forbids every other widening token, including the ho
 | network | its own namespace on two networks: an egress network and the external `meshctl-mesh` | the runtime NATs its WireGuard UDP; containers attach to the mesh network |
 | sysctls | `net.ipv4.ip_forward=1`, `net.ipv4.conf.all.proxy_arp=1`; with the containers' IPv6 also `disable_ipv6=0`, IPv6 forwarding and `proxy_ndp` | the gateway forwards and answers ARP (and neighbour discovery) for mesh addresses; all are per-namespace |
 | devices | `/dev/net/tun` unless the kernel backend | wireguard-go when the host has no module |
-| ports | one UDP port, on a server node only; with its TCP fallback (amendment A57) also that TCP port, the same on the host | the node's endpoint and its WireGuard over TLS; nothing else is published |
+| ports | one UDP port, on a hub node only; with its TCP fallback (amendment A57) also that TCP port, the same on the host | the node's endpoint and its WireGuard over TLS; nothing else is published |
 | root file system | read-only; `/tmp` is a 16 MiB tmpfs | |
 | storage | a named volume, or a host directory, at `/data` | keys and the cached config; a named volume starts as the image's `/data` (65532:0, 0770), which root writes through its group, with no `CAP_DAC_OVERRIDE` added |
 | machine id | the host's `/etc/machine-id`, read-only; on Docker Desktop for Windows a file beside the compose file holding the PC's `MachineGuid` | pins the node to its machine (amendment A50) |
@@ -327,8 +327,8 @@ network's and the bridge's names. Nodes of different meshes share a host freely.
 
 ## The host firewall
 
-On servers the agent creates firewalld's `mesh` zone (target DROP) bound to `wg0`, with one rule
-that accepts everything from the mesh CIDR, and udp/51820 in the public zone (and the server's TCP
+On hubs the agent creates firewalld's `mesh` zone (target DROP) bound to `wg0`, with one rule
+that accepts everything from the mesh CIDR, and udp/51820 in the public zone (and the hub's TCP
 fallback port, when it offers one: amendment A57); what crosses the mesh
 is the mesh firewall's to decide (below). A rule's note is display-only and never reaches
 firewall-cmd. It records what it added in `firewall.applied.json`
@@ -337,28 +337,28 @@ and only ever removes its own rules. Every 5 minutes, and at every start, it ask
 underneath it. `--no-firewall` turns this off for hosts whose firewall is managed elsewhere.
 
 Forwarding is opened only where the plan needs it (amendment A4), as two policies the agent owns by
-name: `meshctl-relay` (mesh to mesh) on a server that relays between spokes, and `meshctl-exit`
-(mesh to public, masqueraded) on an exit-capable server. Nothing else may forward: the mesh zone's
+name: `meshctl-relay` (mesh to mesh) on a hub that relays between spokes, and `meshctl-exit`
+(mesh to public, masqueraded) on an exit-capable hub. Nothing else may forward: the mesh zone's
 DROP target still applies to every other path, so a spoke reaches another spoke only through its
-relay and the internet only through a server an operator allowed with `--can-exit`. A policy
+relay and the internet only through a hub an operator allowed with `--can-exit`. A policy
 changed by hand is put back as a whole; one the plan no longer asks for is deleted. Their argv is
 built from constants only (`TestForwardingPolicies` pins it).
 
 ## The mesh firewall
 
 Zones and policies (amendment A43) decide which mesh addresses reach which. Every packet between
-two nodes crosses a server -- spokes and phones peer only with servers -- so every server enforces
+two nodes crosses a hub -- spokes and phones peer only with hubs -- so every hub enforces
 the same compiled policy on what it relays, receives and sends, and a spoke needs no firewall of
 meshctl's to be segmented; its own still guards its host. The policy starts with system rules no
-policy changes (ping across the mesh, DNS to the servers, Swarm only between servers), then the
+policy changes (ping across the mesh, DNS to the hubs, Swarm only between hubs), then the
 operator's policies in order (first match wins), then an allow within each zone that does not deny,
 then drops the rest. A mesh starts with the policy `allow-all` last, so nothing is cut off until an
 operator narrows it; deleting it makes the mesh deny by default. An address is an identity because
 WireGuard drops a packet whose source is not in the AllowedIPs of the peer it came from: a spoke
 cannot send as another, and a container network is its node's /24. Same-node traffic (a node and
-its own containers, two of its containers) does not cross a server and is not filtered.
+its own containers, two of its containers) does not cross a hub and is not filtered.
 
-A server enforces it in a table of the agent's own (`table inet meshctl`, nftables over netlink, no
+A hub enforces it in a table of the agent's own (`table inet meshctl`, nftables over netlink, no
 binary; IPv6 between mesh addresses is filtered as IPv4 is, M8): installed before firewalld lets the mesh through the mesh zone, so the zone is never open
 without the table; a config that fails to install it is not applied (safe apply puts the previous
 one back). An accept in one nftables table does not end the walk through another, so the table
@@ -375,8 +375,8 @@ the mesh, since the firewall only sees mesh traffic: traffic to or from outside 
 internet traffic) is not filtered by it.
 
 A scheduled policy (amendment A44) is in force only inside its window, on the wall clock of one
-time zone, and each server judges the window by its own clock: a server whose clock is wrong
-enforces the wrong window, so servers belong on NTP (their agents' signatures already need clocks
+time zone, and each hub judges the window by its own clock: a hub whose clock is wrong
+enforces the wrong window, so hubs belong on NTP (their agents' signatures already need clocks
 within a minute of the control plane's). Days, times and the zone name are positive grammars
 (`validate.Schedule`, `validate.TimeZone`: an IANA name, never `Local`, never a path) checked on
 the way in and again by the agent; the zone database is the host's or the one built into the
@@ -390,9 +390,9 @@ Each node's resolver (`internal/agent/dns`) listens on its mesh IP (and its cont
 only, never on a public or LAN address, and answers the mesh zone from the config the server
 signed off. It is not an open resolver: other names are REFUSED, except in exit mode (the node's
 own lookups, which then go through the tunnel), from the containers of any container network on
-the mesh, and, on a server, from the /32 of a phone whose hub it is (`forward_for`) -- all of
+the mesh, and, on a hub, from the /32 of a phone whose hub it is (`forward_for`) -- all of
 them mesh members.
-Servers open 53 only in the mesh zone. Forwarding goes to the operator's upstream resolvers,
+Hubs open 53 only in the mesh zone. Forwarding goes to the operator's upstream resolvers,
 validated as IPv4 addresses outside the mesh.
 
 The host side changes only systemd-resolved's settings for wg0, over the system bus, and is
@@ -405,7 +405,7 @@ interface index to one of the host's interfaces.
 
 ## TCP fallback (internal/agent/relay)
 
-A server with a TCP fallback port (amendment A57) takes TLS on that port and hands what arrives
+A hub with a TCP fallback port (amendment A57) takes TLS on that port and hands what arrives
 to its own WireGuard on 127.0.0.1; nothing else listens there. TLS is camouflage, not a security
 layer: the certificate is self-signed, made when the agent first listens and never written to
 disk, and spokes do not check it. WireGuard inside authenticates the hub and encrypts every
@@ -429,7 +429,7 @@ route's interface on Windows.
 A node can change only its own exit, keepalive and MTU (`POST /api/v1/agent/prefs`, amendment
 A10), signed with its identity key like every agent request, through the same reconciler, plan
 check and audit as an operator's change (actor `node:<id>`). It cannot name another node, widen
-its AllowedIPs or pick a server that is not exit-capable. On the node, `meshctl exit` reaches the
+its AllowedIPs or pick a hub that is not exit-capable. On the node, `meshctl exit` reaches the
 agent over the local socket (root or group `meshctl`), which validates the request before it
 leaves the node. `meshctl dns on|off` stays on the node and changes only its own registration.
 

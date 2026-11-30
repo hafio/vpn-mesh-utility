@@ -25,7 +25,7 @@ func firewallCommands() []command {
 	return []command{
 		{name: "apply", args: "<file>", summary: "replace the mesh firewall with a YAML file, as `firewall show --yaml` writes it", setup: setupFirewallApply},
 		{name: "check", args: "<from> <to> <service>", summary: "say what the mesh firewall does with one flow, now or --at a time (from and to: nodes or addresses, IPv4 or IPv6; service: tcp/PORT, udp/PORT or icmp)", setup: setupFirewallCheck},
-		{name: "show", summary: "print the mesh firewall: policies, zones and the rules every server enforces", setup: setupFirewallShow},
+		{name: "show", summary: "print the mesh firewall: policies, zones and the rules every hub enforces", setup: setupFirewallShow},
 	}
 }
 
@@ -97,7 +97,7 @@ func setupFirewallShow(fs *flag.FlagSet, e *env) action {
 				return err
 			}
 		}
-		fmt.Fprintln(e.stdout, "\nwhat every server enforces (then drops the rest):")
+		fmt.Fprintln(e.stdout, "\nwhat every hub enforces (then drops the rest):")
 		for i, r := range v.Rules {
 			note := ""
 			if slices.Contains(v.Inactive, i) {
@@ -138,7 +138,7 @@ func setupFirewallApply(fs *flag.FlagSet, e *env) action {
 		case ch.Version == 0:
 			fmt.Fprintln(e.stdout, "the mesh firewall already matched the file; no config changed")
 		default:
-			fmt.Fprintf(e.stdout, "mesh firewall replaced as config v%d; the servers apply it now\n", ch.Version)
+			fmt.Fprintf(e.stdout, "mesh firewall replaced as config v%d; the hubs apply it now\n", ch.Version)
 		}
 		printWarnings(e.stdout, ch.Warnings)
 		return nil

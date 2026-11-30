@@ -59,8 +59,8 @@ meshctl agent join [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--data` |  | the agent's data directory (default: MESHCTL_DATA, else the dir /etc/meshctl/&lt;mesh&gt;.env records, else /var/lib/meshctl/&lt;mesh&gt;) |
-| `--endpoint` |  | servers only: public IPv4:port, when auto-detection would be wrong |
-| `--endpoint6` |  | servers only: public [IPv6]:port, when auto-detection would be wrong |
+| `--endpoint` |  | hubs only: public IPv4:port, when auto-detection would be wrong |
+| `--endpoint6` |  | hubs only: public [IPv6]:port, when auto-detection would be wrong |
 | `--machine-id-file` |  | the file holding this host's machine id, which pins the node to it (default: /etc/machine-id, /var/lib/dbus/machine-id or the firmware's UUID; MachineGuid on Windows); a container mounts the host's |
 | `--mesh` |  | the token's node's mesh, which names the data dir (default: default, unless --data or MESHCTL_DATA names one) |
 | `--name` |  | the node name the token must belong to (a safety check) |
@@ -92,14 +92,14 @@ meshctl agent run [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--data` |  | the agent's data directory (default: MESHCTL_DATA, else the dir /etc/meshctl/&lt;mesh&gt;.env records, else /var/lib/meshctl/&lt;mesh&gt;) |
-| `--endpoint-retry` | `45s` | how long a spoke waits for a first handshake on a server's endpoint before it dials the server's other-family one |
+| `--endpoint-retry` | `45s` | how long a spoke waits for a first handshake on a hub's endpoint before it dials the hub's other-family one |
 | `--log-level` | `info` | debug, info, warn or error |
 | `--machine-id-file` |  | the file holding this host's machine id, which pins the node to it (default: /etc/machine-id, /var/lib/dbus/machine-id or the firmware's UUID; MachineGuid on Windows); a container mounts the host's |
 | `--mesh` |  | the mesh whose agent this is (default: the only one on this host) |
 | `--no-firewall` | `false` | leave the host firewall alone (you open the WireGuard port and the Swarm ports yourself) |
 | `--runtime-socket` | `auto` | the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path |
 | `--socket` |  | local API socket (default: /run/meshctl/&lt;mesh&gt;.sock for a mesh installed on this host, else &lt;data&gt;/agent.sock; on Windows \\.\pipe\meshctl-agent, with -&lt;slot&gt; for a mesh in another slot) |
-| `--status-every` | `30s` | how often the agent reports to the server; the server's --hub-down-after must be longer on a server |
+| `--status-every` | `30s` | how often the agent reports to the server; the server's --hub-down-after must be longer on a hub |
 | `--ui-listen` | `auto` | the local UI's loopback address, auto (127.0.0.1:7443, plus the mesh's slot) or off; meshctl ui prints a sign-in link |
 | `--wg-backend` | `auto` | WireGuard backend: auto (kernel when the module is there), kernel or userspace (wireguard-go on /dev/net/tun) |
 
@@ -140,7 +140,7 @@ meshctl dns [on|off] [flags]
 Show or switch this spoke's internet exit (through the local agent).
 
 ```
-meshctl exit [<server>|off] [flags]
+meshctl exit [<hub>|off] [flags]
 ```
 
 | Flag | Default | Meaning |
@@ -195,7 +195,7 @@ meshctl firewall check <from> <to> <service> [flags]
 
 ## meshctl firewall show
 
-Print the mesh firewall: policies, zones and the rules every server enforces.
+Print the mesh firewall: policies, zones and the rules every hub enforces.
 
 ```
 meshctl firewall show [flags]
@@ -337,7 +337,7 @@ meshctl mesh set <name> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--data` | `/data` | the server's data directory (holds admin.sock) |
-| `--default-hub` |  | the server spokes and phones without a hub relay through ("" for none) |
+| `--default-hub` |  | the hub spokes and phones without a hub relay through ("" for none) |
 | `--default-mtu` | `0` | the MTU of nodes that set none |
 | `--dns-extra-domains` |  | extra DNS domains every node resolves through the mesh, comma separated ("" for none) |
 | `--dns-zone` |  | the mesh's DNS zone |
@@ -370,25 +370,25 @@ meshctl node add <name> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--always-on` | `false` | spokes: allocate from the always-on block (NAS) |
-| `--can-exit` | `false` | servers: may be chosen as an internet exit |
+| `--can-exit` | `false` | hubs: may be chosen as an internet exit |
 | `--containers` | `false` | host mode: put the node's containers on the mesh too (container mode always does) |
 | `--containers6` | `false` | put the containers' IPv6 on the mesh too (needs --containers or container mode) |
 | `--data` | `/data` | the server's data directory (holds admin.sock) |
-| `--endpoint` |  | servers: public IPv4:port (default: what the agent detects at join) |
-| `--endpoint6` |  | servers: public [IPv6]:port (spokes dial it when IPv4 does not work) |
+| `--endpoint` |  | hubs: public IPv4:port (default: what the agent detects at join) |
+| `--endpoint6` |  | hubs: public [IPv6]:port (spokes dial it when IPv4 does not work) |
 | `--family` |  | dual (default: IPv4 and, once the mesh has an IPv6 prefix, IPv6), ipv4 or ipv6: the node's mesh addresses and the endpoints it dials |
 | `--groups` |  | comma-separated firewall groups to put the node in (a new name makes a new group) |
-| `--hub` |  | spokes and phones: the server that relays for it (default: the default hub) |
+| `--hub` |  | spokes and phones: the hub that relays for it (default: the default hub) |
 | `--ip` |  | fixed mesh IP (default: the lowest free one in the role's block) |
 | `--ip6` |  | fixed IPv6 mesh address (default: the lowest free one in the role's block, when the mesh has an IPv6 prefix) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--keepalive` | `0` | spokes and phones: PersistentKeepalive seconds (default 25) |
-| `--listen-port` | `0` | servers: WireGuard UDP port (default 51820, plus the mesh's slot) |
+| `--listen-port` | `0` | hubs: WireGuard UDP port (default 51820, plus the mesh's slot) |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 | `--mode` | `host` | host (WireGuard on the host) or container (in the agent's container: only its containers are on the mesh) |
 | `--mtu` | `0` | interface MTU (default: the mesh default, 1420) |
-| `--role` |  | server, spoke or phone (required) |
-| `--tcp-port` | `0` | servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (default: none) |
+| `--role` |  | hub, spoke or phone (required; server, the role's name before amendment A58, is still accepted) |
+| `--tcp-port` | `0` | hubs: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (default: none) |
 
 ## meshctl node disable
 
@@ -443,7 +443,7 @@ meshctl node phone <name> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--data` | `/data` | the server's data directory (holds admin.sock) |
-| `--exit` |  | send all of the phone's traffic through this exit server (default: only mesh traffic uses the tunnel) |
+| `--exit` |  | send all of the phone's traffic through this exit hub (default: only mesh traffic uses the tunnel) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -471,24 +471,24 @@ meshctl node set <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--can-exit` | `false` | servers: may be chosen as an internet exit (--can-exit=false to revoke) |
+| `--can-exit` | `false` | hubs: may be chosen as an internet exit (--can-exit=false to revoke) |
 | `--containers` | `false` | host mode: put the node's containers on the mesh (--containers=false takes them off) |
 | `--containers6` | `false` | put the containers' IPv6 on the mesh (--containers6=false takes it off) |
 | `--data` | `/data` | the server's data directory (holds admin.sock) |
-| `--endpoint` |  | servers: public IPv4:port, or none to clear it |
-| `--endpoint6` |  | servers: public [IPv6]:port, or none to clear it |
-| `--exit` |  | spokes: exit server, or off |
+| `--endpoint` |  | hubs: public IPv4:port, or none to clear it |
+| `--endpoint6` |  | hubs: public [IPv6]:port, or none to clear it |
+| `--exit` |  | spokes: exit hub, or off |
 | `--family` |  | dual, ipv4 or ipv6: allocates the address a family adds, drops the one it takes away |
 | `--groups` |  | the node's firewall groups, comma separated, replacing the ones it is in ("" takes it out of all) |
-| `--hub` |  | spokes and phones: relay server, or default for the default hub |
+| `--hub` |  | spokes and phones: relay hub, or default for the default hub |
 | `--json` | `false` | print the server's answer as JSON |
 | `--keepalive` | `0` | PersistentKeepalive seconds (0 turns it off) |
-| `--listen-port` | `0` | servers: WireGuard UDP port |
+| `--listen-port` | `0` | hubs: WireGuard UDP port |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 | `--mesh-ip` |  | move the node to another mesh IP in the mesh (its peers, DNS name and agent follow) |
 | `--mesh-ip6` |  | move the node to another IPv6 mesh address in the mesh's IPv6 prefix |
 | `--mtu` | `0` | interface MTU |
-| `--tcp-port` | `0` | servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (0 turns it off) |
+| `--tcp-port` | `0` | hubs: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (0 turns it off) |
 
 ## meshctl node show
 
@@ -528,7 +528,7 @@ meshctl start [flags]
 
 | Variable | Mode | Default | Meaning |
 | --- | --- | --- | --- |
-| `MESHCTL_MODE` | both | `node` | what the container runs: control, the control plane (database, web UI, agent API), or node, an agent -- a server or a client as its role on the control plane says |
+| `MESHCTL_MODE` | both | `node` | what the container runs: control, the control plane (database, web UI, agent API), or node, an agent -- a hub or a client as its role on the control plane says |
 | `MESHCTL_URL` | both |  | the control plane's public origin, e.g. https://mesh.example.com: the control plane's own (required), the one a node joins (needed with a join token) |
 | `MESHCTL_DATA` | both | `/data` | the data directory, where the volume is mounted |
 | `MESHCTL_LOG_LEVEL` | both | `info` | `meshctl control --log-level`: debug, info, warn or error |
@@ -538,8 +538,8 @@ meshctl start [flags]
 | `MESHCTL_NAME` | node |  | the node's name: a token issued for another node is refused |
 | `MESHCTL_TOKEN` | node |  | the node's join token: start joins with a token it has not used before, then runs; with the same token or none, a node that has joined just runs |
 | `MESHCTL_TOKEN_FILE` | node |  | an absolute path to a file holding the join token, in place of MESHCTL_TOKEN (a compose secret); a file that does not exist holds none |
-| `MESHCTL_ENDPOINT` | node |  | server nodes only: the public IPv4:port to join with, when auto-detection would be wrong |
-| `MESHCTL_ENDPOINT6` | node |  | server nodes only: the public [IPv6]:port to join with, when auto-detection would be wrong |
+| `MESHCTL_ENDPOINT` | node |  | hub nodes only: the public IPv4:port to join with, when auto-detection would be wrong |
+| `MESHCTL_ENDPOINT6` | node |  | hub nodes only: the public [IPv6]:port to join with, when auto-detection would be wrong |
 | `MESHCTL_WG_BACKEND` | node | `auto` | `meshctl agent run --wg-backend`: WireGuard backend: auto (kernel when the module is there), kernel or userspace (wireguard-go on /dev/net/tun) |
 | `MESHCTL_RUNTIME_SOCKET` | node | `auto` | `meshctl agent run --runtime-socket`: the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path |
 | `MESHCTL_UI_LISTEN` | node | `auto` | `meshctl agent run --ui-listen`: the local UI's loopback address, auto (127.0.0.1:7443, plus the mesh's slot) or off; meshctl ui prints a sign-in link |

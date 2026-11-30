@@ -150,7 +150,7 @@ func Join(ctx context.Context, o JoinOptions) (proto.JoinResponse, error) {
 			return resp, err
 		}
 	}
-	if err := dir.SaveEnrollment(state.Enrollment{Server: server, NodeID: resp.NodeID, Name: resp.Name, Role: resp.Role,
+	if err := dir.SaveEnrollment(state.Enrollment{Server: server, NodeID: resp.NodeID, Name: resp.Name, Role: resp.Role.Norm(),
 		MeshIP: resp.MeshIP, JoinedAt: o.Now().Unix(), Mesh: resp.Mesh, MeshUUID: resp.MeshUUID, Slot: slot, ConfigKey: resp.ConfigKey}); err != nil {
 		return resp, err
 	}

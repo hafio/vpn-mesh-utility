@@ -51,7 +51,7 @@ func insertTopology(t *testing.T, s *Store) map[string]Node {
 	tx(t, s, func(t2 *MeshTx) error {
 		for _, f := range []testfix.Node{testfix.VPS1, testfix.VPS2, testfix.VPS3, testfix.NAS, testfix.Laptop} {
 			n := node(f)
-			if f.Role != "server" {
+			if f.Role != "hub" {
 				n.PrimaryHubID = out["vps-1"].ID
 			}
 			if f.Name == "laptop" {
@@ -77,8 +77,8 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if v != 13 {
-			t.Errorf("schema version = %d, want 13", v)
+		if v != 14 {
+			t.Errorf("schema version = %d, want 14", v)
 		}
 		cidr, err := t2.Setting(SettingMeshCIDR)
 		if err != nil {
@@ -255,7 +255,7 @@ func TestNodeTCPPort(t *testing.T) {
 		if err := t2.UpdateNode(vps1); err != nil {
 			return err
 		}
-		four := Node{Name: "vps-4", Role: "server", MeshIP: "10.77.0.4", TCPPort: 9443}
+		four := Node{Name: "vps-4", Role: "hub", MeshIP: "10.77.0.4", TCPPort: 9443}
 		if err := t2.InsertNode(&four); err != nil {
 			return err
 		}
@@ -319,8 +319,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	defer s2.Close()
 	tx(t, s2, func(t2 *MeshTx) error {
 		v, err := t2.SchemaVersion()
-		if v != 13 {
-			t.Errorf("schema version after reopen = %d, want 13", v)
+		if v != 14 {
+			t.Errorf("schema version after reopen = %d, want 14", v)
 		}
 		return err
 	})

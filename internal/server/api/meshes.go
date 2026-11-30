@@ -393,8 +393,8 @@ func (s *Nodes) settings(req SettingsRequest) (func(*store.MeshTx, *Change) erro
 			values[store.SettingDefaultHub] = ""
 			if hub := *req.DefaultHub; hub != "" {
 				n, err := tx.NodeByName(hub)
-				if err != nil || n.Role != string(proto.RoleServer) {
-					return invalid(&validate.Error{Field: "default_hub", Value: hub, Reason: "must be a server of this mesh"})
+				if err != nil || n.Role != string(proto.RoleHub) {
+					return invalid(&validate.Error{Field: "default_hub", Value: hub, Reason: "must be a hub of this mesh"})
 				}
 				values[store.SettingDefaultHub] = strconv.FormatInt(n.ID, 10)
 			}

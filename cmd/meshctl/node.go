@@ -74,12 +74,12 @@ func printJSON(w io.Writer, v any) error {
 
 func setupNodeAdd(fs *flag.FlagSet, e *env) action {
 	client, asJSON := adminFlags(fs)
-	role := fs.String("role", "", "server, spoke or phone (required)")
+	role := fs.String("role", "", "hub, spoke or phone (required; server, the role's name before amendment A58, is still accepted)")
 	ip := fs.String("ip", "", "fixed mesh IP (default: the lowest free one in the role's block)")
-	endpoint := fs.String("endpoint", "", "servers: public IPv4:port (default: what the agent detects at join)")
-	listenPort := fs.Int("listen-port", 0, "servers: WireGuard UDP port (default 51820, plus the mesh's slot)")
-	hub := fs.String("hub", "", "spokes and phones: the server that relays for it (default: the default hub)")
-	canExit := fs.Bool("can-exit", false, "servers: may be chosen as an internet exit")
+	endpoint := fs.String("endpoint", "", "hubs: public IPv4:port (default: what the agent detects at join)")
+	listenPort := fs.Int("listen-port", 0, "hubs: WireGuard UDP port (default 51820, plus the mesh's slot)")
+	hub := fs.String("hub", "", "spokes and phones: the hub that relays for it (default: the default hub)")
+	canExit := fs.Bool("can-exit", false, "hubs: may be chosen as an internet exit")
 	alwaysOn := fs.Bool("always-on", false, "spokes: allocate from the always-on block (NAS)")
 	keepalive := fs.Int("keepalive", 0, "spokes and phones: PersistentKeepalive seconds (default 25)")
 	mtu := fs.Int("mtu", 0, "interface MTU (default: the mesh default, 1420)")
@@ -88,16 +88,16 @@ func setupNodeAdd(fs *flag.FlagSet, e *env) action {
 	groups := fs.String("groups", "", "comma-separated firewall groups to put the node in (a new name makes a new group)")
 	family := fs.String("family", "", "dual (default: IPv4 and, once the mesh has an IPv6 prefix, IPv6), ipv4 or ipv6: the node's mesh addresses and the endpoints it dials")
 	ip6 := fs.String("ip6", "", "fixed IPv6 mesh address (default: the lowest free one in the role's block, when the mesh has an IPv6 prefix)")
-	endpoint6 := fs.String("endpoint6", "", "servers: public [IPv6]:port (spokes dial it when IPv4 does not work)")
+	endpoint6 := fs.String("endpoint6", "", "hubs: public [IPv6]:port (spokes dial it when IPv4 does not work)")
 	containers6 := fs.Bool("containers6", false, "put the containers' IPv6 on the mesh too (needs --containers or container mode)")
-	tcpPort := fs.Int("tcp-port", 0, "servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (default: none)")
+	tcpPort := fs.Int("tcp-port", 0, "hubs: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (default: none)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
 			return err
 		}
 		if *role == "" {
-			return usagef("--role is required (server, spoke or phone)")
+			return usagef("--role is required (hub, spoke or phone)")
 		}
 		ch, err := client().Add(ctx, api.NodeAddRequest{
 			Name: name, Role: *role, IP: *ip, Endpoint: *endpoint, ListenPort: *listenPort, Hub: *hub,
@@ -120,7 +120,7 @@ func setupNodeAdd(fs *flag.FlagSet, e *env) action {
 		}
 		printEnrollment(e.stdout, e.now().Location(), ch.Enrollment)
 		if ch.Node.Role == "phone" {
-			fmt.Fprintf(e.stdout, "\nmake its profile for the WireGuard app:\n  meshctl node phone %s [--exit <server>]\nor as a QR code on its page in the web UI\n", ch.Node.Name)
+			fmt.Fprintf(e.stdout, "\nmake its profile for the WireGuard app:\n  meshctl node phone %s [--exit <hub>]\nor as a QR code on its page in the web UI\n", ch.Node.Name)
 		}
 		printWarnings(e.stdout, ch.Warnings)
 		return nil
@@ -231,7 +231,7 @@ func heard(n api.NodeInfo) int64 {
 // stderr, so `> phone.conf` saves the profile alone.
 func setupNodePhone(fs *flag.FlagSet, e *env) action {
 	client, asJSON := adminFlags(fs)
-	exit := fs.String("exit", "", "send all of the phone's traffic through this exit server (default: only mesh traffic uses the tunnel)")
+	exit := fs.String("exit", "", "send all of the phone's traffic through this exit hub (default: only mesh traffic uses the tunnel)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -290,7 +290,7 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 		row("groups", strings.Join(n.Groups, ", "))
 		row("endpoint", n.Endpoint)
 		row("endpoint6", n.Endpoint6)
-		if n.Role == "server" {
+		if n.Role == "hub" {
 			row("listen port", strconv.Itoa(n.ListenPort))
 			if n.TCPPort != 0 {
 				row("tcp fallback", strconv.Itoa(n.TCPPort))
@@ -406,11 +406,11 @@ const (
 
 func setupNodeSet(fs *flag.FlagSet, e *env) action {
 	client, asJSON := adminFlags(fs)
-	endpoint := fs.String("endpoint", "", "servers: public IPv4:port, or "+clearEndpoint+" to clear it")
-	listenPort := fs.Int("listen-port", 0, "servers: WireGuard UDP port")
-	hub := fs.String("hub", "", "spokes and phones: relay server, or "+clearHub+" for the default hub")
-	canExit := fs.Bool("can-exit", false, "servers: may be chosen as an internet exit (--can-exit=false to revoke)")
-	exit := fs.String("exit", "", "spokes: exit server, or "+clearExit)
+	endpoint := fs.String("endpoint", "", "hubs: public IPv4:port, or "+clearEndpoint+" to clear it")
+	listenPort := fs.Int("listen-port", 0, "hubs: WireGuard UDP port")
+	hub := fs.String("hub", "", "spokes and phones: relay hub, or "+clearHub+" for the default hub")
+	canExit := fs.Bool("can-exit", false, "hubs: may be chosen as an internet exit (--can-exit=false to revoke)")
+	exit := fs.String("exit", "", "spokes: exit hub, or "+clearExit)
 	keepalive := fs.Int("keepalive", 0, "PersistentKeepalive seconds (0 turns it off)")
 	mtu := fs.Int("mtu", 0, "interface MTU")
 	containers := fs.Bool("containers", false, "host mode: put the node's containers on the mesh (--containers=false takes them off)")
@@ -418,9 +418,9 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 	groups := fs.String("groups", "", "the node's firewall groups, comma separated, replacing the ones it is in (\"\" takes it out of all)")
 	family := fs.String("family", "", "dual, ipv4 or ipv6: allocates the address a family adds, drops the one it takes away")
 	meshIP6 := fs.String("mesh-ip6", "", "move the node to another IPv6 mesh address in the mesh's IPv6 prefix")
-	endpoint6 := fs.String("endpoint6", "", "servers: public [IPv6]:port, or "+clearEndpoint+" to clear it")
+	endpoint6 := fs.String("endpoint6", "", "hubs: public [IPv6]:port, or "+clearEndpoint+" to clear it")
 	containers6 := fs.Bool("containers6", false, "put the containers' IPv6 on the mesh (--containers6=false takes it off)")
-	tcpPort := fs.Int("tcp-port", 0, "servers: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (0 turns it off)")
+	tcpPort := fs.Int("tcp-port", 0, "hubs: TCP port for WireGuard over TLS, where spokes whose UDP is blocked reach it (0 turns it off)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {

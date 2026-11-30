@@ -17,7 +17,7 @@ func goldenConfig() proto.NodeConfig {
 	port := 51820
 	return proto.NodeConfig{
 		Version: 7,
-		Node:    proto.Self{ID: 1, Name: "vps-1", Role: proto.RoleServer},
+		Node:    proto.Self{ID: 1, Name: "vps-1", Role: proto.RoleHub},
 		Interface: proto.Interface{
 			Address:    "10.77.0.1/32",
 			ListenPort: &port,
@@ -37,9 +37,9 @@ func goldenConfig() proto.NodeConfig {
 }
 
 const (
-	goldenCanonical = `{"version":0,"node":{"id":1,"name":"vps-1","role":"server"},"interface":{"address":"10.77.0.1/32","listen_port":51820,"mtu":1420},"peers":[{"name":"vps-2","public_key":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","endpoint":"203.0.113.11:51820","allowed_ips":["10.77.0.2/32"]}],"firewall":{"backend":"firewalld","rules":[{"zone":"public","proto":"udp","port":51820,"note":"wireguard"}]}}`
+	goldenCanonical = `{"version":0,"node":{"id":1,"name":"vps-1","role":"hub"},"interface":{"address":"10.77.0.1/32","listen_port":51820,"mtu":1420},"peers":[{"name":"vps-2","public_key":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=","endpoint":"203.0.113.11:51820","allowed_ips":["10.77.0.2/32"]}],"firewall":{"backend":"firewalld","rules":[{"zone":"public","proto":"udp","port":51820,"note":"wireguard"}]}}`
 	// printf '%s' "$goldenCanonical" | sha256sum
-	goldenHash = "371e8e9be3873930c400381117f7c78275a2882f0e736402ba770b03af655a29"
+	goldenHash = "149bcc799e9c0e819ff64a7f2c8af7c61100e2aad32c6946e4c750c6fd062980"
 )
 
 func TestHashIsPinned(t *testing.T) {
@@ -123,6 +123,28 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 	}
 }
 
+// The hub role's old name, "server", reads as hub wherever a role comes in
+// (amendment A58); anything else that is not a role is refused.
+func TestParseRole(t *testing.T) {
+	for in, want := range map[string]proto.Role{"hub": proto.RoleHub, "server": proto.RoleHub, "spoke": proto.RoleSpoke, "phone": proto.RolePhone} {
+		if got, err := proto.ParseRole("role", in); err != nil || got != want {
+			t.Errorf("ParseRole(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "Hub", "router", "server;id"} {
+		if got, err := proto.ParseRole("role", bad); err == nil || got != "" {
+			t.Errorf("ParseRole(%q) = %q, %v; want an error", bad, got, err)
+		}
+	}
+	// A config an agent cached before the rename still applies, policy and
+	// all.
+	c := testfix.ServerConfig()
+	c.Node.Role, c.Policy = "server", testfix.Policy()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a hub's config with the old role name: %v", err)
+	}
+}
+
 func TestValidateRejects(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -192,7 +214,7 @@ func TestValidateRejects(t *testing.T) {
 		}, "an accept-all rule"},
 		{"policy on a spoke", func(c *proto.NodeConfig) {
 			c.Node.Role, c.Policy = proto.RoleSpoke, testfix.Policy()
-		}, "only a server enforces"},
+		}, "only a hub enforces"},
 		{"policy action", func(c *proto.NodeConfig) {
 			c.Policy = testfix.Policy()
 			c.Policy.Rules[3].Action = "maybe"

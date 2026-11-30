@@ -159,7 +159,7 @@ func (u *ui) nodesView(r *http.Request, form nodeForm) (nodesData, error) {
 		return nodesData{}, err
 	}
 	for _, row := range d.Rows {
-		if row.Role == string(proto.RoleServer) {
+		if row.Role == string(proto.RoleHub) {
 			out.Servers = append(out.Servers, row.Name)
 		}
 	}
@@ -167,7 +167,7 @@ func (u *ui) nodesView(r *http.Request, form nodeForm) (nodesData, error) {
 }
 
 func (u *ui) nodesPage(w http.ResponseWriter, r *http.Request, s auth.Session) {
-	d, err := u.nodesView(r, nodeForm{Role: string(proto.RoleServer)})
+	d, err := u.nodesView(r, nodeForm{Role: string(proto.RoleHub)})
 	if err != nil {
 		u.fail(w, r, s, err)
 		return
@@ -315,7 +315,7 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		return nodeData{}, err
 	}
 	now := u.Now()
-	out := nodeData{Node: d.Node, Seen: ago(d.Node.Seen(), now), Warnings: d.Warnings, IsServer: d.Node.Role == string(proto.RoleServer),
+	out := nodeData{Node: d.Node, Seen: ago(d.Node.Seen(), now), Warnings: d.Warnings, IsServer: d.Node.Role == string(proto.RoleHub),
 		IsSpoke: d.Node.Role == string(proto.RoleSpoke), IsPhone: d.Node.Role == string(proto.RolePhone),
 		InContainer: d.Node.Mode == proto.ModeContainer, Containers: d.Containers}
 	out.Class, out.State = api.Health(d.Node, now)
@@ -344,7 +344,7 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 			Rx: bytesize(p.RxBytes), Tx: bytesize(p.TxBytes)})
 	}
 	for _, n := range list.Nodes {
-		if n.Role == string(proto.RoleServer) && n.Name != d.Node.Name {
+		if n.Role == string(proto.RoleHub) && n.Name != d.Node.Name {
 			out.Servers = append(out.Servers, n.Name)
 			if n.CanExit {
 				out.Exits = append(out.Exits, n.Name)
@@ -415,7 +415,7 @@ func (u *ui) editNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 			req.Containers6 = &containers6
 		}
 	}
-	if cur.Node.Role == string(proto.RoleServer) {
+	if cur.Node.Role == string(proto.RoleHub) {
 		endpoint := strings.TrimSpace(r.PostFormValue("endpoint"))
 		endpoint6 := strings.TrimSpace(r.PostFormValue("endpoint6"))
 		canExit := r.PostFormValue("can_exit") != ""
@@ -758,7 +758,7 @@ func (u *ui) settingsView(r *http.Request) (settingsData, error) {
 		d.ExtraDomains = strings.Join(store.SplitDomains(all[store.SettingDNSExtraDomains]), ", ")
 		d.CIDRLocked = len(nodes) > 0
 		for _, n := range nodes {
-			if n.Role == string(proto.RoleServer) {
+			if n.Role == string(proto.RoleHub) {
 				d.Servers = append(d.Servers, n.Name)
 				if strconv.FormatInt(n.ID, 10) == all[store.SettingDefaultHub] {
 					d.DefaultHub = n.Name

@@ -13,7 +13,7 @@ func snap(nodes ...store.SnapNode) store.Snapshot {
 }
 
 func server(f testfix.Node) store.SnapNode {
-	return store.SnapNode{ID: f.ID, Name: f.Name, Role: "server", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820,
+	return store.SnapNode{ID: f.ID, Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820,
 		Keepalive: 25, MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key)}
 }
 
@@ -46,7 +46,7 @@ func TestCompareListsEveryKindOfChange(t *testing.T) {
 	from := snap(server(testfix.VPS1), server(testfix.VPS2), server(testfix.VPS3))
 	from.DNS = []store.DNSRecord{{Name: "files", NodeID: testfix.VPS2.ID}, {Name: "old", IP: "10.77.0.9"}}
 	from.Segmentation = &store.Segmentation{Policies: []store.SegPolicy{{Name: "backup", From: []string{"10.77.1.0/24"},
-		To: []string{"role:server"}, Services: []string{"tcp/9000"}, Action: store.SegAllow}, store.DefaultPolicy()}}
+		To: []string{"role:hub"}, Services: []string{"tcp/9000"}, Action: store.SegAllow}, store.DefaultPolicy()}}
 
 	moved := server(testfix.VPS2)
 	moved.Endpoint, moved.MTU, moved.WGPubKey = "198.51.100.4:51820", 1380, testfix.WGKey(9)
@@ -70,7 +70,7 @@ func TestCompareListsEveryKindOfChange(t *testing.T) {
 		Settings: []FieldChange{{Field: store.SettingDefaultMTU, From: "1420", To: "1400"}},
 		DNS:      []string{"- old -> 10.77.0.9"},
 		Firewall: []string{"+ group storage: nas", "+ policy 1 backup: allow group:storage -> node:vps-1 tcp/9000 sat", "+ schedules in UTC",
-			"- policy 1 backup: allow 10.77.1.0/24 -> role:server tcp/9000"},
+			"- policy 1 backup: allow 10.77.1.0/24 -> role:hub tcp/9000"},
 	}
 	if !reflect.DeepEqual(d, want) {
 		t.Fatalf("Compare =\n%+v\nwant\n%+v", d, want)

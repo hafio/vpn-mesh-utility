@@ -333,7 +333,7 @@ func plannerNode(n store.Node) planner.Node {
 	p.MeshIP6, _ = netip.ParseAddr(n.MeshIP6)
 	p.Endpoint6, _ = netip.ParseAddrPort(n.Endpoint6)
 	p.Containers6, _ = netip.ParsePrefix(n.ContainerSubnet6)
-	p.Down = n.Role == string(proto.RoleServer) && n.DownSince > 0
+	p.Down = n.Role == string(proto.RoleHub) && n.DownSince > 0
 	// A family the agent reported its host cannot use; "" is not said.
 	if n.HostFamilies != "" {
 		fams := strings.Split(n.HostFamilies, ",")

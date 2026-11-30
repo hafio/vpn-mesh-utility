@@ -59,14 +59,14 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub` -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
 | `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings |
-| `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a server's TCP fallback, A57); the answer carries its first join token, shown once (a phone gets none) |
+| `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
 | `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report |
-| `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive, MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a server's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
+| `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive, MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a hub's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
 | `DELETE /admin/v1/nodes/{name}` | remove a node |
 | `POST /admin/v1/nodes/{name}/disable` | take a node out of every peer list; its stream is closed |
 | `POST /admin/v1/nodes/{name}/enable` | put it back |
 | `POST /admin/v1/nodes/{name}/token` | issue a new join token, revoking unused ones |
-| `POST /admin/v1/nodes/{name}/phone` | a phone's WireGuard profile with a new key pair; `{"exit": "<server>"}` (optional) sends its internet through that exit; the answer is the only copy of the private key (`meshctl node phone`) |
+| `POST /admin/v1/nodes/{name}/phone` | a phone's WireGuard profile with a new key pair; `{"exit": "<hub>"}` (optional) sends its internet through that exit; the answer is the only copy of the private key (`meshctl node phone`) |
 | `GET /admin/v1/segmentation` | the mesh firewall (amendment A43): the document (groups, address and service objects, zones, policies), the rules it compiles to, each zone's addresses and inbound/outbound rules, and the plan's warnings (`meshctl firewall show`) |
 | `PUT /admin/v1/segmentation` | replace the whole document; checked against the mesh like every change (`meshctl firewall apply`) |
 | `GET /admin/v1/ipv6` | the mesh's IPv6 prefix (empty for none) and how many nodes have an IPv6 mesh address (`meshctl ipv6`, amendment A46) |
@@ -178,12 +178,12 @@ the error says to mount the host's into a container. The join also ends any sess
 and the agent writes `host.json` (another hash of the id) and removes `session.json` and
 `refused.json`.
 
-A server node's endpoint is `endpoint` (from `--endpoint`), else `public_ip` (the first public
+A hub node's endpoint is `endpoint` (from `--endpoint`), else `public_ip` (the first public
 IPv4 on the agent's interfaces) with the node's listen port, else the endpoint set with
 `meshctl node add --endpoint`, else the address the request came from if it is public
 (amendment A17). Its IPv6 endpoint is chosen the same way from `endpoint6` (`--endpoint6`),
 `public_ip6` (the first global IPv6 on its interfaces), `node add --endpoint6` and a global IPv6
-source address (amendment A46); an IPv4-only server keeps none, an IPv6-only one no IPv4
+source address (amendment A46); an IPv4-only hub keeps none, an IPv6-only one no IPv4
 endpoint. Spokes ignore all of these.
 
 The answer: `{"node_id", "name", "role", "mesh_ip", "config_version", "server_time"}`,
@@ -265,10 +265,10 @@ changed.
 **Dual stack** (M8). A mesh with an IPv6 prefix (the setting `mesh_cidr6`) gives a node an IPv6
 mesh address beside its IPv4 one, or instead of it: `interface.address6` (a /128) next to
 `interface.address` (a /32), either of them absent. Every peer's `allowed_ips` holds the families
-both ends have, a relay is chosen per family, and a server peer's `endpoint` is in a family the
+both ends have, a relay is chosen per family, and a hub peer's `endpoint` is in a family the
 node's ip_family lets it dial, IPv4 first, with the other family's endpoint as `fallback`. An exit
 peer carries `::/0` as well as `0.0.0.0/0` when both ends have IPv6 and the exit has an IPv6
-endpoint; a server that is such an exit has `firewall.exit6`, the IPv6 prefix it masquerades
+endpoint; a hub that is such an exit has `firewall.exit6`, the IPv6 prefix it masquerades
 (firewalld's policy masquerade is IPv4 only). A record has `ip`, `ip6` or both. Containers whose
 IPv6 is on the mesh add `subnet6` (a /112), `network6`, `range6`, `bridge6` and `gateway6` to the
 `containers` section, and `sysctl` asks for `net.ipv6.conf.all.forwarding` (and
@@ -277,26 +277,26 @@ IPv4-only mesh, whose configs hash as before. The server gives a new mesh a pref
 start; `PUT /admin/v1/ipv6` (above) changes or gives it up, node add and set a node's families
 and IPv6 addresses; amendment A46.
 
-**TCP fallback** (amendment A57). A server with a `tcp_port` has `interface.tcp_port` in its own
+**TCP fallback** (amendment A57). A hub with a `tcp_port` has `interface.tcp_port` in its own
 config, and a host-mode one a `tcp` rule for it in the public zone of `firewall.rules`; every
-spoke's peer for that server carries the same `tcp_port`, beside `endpoint` and `fallback`. Links
-between servers and phone profiles have none. Both fields are absent while no server offers the
+spoke's peer for that hub carries the same `tcp_port`, beside `endpoint` and `fallback`. Links
+between hubs and phone profiles have none. Both fields are absent while no hub offers the
 fallback, so those configs hash as before; an agent older than A57 decodes a config with them but
 hashes it without them, so it shows as applying until it is upgraded.
 
-Its `dns` section (servers and spokes; spec S7.4, amendment A12) is the whole mesh zone: `records`
+Its `dns` section (hubs and spokes; spec S7.4, amendment A12) is the whole mesh zone: `records`
 holds one name per enrolled, enabled node and the custom records (an alias of a node that is not
 on the mesh is left out), sorted by name; `upstream` is the operator's resolvers in their order;
 `split` is false only in exit mode, when the node forwards every other name to `upstream`
-through the tunnel; `forward_for` lists, on a server, the /32 of each phone whose hub it is,
+through the tunnel; `forward_for` lists, on a hub, the /32 of each phone whose hub it is,
 whose other lookups it forwards too; `domains` (amendment A39, absent when there are none) are
 the extra domains, sorted: the resolver answers the containers' names in them, forwards every
-other name in them for anyone, and the host registers them with the zone. A server's `firewall` holds udp/51820 in the public zone and,
+other name in them for anyone, and the host registers them with the zone. A hub's `firewall` holds udp/51820 in the public zone and,
 in the mesh zone, one rule that accepts everything from the mesh CIDR (`proto` `all`, port 0;
 amendment A43): what crosses is the `policy`'s to decide (`note` says where a rule comes from; it
 never reaches firewall-cmd).
 
-A server's `policy` (amendment A43, the last field of its config; no other node has one) is the
+A hub's `policy` (amendment A43, the last field of its config; no other node has one) is the
 mesh firewall: `mesh` (the mesh CIDR) and `rules` in order. A rule has a `name` (display only:
 `system: ping`, `policy: <name>`, `zone: <name>`), `from` and `to` (addresses, networks and ranges
 in canonical form, sorted and merged; absent is any), `services` (each a `proto` -- `tcp`, `udp`
@@ -307,10 +307,10 @@ absent services any traffic), `action` (`allow` or `deny`) and, for a scheduled 
 and a window belongs to the day it starts), read on the wall clock of the policy's `tz` (an IANA
 name, present only when a rule has a schedule). A scheduled rule takes part only while its window
 holds. A packet between two mesh
-addresses that the server relays, receives or sends is checked against the rules in order; the
+addresses that the hub relays, receives or sends is checked against the rules in order; the
 first that matches decides, and one none matches is dropped. Replies and ICMP errors of a flow
 that was allowed always pass; traffic with an end outside the mesh (an exit's) is not mesh
-traffic. The rules start with the system rules (ping across the mesh, DNS to the servers, Swarm
+traffic. The rules start with the system rules (ping across the mesh, DNS to the hubs, Swarm
 between them), then the enabled policies, then an allow within each zone that does not deny.
 
 A node whose containers are on the mesh (amendment A37) has a `containers` section, the last
@@ -323,7 +323,7 @@ subnet wherever it routes the node's /32, and every node's `forward_for` holds e
 network's subnet (a Swarm service's tasks on several nodes share one resolver list). The node's `sysctl` asks for
 `net.ipv4.ip_forward` and, in container mode, `net.ipv4.conf.all.proxy_arp` (both set by the
 container's `sysctls`, docs/containers.md, so the agent only verifies them). A container-mode node has no `firewall` and no
-`exit`; a host-mode server's `firewall` names the containers' `bridge` (`meshctl0`) and relays.
+`exit`; a host-mode hub's `firewall` names the containers' `bridge` (`meshctl0`) and relays.
 
 `GET /api/v1/agent/events` is a server-sent event stream with `X-Accel-Buffering: no`. It opens
 with `retry: 5000` and the node's current version, then sends
@@ -359,9 +359,9 @@ confirmed, and only a different rollback writes another `node.rollback` row. A c
 goes through the reconciler as the node (`node.families`, amendment A46): the plan leaves a
 family the host cannot use out for that node -- its address, endpoint and containers in that
 family -- so no peer routes it there and DNS does not name it there, unless the node cannot do
-without it (no other family, or a server or a container network, which need IPv4); either way the
+without it (no other family, or a hub or a container network, which need IPv4); either way the
 plan warns, and it is never refused for it. The answer carries the
-node's current version and hash, so an agent that missed an event catches up here; on a server
+node's current version and hash, so an agent that missed an event catches up here; on a hub
 node it is also what confirms a safe apply (below).
 
 ## Prefs
@@ -380,7 +380,7 @@ on the node is the usual caller, through the local API.
 `GET /api/v1/agent/mesh` answers `{"version", "server_time", "nodes"}`, the mesh's latest
 version and every node as the web dashboard shows it: `name`, `role`, `mesh_ip`, `hub`, `exit`,
 `can_exit`, `health` (the dashboard's colour: `ok`, `warn`, `bad` or `off`), `state` (its label,
-such as `in sync` or `silent for 6m0s`), `last_seen` (for a phone, the latest handshake a server
+such as `in sync` or `silent for 6m0s`), `last_seen` (for a phone, the latest handshake a hub
 reported) and `config_version` and `applied_version`. Any joined, enabled node may ask. Keys,
 endpoints, hostnames, observed addresses and error text are never in it (amendment A31). The agent
 validates the view (`proto.MeshView.Validate`) before it caches or shows it.
@@ -429,7 +429,7 @@ Relay failover (amendment A40) writes through the reconciler too, as actor `syst
 handshake with it for 1.5 times that, `relay.restore` once its heartbeat has been steady for 2.5
 times that. The down mark (`nodes.down_since`) is operational state, never in a snapshot; the
 planner then relays each pair of spokes that used the hub through the other spoke's hub, else the
-default hub, else the lowest-id server that is up. A phone keeps its hub.
+default hub, else the lowest-id hub that is up. A phone keeps its hub.
 
 ## Apply (agent)
 
@@ -456,15 +456,15 @@ The agent applies a config in fixed steps, each comparing desired with observed 
 | 4 | WireGuard: key, port, fwmark, then per-peer changes (no full replace) | fatal |
 | 5 | routes: every AllowedIP of both families except 0.0.0.0/0 and ::/0, protocol 201 | fatal |
 | 6 | exit mode: policy rules and table 51820 (below), or their removal; on Windows split default routes and a bound socket (amendment A35) | fatal |
-| 7 | sysctls (relay and exit servers, container networks); before IPv6 forwarding, every interface taking router advertisements (`accept_ra` 1) moves to `accept_ra` 2, so it keeps its IPv6 default route | fatal |
-| 8 | the mesh firewall (servers, amendment A43, below): the `policy` as the table `inet meshctl`, before step 9 lets the mesh through the mesh zone | fatal; a config without a policy removes the table after step 9, and keeps it while step 9 fails (degraded `policy` when the removal fails) |
-| 9 | firewall (servers, firewalld; an unzoned containers' bridge goes into the mesh zone) | degraded; the tunnel stays up |
+| 7 | sysctls (relay and exit hubs, container networks); before IPv6 forwarding, every interface taking router advertisements (`accept_ra` 1) moves to `accept_ra` 2, so it keeps its IPv6 default route | fatal |
+| 8 | the mesh firewall (hubs, amendment A43, below): the `policy` as the table `inet meshctl`, before step 9 lets the mesh through the mesh zone | fatal; a config without a policy removes the table after step 9, and keeps it while step 9 fails (degraded `policy` when the removal fails) |
+| 9 | firewall (hubs, firewalld; an unzoned containers' bridge goes into the mesh zone) | degraded; the tunnel stays up |
 | 10 | containers (amendment A37, below) | degraded; the tunnel stays up |
 | 11 | DNS: the resolver on the mesh IP and the containers' gateway, then the host's registration (systemd-resolved; NRPT on Windows) | degraded; the tunnel stays up |
 
 **A host that cannot use IPv6** (M8: `net.ipv6.conf.all` or `.default.disable_ipv6` is 1, or the
 kernel has no IPv6) applies a dual-stack config without its IPv6 side -- the IPv6 address, routes
-and endpoints (a server whose IPv6 endpoint comes first is dialled on its IPv4 fallback), the
+and endpoints (a hub whose IPv6 endpoint comes first is dialled on its IPv4 fallback), the
 IPv6 sysctls, the exit's IPv6 masquerade, the containers' IPv6 -- and reports `families: ["ipv4"]`;
 the server then plans the node without IPv6 (Status, above). An IPv6-only node cannot run on such a
 host: step 1 fails and says so. The hash it reports is of the config as sent.
@@ -473,13 +473,13 @@ A config is cached (`config.json`) only after steps 1-8 succeed, and re-applied 
 agent holds its local API socket and before the server is contacted. A config that failed is not retried until a newer one arrives or five
 minutes pass.
 
-**The mesh firewall** (step 8, `internal/agent/policy`). A server compiles its `policy` into one
+**The mesh firewall** (step 8, `internal/agent/policy`). A hub compiles its `policy` into one
 nftables table of its own, `table inet meshctl` (both families, M8; an agent's older `table ip
 meshctl` is deleted in the same transaction), in its own network namespace (the host's, or a
-container-mode server's): base chains on forward, input and output accept established and related
+container-mode hub's): base chains on forward, input and output accept established and related
 traffic, the node's own traffic (loopback, its containers' subnet) and anything with an end
 outside the mesh, and jump to `mesh_forward` (matched on both addresses), `mesh_input` (on the
-source; the server is the destination, whatever address the packet names) or `mesh_output` (on the
+source; the hub is the destination, whatever address the packet names) or `mesh_output` (on the
 destination): the policy's rules in order, each service its own rule (`icmp` is an echo request),
 then drop. Addresses and ports are anonymous interval sets; the only string in the table is the
 first rule's comment, `meshctl policy <fingerprint>`, by which the agent sees whether the kernel
@@ -495,7 +495,7 @@ schedules (amendment A44) is compiled for the time of the apply, leaving out the
 window does not hold, and the agent applies the config again when the next window starts or ends:
 a timer on that edge, with the drift check as the net when the clock is set or a
 daylight-saving gap swallows an edge. A window that closes replaces the table like any change, so
-the connections it allowed are judged again and cut. The server's clock decides: keep servers on
+the connections it allowed are judged again and cut. The hub's clock decides: keep hubs on
 NTP.
 
 **The container network** (step 10, `internal/agent/containers`). In container mode the agent is
@@ -546,7 +546,7 @@ e2e lab, a container without the host's network) does not register: the host's r
 its interface index as one of the host's own interfaces.
 
 **Exit mode** (spokes, spec S7.3) is wg-quick's policy routing. The planner puts `0.0.0.0/0` on
-the exit server's peer; step 6 adds, for IPv4 and IPv6:
+the exit hub's peer; step 6 adds, for IPv4 and IPv6:
 
 | Priority | Rule |
 | --- | --- |
@@ -571,16 +571,16 @@ as some NAS kernels built without IPV6_MULTIPLE_TABLES do) has no IPv6 rules to 
 handles IPv4 alone, and with an exit on it is degraded (`exit`), not fatal, since IPv6 can then
 neither go through the exit nor be held back (amendment A45).
 
-**Endpoint failover** (M8). A server peer may come with a `fallback` endpoint in the other
-family. At every heartbeat the agent looks at each peer it keeps alive (a spoke's servers) that
+**Endpoint failover** (M8). A hub peer may come with a `fallback` endpoint in the other
+family. At every heartbeat the agent looks at each peer it keeps alive (a spoke's hubs) that
 has one: when the endpoint it dials has had no handshake for 3 minutes, or none at all 45 seconds
 after it was set (`agent run --endpoint-retry`, 5s to 5m), the agent dials the other one instead,
 and back the same way; a re-apply keeps the choice until a config gives the peer other endpoints.
-A laptop on an IPv4-only network thus reaches a server over IPv4, one behind IPv6-only access
-over IPv6, without a setting. Server to server tunnels are idle between packets, so they are not
-judged; the planner gives them the endpoint of the first family both servers have.
+A laptop on an IPv4-only network thus reaches a hub over IPv4, one behind IPv6-only access
+over IPv6, without a setting. Hub to hub tunnels are idle between packets, so they are not
+judged; the planner gives them the endpoint of the first family both hubs have.
 
-**Safe apply** (server nodes, spec S6.4, amendment A15): a config the server pushes over a
+**Safe apply** (hub nodes, spec S6.4, amendment A15): a config the server pushes over a
 previous one is applied at once and written to `config.pending.json`; `config.json` stays the last
 confirmed config. A successful answer to a status report sent after the apply confirms it (the
 pending config becomes `config.json`). Without one within 60 s the agent puts the confirmed config

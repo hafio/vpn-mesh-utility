@@ -485,7 +485,7 @@ type Enforcer struct {
 }
 
 // ErrNoKernel is the refusal of a platform without nftables.
-var ErrNoKernel = errors.New("the mesh firewall needs Linux nftables, and servers run on Linux")
+var ErrNoKernel = errors.New("the mesh firewall needs Linux nftables, and hubs run on Linux")
 
 // Sync makes the kernel hold rs -- or no table, for nil -- and reports
 // what it changed. A table already holding rs is left alone; any other is

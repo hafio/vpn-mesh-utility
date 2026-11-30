@@ -34,7 +34,7 @@ func setupExit(fs *flag.FlagSet, e *env) action {
 			printExit(e.stdout, st)
 			return nil
 		}
-		if err := wantArgs(args, 1, "<server> or off"); err != nil {
+		if err := wantArgs(args, 1, "<hub> or off"); err != nil {
 			return err
 		}
 		via, what := args[0], "exit via "+args[0]
@@ -93,7 +93,7 @@ func printExit(w io.Writer, st proto.LocalStatus) {
 		fmt.Fprintln(w, "exit off")
 	}
 	if len(st.ExitChoices) == 0 {
-		fmt.Fprintln(w, "no server of this mesh can be an exit; an operator allows one with `meshctl node set <server> --can-exit`")
+		fmt.Fprintln(w, "no hub of this mesh can be an exit; an operator allows one with `meshctl node set <hub> --can-exit`")
 		return
 	}
 	fmt.Fprintf(w, "choices: %s\n", strings.Join(st.ExitChoices, ", "))

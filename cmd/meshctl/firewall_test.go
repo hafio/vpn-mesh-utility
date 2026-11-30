@@ -30,7 +30,7 @@ const firewallFile = `segmentation:
 func TestFirewallCommands(t *testing.T) {
 	data, _ := startAdmin(t)
 	for _, args := range [][]string{
-		{"node", "add", "vps-1", "--role", "server", "--endpoint", "203.0.113.10:51820"},
+		{"node", "add", "vps-1", "--role", "hub", "--endpoint", "203.0.113.10:51820"},
 		{"node", "add", "laptop", "--role", "spoke", "--groups", "laptops,office"},
 		{"node", "add", "nas", "--role", "spoke", "--always-on"},
 	} {

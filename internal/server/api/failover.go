@@ -130,7 +130,7 @@ func (f *Failover) Check(ctx context.Context) error {
 		}
 		for _, n := range nodes {
 			cur := hubState{down: n.DownSince, healthy: n.HealthySince}
-			if n.Role != string(proto.RoleServer) || !n.Enrolled || n.Disabled || n.Endpoint == "" {
+			if n.Role != string(proto.RoleHub) || !n.Enrolled || n.Disabled || n.Endpoint == "" {
 				if cur != (hubState{}) {
 					// Not a hub any more: it relays nothing, so nothing moves.
 					if err := tx.SetHubState(n.ID, 0, 0); err != nil {

@@ -192,6 +192,8 @@ func (t *MeshTx) Restore(s Snapshot) error {
 		if family == "" {
 			family = proto.FamilyDual
 		}
+		// A snapshot from before amendment A58 has the hub role's old name.
+		role := string(proto.Role(n.Role).Norm())
 		if exists[n.ID] {
 			// What the node itself brought at its join -- its keys, whether
 			// it is enrolled, its platform -- stays as it is now: a rollback
@@ -201,7 +203,7 @@ func (t *MeshTx) Restore(s Snapshot) error {
 					keepalive = ?, mtu = ?, disabled = ?, mode = ?, container_subnet = ?,
 					mesh_ip6 = ?, ip_family = ?, endpoint6 = ?, container_subnet6 = ?, tcp_port = ?,
 					primary_hub_id = NULL, exit_via = NULL
-				WHERE id = ?`, n.Name, n.Role, nullStr(n.MeshIP), n.Endpoint, n.ListenPort, boolInt(n.CanExit),
+				WHERE id = ?`, n.Name, role, nullStr(n.MeshIP), n.Endpoint, n.ListenPort, boolInt(n.CanExit),
 				n.Keepalive, n.MTU, boolInt(n.Disabled), mode, n.ContainerSubnet,
 				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID)
 		} else {
@@ -209,7 +211,7 @@ func (t *MeshTx) Restore(s Snapshot) error {
 					listen_port, can_exit, keepalive, mtu, enrolled, disabled, os, arch, hostname, wg_backend,
 					mode, container_subnet, mesh_ip6, ip_family, endpoint6, container_subnet6, tcp_port, id, created_at, mesh_id)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				n.Name, n.Role, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey), n.Endpoint,
+				n.Name, role, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey), n.Endpoint,
 				n.ListenPort, boolInt(n.CanExit), n.Keepalive, n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled),
 				n.OS, n.Arch, n.Hostname, n.WGBackend, mode, n.ContainerSubnet,
 				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID, n.CreatedAt, t.mesh)

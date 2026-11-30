@@ -1,9 +1,9 @@
 // Forms show only the fields that apply. An element with data-show is shown
 // while its conditions hold:
 //
-//   data-show="role=server,spoke"              the field role is server or spoke
+//   data-show="role=hub,spoke"                 the field role is hub or spoke
 //   data-show="ip_family!=ipv4"                the field is none of these
-//   data-show="role=server;mode=host"          every condition holds
+//   data-show="role=hub;mode=host"             every condition holds
 //   data-show="containers=on|mode=container"   either alternative holds
 //
 // A ticked checkbox's value is "on", an unticked one's ""; a field that is

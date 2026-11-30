@@ -119,7 +119,7 @@ func setupMeshSet(fs *flag.FlagSet, e *env) action {
 	domains := fs.String("dns-extra-domains", "", "extra DNS domains every node resolves through the mesh, comma separated (\"\" for none)")
 	upstream := fs.String("upstream-dns", "", "the resolvers the mesh's resolvers forward to, one to four IPv4 or IPv6 addresses, comma separated")
 	mtu := fs.Int("default-mtu", 0, "the MTU of nodes that set none")
-	hub := fs.String("default-hub", "", "the server spokes and phones without a hub relay through (\"\" for none)")
+	hub := fs.String("default-hub", "", "the hub spokes and phones without a hub relay through (\"\" for none)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {

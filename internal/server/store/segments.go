@@ -119,7 +119,7 @@ func LegacySegmentation(rules []FirewallRule, names map[int64]string) Segmentati
 	byID := slices.Clone(rules)
 	slices.SortFunc(byID, func(a, b FirewallRule) int { return cmp.Compare(a.ID, b.ID) })
 	for _, r := range byID {
-		to := RefRole + ":server"
+		to := RefRole + ":hub"
 		if r.NodeID != 0 {
 			to = RefNode + ":" + names[r.NodeID]
 		}

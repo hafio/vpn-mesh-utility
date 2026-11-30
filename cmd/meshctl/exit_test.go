@@ -115,7 +115,7 @@ func TestExitReportsAnAgentThatDoesNotApply(t *testing.T) {
 	if code != exitFailure || !strings.Contains(errOut, "not applied it within 300ms") || !strings.Contains(errOut, "operation not permitted") {
 		t.Fatalf("exit = %d %q", code, errOut)
 	}
-	if code, out, _ := runArgs("exit", "--socket", sock); code != exitOK || !strings.Contains(out, "no server of this mesh can be an exit") {
+	if code, out, _ := runArgs("exit", "--socket", sock); code != exitOK || !strings.Contains(out, "no hub of this mesh can be an exit") {
 		t.Fatalf("exit without choices = %d %q", code, out)
 	}
 }

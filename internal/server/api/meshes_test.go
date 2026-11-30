@@ -83,14 +83,14 @@ func TestMeshesAreApartOnTheAgentAPI(t *testing.T) {
 	defer cancel()
 
 	// The same name as a node of the first mesh, the laptop's (unused) keys.
-	ch, err := labNodes.Add(context.Background(), cli(), NodeAddRequest{Name: "vps-1", Role: "server", Endpoint: "198.51.100.20:51820"})
+	ch, err := labNodes.Add(context.Background(), cli(), NodeAddRequest{Name: "vps-1", Role: "hub", Endpoint: "198.51.100.20:51820"})
 	if err != nil || ch.Enrollment == nil {
 		t.Fatalf("add the lab's vps-1: %+v, %v", ch, err)
 	}
 	if _, err := labNodes.Add(context.Background(), cli(), NodeAddRequest{Name: "nas", Role: "spoke"}); err != nil {
 		t.Fatal(err)
 	}
-	f := testfix.Node{Name: "vps-1", Role: proto.RoleServer, Key: testfix.Laptop.Key}
+	f := testfix.Node{Name: "vps-1", Role: proto.RoleHub, Key: testfix.Laptop.Key}
 	w, eb := postJoin(h, joinBody(t, ch.Enrollment.Token, f, nil))
 	if w.Code != 200 {
 		t.Fatalf("join the lab: %d %+v", w.Code, eb)
@@ -314,7 +314,7 @@ func TestMeshAdmin(t *testing.T) {
 			"server's address"},
 		{"bad hub", "lab", MeshSetRequest{SettingsRequest: SettingsRequest{DefaultHub: ptr("Hub!")}}, http.StatusBadRequest, "default_hub"},
 		{"hub of another mesh", "lab", MeshSetRequest{SettingsRequest: SettingsRequest{DefaultHub: ptr("vps-1")}}, http.StatusBadRequest,
-			"server of this mesh"},
+			"hub of this mesh"},
 	} {
 		_, err := s.SetMesh(ctx, cli(), c.mesh, c.req)
 		if got, text := ErrorMessage(err); err == nil || got != c.status || !strings.Contains(text, c.want) {

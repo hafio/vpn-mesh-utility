@@ -4,7 +4,7 @@
     "node": {
       "id": 1,
       "name": "vps-1",
-      "role": "server"
+      "role": "hub"
     },
     "interface": {
       "address": "10.77.0.1/32",
@@ -136,7 +136,7 @@
     "node": {
       "id": 2,
       "name": "vps-2",
-      "role": "server"
+      "role": "hub"
     },
     "interface": {
       "address": "10.77.0.2/32",
@@ -268,7 +268,7 @@
     "node": {
       "id": 3,
       "name": "vps-3",
-      "role": "server"
+      "role": "hub"
     },
     "interface": {
       "address": "10.77.0.3/32",

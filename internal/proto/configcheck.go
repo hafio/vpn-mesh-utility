@@ -9,6 +9,17 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/validate"
 )
 
+// ParseRole checks that s is a role -- the hub role's old name, "server",
+// included -- and returns it with that name read as RoleHub (amendment
+// A58).
+func ParseRole(field, s string) (Role, error) {
+	r := Role(s).Norm()
+	if _, err := validate.Enum(field, string(r), string(RoleHub), string(RoleSpoke), string(RolePhone)); err != nil {
+		return "", err
+	}
+	return r, nil
+}
+
 // Validate is the agent's first apply step: it checks a config pushed by the
 // server (or read back from the on-disk cache) against the same grammar the
 // server validated its inputs with, before anything on the host is touched.
@@ -26,7 +37,7 @@ func (c *NodeConfig) Validate() error {
 	}
 	_, err := validate.Name("node.name", c.Node.Name)
 	add(err)
-	_, err = validate.Enum("node.role", string(c.Node.Role), string(RoleServer), string(RoleSpoke), string(RolePhone))
+	_, err = ParseRole("node.role", string(c.Node.Role))
 	add(err)
 	if !c.Node.Slot.Valid() {
 		add(fmt.Errorf("node.slot: %d is not a slot (0..%d)", c.Node.Slot, MaxSlot))
@@ -104,8 +115,8 @@ func (c *NodeConfig) Validate() error {
 		add(c.Containers.validate(c.Interface.Address, c.Interface.Address6))
 	}
 	if c.Policy != nil {
-		if c.Node.Role != RoleServer {
-			add(fmt.Errorf("policy: only a server enforces the mesh policy (this node is a %s)", c.Node.Role))
+		if c.Node.Role.Norm() != RoleHub {
+			add(fmt.Errorf("policy: only a hub enforces the mesh policy (this node is a %s)", c.Node.Role))
 		}
 		_, err := c.Policy.Matcher()
 		add(err)
@@ -279,7 +290,7 @@ func (f Firewall) validate() error {
 		if _, err := validate.Prefix6("firewall.exit6", f.Exit6); err != nil {
 			errs = append(errs, err)
 		} else if !f.ExitGateway {
-			errs = append(errs, fmt.Errorf("firewall.exit6: %s is set on a server that is not an exit", f.Exit6))
+			errs = append(errs, fmt.Errorf("firewall.exit6: %s is set on a hub that is not an exit", f.Exit6))
 		}
 	}
 	return errors.Join(errs...)

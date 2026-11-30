@@ -61,8 +61,8 @@ func startAdmin(t *testing.T) (string, *store.Store) {
 
 func TestNodeLifecycle(t *testing.T) {
 	data, _ := startAdmin(t)
-	code, out, errOut := runArgs("node", "add", "vps-1", "--role", "server", "--endpoint", "203.0.113.10:51820", "--data", data)
-	if code != exitOK || !strings.Contains(out, "added vps-1 (server, mesh IP 10.77.0.1)") ||
+	code, out, errOut := runArgs("node", "add", "vps-1", "--role", "hub", "--endpoint", "203.0.113.10:51820", "--data", data)
+	if code != exitOK || !strings.Contains(out, "added vps-1 (hub, mesh IP 10.77.0.1)") ||
 		!strings.Contains(out, "curl -fsSL https://mesh.example.com/install.sh | sudo sh -s -- --mesh default --token ") ||
 		!strings.Contains(out, "$env:MESHCTL_MESH = 'default'; irm https://mesh.example.com/install.ps1 | iex") {
 		t.Fatalf("add: %d\n%s%s", code, out, errOut)
@@ -148,7 +148,7 @@ func TestNodeLifecycle(t *testing.T) {
 // profile as current.
 func TestNodePhone(t *testing.T) {
 	data, st := startAdmin(t)
-	if code, out, errOut := runArgs("node", "add", "vps-1", "--role", "server", "--endpoint", testfix.VPS1.Endpoint, "--data", data); code != exitOK {
+	if code, out, errOut := runArgs("node", "add", "vps-1", "--role", "hub", "--endpoint", testfix.VPS1.Endpoint, "--data", data); code != exitOK {
 		t.Fatalf("add vps-1: %d %s%s", code, out, errOut)
 	}
 	// vps-1 joins.
@@ -199,7 +199,7 @@ func TestNodeCommandsExplainAMissingServer(t *testing.T) {
 
 func TestExportCommand(t *testing.T) {
 	data, _ := startAdmin(t)
-	if code, _, errOut := runArgs("node", "add", "vps-1", "--role", "server", "--data", data); code != exitOK {
+	if code, _, errOut := runArgs("node", "add", "vps-1", "--role", "hub", "--data", data); code != exitOK {
 		t.Fatal(errOut)
 	}
 	code, out, errOut := runArgs("export", "--data", data)
@@ -249,7 +249,7 @@ func TestAgentJoinTakesTheTokenFromTheEnvironment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &got)
-		_ = json.NewEncoder(w).Encode(proto.JoinResponse{NodeID: 7, Name: "vps-1", Role: proto.RoleServer, MeshIP: "10.77.0.1",
+		_ = json.NewEncoder(w).Encode(proto.JoinResponse{NodeID: 7, Name: "vps-1", Role: proto.RoleHub, MeshIP: "10.77.0.1",
 			ConfigKey: testfix.ConfigKeyB64()})
 	}))
 	defer srv.Close()
@@ -616,7 +616,7 @@ func TestStatusAndAgentHealthcheck(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	st := proto.LocalStatus{
-		Node:           proto.Self{ID: 1, Name: "vps-1", Role: proto.RoleServer},
+		Node:           proto.Self{ID: 1, Name: "vps-1", Role: proto.RoleHub},
 		MeshIP:         "10.77.0.1",
 		AgentVersion:   "v1.0.0",
 		WGBackend:      "kernel",
@@ -634,7 +634,7 @@ func TestStatusAndAgentHealthcheck(t *testing.T) {
 	}()
 
 	code, out, errOut := runArgs("status", "--socket", sock)
-	for _, want := range []string{"vps-1 (server)", "config    v4, applied 30s ago", "degraded  firewall", "vps-2", "5s ago", "2.0 KiB",
+	for _, want := range []string{"vps-1 (hub)", "config    v4, applied 30s ago", "degraded  firewall", "vps-2", "5s ago", "2.0 KiB",
 		"rollback  v5 -> v4: no answer"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s%s", want, out, errOut)
@@ -702,7 +702,7 @@ func TestNodeShowAnEnrolledServer(t *testing.T) {
 	err := st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
 		ids := map[string]int64{}
 		for _, f := range []testfix.Node{testfix.VPS1, testfix.VPS2} {
-			n := store.Node{Name: f.Name, Role: "server", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, Keepalive: 25,
+			n := store.Node{Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, Keepalive: 25,
 				MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key), IdentityPubKey: testfix.IdentityKeyB64(f.Key)}
 			if err := tx.InsertNode(&n); err != nil {
 				return err
@@ -876,7 +876,7 @@ func TestImportCommand(t *testing.T) {
 		t.Skip("import takes the Linux-only data dir lock")
 	}
 	doc := export.Document{Format: export.Format, Settings: map[string]string{}, Nodes: []export.Node{{
-		ID: 1, Name: "vps-1", Role: "server", MeshIP: testfix.VPS1.MeshIP, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
+		ID: 1, Name: "vps-1", Role: "hub", MeshIP: testfix.VPS1.MeshIP, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
 		Keepalive: 25, MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(1), IdentityPublicKey: testfix.IdentityKeyB64(1)}}}
 	var b bytes.Buffer
 	if err := export.Write(&b, doc); err != nil {
