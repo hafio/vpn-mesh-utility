@@ -46,11 +46,14 @@ type MeshNode struct {
 	// sync").
 	Health string `json:"health"`
 	State  string `json:"state"`
-	// LastSeen is the node's last heartbeat; for a phone, the last
-	// handshake a server saw.
+	// LastSeen is the node's last heartbeat; for a phone, the last packet
+	// or handshake a hub reported from it.
 	LastSeen       int64 `json:"last_seen,omitempty"`
 	ConfigVersion  int64 `json:"config_version"`
 	AppliedVersion int64 `json:"applied_version"`
+	// Alive says the control plane heard from the node lately (amendment
+	// A59); LastSeen says when it last did once it is not.
+	Alive bool `json:"alive,omitempty"`
 }
 
 // maxMeshNodes caps a mesh view: the mesh is at most a /16.

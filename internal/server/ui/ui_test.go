@@ -1333,7 +1333,7 @@ func TestPageGoldens(t *testing.T) {
 		Admin: true}
 	rows := []nodeRow{
 		{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", Class: "ok", State: "in sync",
-			Versions: "v4 / v4", Agent: "v1.0.0", Seen: "12s ago", Peers: []peerAge{{Name: "vps-2", Age: "40s ago"}}},
+			Versions: "v4 / v4", Agent: "v1.0.0", Seen: "alive", Peers: []peerSeen{{Name: "vps-2", Seen: "alive"}, {Name: "vps-3", Seen: "last seen 2m0s ago"}}},
 		{Name: "nas", Role: "spoke", MeshIP: "10.77.1.1", Class: "off", State: "not joined", Versions: "v0 / v0", Seen: "never"},
 	}
 	cases := map[string]page{
@@ -1349,8 +1349,8 @@ func TestPageGoldens(t *testing.T) {
 			p.Title, p.Nav, p.Flash = "vps-1", "nodes", "Saved; config v5 is on its way to the agents"
 			p.Data = nodeData{
 				Node:  api.NodeInfo{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, MTU: 1420, Enrolled: true, AgentVersion: "v1.0.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5},
-				Class: "warn", State: "applying v5", Seen: "12s ago", Config: "{\n  \"version\": 5\n}",
-				Peers: []peerRow{{Name: "vps-2", Endpoint: "203.0.113.11:51820", Handshake: "40s ago", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
+				Class: "warn", State: "applying v5", Seen: "alive", Config: "{\n  \"version\": 5\n}",
+				Peers: []peerRow{{Name: "vps-2", Endpoint: "203.0.113.11:51820", Seen: "alive", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
 				DNS: dnsState(proto.DNSUnavailable),
 			}
 			return p
@@ -1499,13 +1499,8 @@ func TestEveryPageRenders(t *testing.T) {
 
 func TestHelpers(t *testing.T) {
 	now := testfix.Epoch
-	seen := func(d time.Duration) int64 { return now.Add(-d).Unix() }
 	if group("ABCDEFGHIJ", 4) != "ABCD EFGH IJ" || bytesize(1536) != "1.5 KiB" || bytesize(512) != "512 B" || bytesize(3<<20) != "3.0 MiB" {
 		t.Fatal("helpers")
-	}
-	// A clock that ran ahead of the node's report shows 0s, never a negative age.
-	if ago(0, now) != "never" || ago(seen(90*time.Second), now) != "1m30s ago" || ago(now.Add(time.Minute).Unix(), now) != "0s ago" {
-		t.Fatalf("ago: %q %q", ago(seen(90*time.Second), now), ago(now.Add(time.Minute).Unix(), now))
 	}
 	if !sameOrigin("https://MESH.example.com", origin) || sameOrigin("", origin) || sameOrigin("https://mesh.example.com.evil", origin) {
 		t.Fatal("sameOrigin")

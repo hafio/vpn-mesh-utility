@@ -5,7 +5,7 @@
 {{define "nodes-table"}}
 <div id="nodes" hx-get="{{$.Base}}/fragments/nodes" hx-trigger="every 10s" hx-swap="outerHTML">
 <table>
-<thead><tr><th>Node</th><th>Role</th><th>Mesh IP</th><th>State</th><th>Applied / current</th><th>Agent</th><th>Last seen</th><th>Handshakes</th><th>Exit</th></tr></thead>
+<thead><tr><th>Node</th><th>Role</th><th>Mesh IP</th><th>State</th><th>Applied / current</th><th>Agent</th><th>Seen</th><th>Peers</th><th>Exit</th></tr></thead>
 <tbody>
 {{- range .Rows}}
 <tr>
@@ -16,7 +16,7 @@
 <td>{{.Versions}}</td>
 <td>{{.Agent}}</td>
 <td>{{.Seen}}</td>
-<td>{{range .Peers}}<span class="peer">{{.Name}} {{.Age}}</span>{{else}}-{{end}}</td>
+<td>{{range .Peers}}<span class="peer">{{.Name}} {{.Seen}}</span>{{else}}-{{end}}</td>
 <td>{{if .Exit}}{{.Exit}}{{else}}-{{end}}</td>
 </tr>
 {{- else}}

@@ -255,8 +255,9 @@ func ContainerSpokeConfig() proto.NodeConfig {
 }
 
 // MeshView is the server's mesh view of the reference topology at Epoch:
-// the servers in sync, the NAS applying v7, the laptop (exit vps-2) silent
-// and the phone idle. Callers may mutate the returned value freely.
+// the servers in sync, the NAS applying v7, all four alive, the laptop
+// (exit vps-2) dead and the phone idle. Callers may mutate the returned
+// value freely.
 func MeshView() proto.MeshView {
 	now := Epoch.Unix()
 	node := func(n Node, health, state string, seen int64) proto.MeshNode {
@@ -268,7 +269,7 @@ func MeshView() proto.MeshView {
 		node(VPS2, proto.HealthOK, "in sync", now-12),
 		node(VPS3, proto.HealthOK, "in sync", now-14),
 		node(NAS, proto.HealthWarn, "applying v7", now-20),
-		node(Laptop, proto.HealthBad, "silent for 10m0s", now-600),
+		node(Laptop, proto.HealthBad, "dead", now-600),
 		node(Phone, proto.HealthOff, "idle", now-3600),
 	}}
 	v.Nodes[1].CanExit, v.Nodes[2].CanExit = true, true
@@ -277,6 +278,9 @@ func MeshView() proto.MeshView {
 		v.Nodes[i].Hub = VPS1.Name
 	}
 	v.Nodes[4].Exit = VPS2.Name
+	for i := range 4 {
+		v.Nodes[i].Alive = true
+	}
 	return v
 }
 

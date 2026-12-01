@@ -309,8 +309,8 @@ Either way the phone sends its DNS lookups to its hub's resolver, which answers 
 forwards the rest upstream. The phone gets an address from 10.77.3.0/24 and reaches spokes
 through its hub; two phones reach each other only when they share a hub. A profile is static:
 when the hubs or the phone's hub change, the phone shows `profile out of date` until you make
-a new one. It shows `tunnel on` while a hub has seen a handshake in the last 3 minutes,
-`idle` otherwise.
+a new one. It shows `tunnel on` while a hub hears from it (a packet within two of the phone's
+keepalives: 39 s at the default 20 s), `idle` otherwise.
 
 **Safe apply.** On a hub node every pushed change has to prove the server is still reachable:
 if no heartbeat is answered within 60 s of applying it, the agent puts the previous config back.
@@ -690,7 +690,7 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Page | What it does |
 | --- | --- |
 | Meshes | (admins) every mesh (open it, rename it, remove one without nodes); add one with its name and, optionally, its IPv4 network, DNS zone and IPv6 prefix (`auto`, `off` or a prefix) |
-| Dashboard | every node with its state (green in sync, amber applying / degraded / late, red silent or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, last heartbeat (a phone's last handshake), handshake age per peer and exit; refreshes every 10 s |
+| Dashboard | every node with its state (green in sync, amber applying / degraded / two hubs that do not hear each other, red dead or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, `alive` or when it was last seen (a node with an agent is dead after 40 s without a heartbeat), each peer `alive` or last seen as the node reports it, and exit; refreshes every 10 s |
 | Nodes | add a node (the join command is shown once), open one to see its computed config, peers and DNS state, edit it, disable / enable, issue a new token, make a phone's profile (a QR code, shown once), remove it |
 | DNS | the mesh zone: one name per node and the custom records (add, remove); the upstream resolvers |
 | Firewall | the mesh firewall (below): policies in order (add, edit, move, remove; each optionally scheduled) and the time zone of the schedules, zones with their inbound and outbound rules, objects (groups, addresses, services), and Reachability: check one flow, now or at a time, see how every zone reaches every other |
@@ -913,6 +913,9 @@ server is back. When it is, agents reconnect within a minute.
 | `... is the data dir of the mesh <a>, not of <b>` | `--data` or `MESHCTL_DATA` names another mesh's data dir than `--mesh`: unset `MESHCTL_DATA` (or pass the mesh's own `--data`) |
 | `/etc/meshctl/<mesh>.env records '...' as the data dir`, `... correct or remove that file` | the record of an install.sh `--data` install holds no plain absolute path: put back `MESHCTL_DATA=<dir>` (the directory the drop-in names); to remove the mesh, delete the file, then run uninstall.sh with `--data <dir>` |
 | a node stays `applying` | it applied an older version and is failing the new one; `meshctl status` on it shows the error |
+| a node shows `dead` | its agent has not reported for 40 s (two heartbeats): the host is down, the agent stopped, or it cannot reach the control plane. `systemctl status meshctl-agent@<mesh>` and `meshctl status` on it say which |
+| `vps-1 and vps-2 do not reach each other` (or `vps-1 hears nothing from vps-2`) | both hubs report and hear other nodes, but not each other (amendment A59): something between them drops WireGuard -- a firewall without the other's udp port, a wrong endpoint, a NAT. `meshctl node show vps-1` lists each peer `alive` or when it was last seen |
+| a peer shows `last seen ...` on a node's page | the node has received nothing from it for two of its keepalives (39 s at the default): that peer is down, or the path between them is; a spoke with keepalive 0 sends nothing while idle |
 | `exit "vps-3" is not exit-capable` | allow it first: `node set vps-3 --can-exit` |
 | `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a hub; exits are for spokes |
 | `apply step exit: ... operation not permitted` | the agent lacks root or CAP_NET_ADMIN; run it as the installed service |

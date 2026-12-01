@@ -19,26 +19,40 @@ func TestDashboardHealth(t *testing.T) {
 		{NodeInfo{Disabled: true}, proto.HealthOff},
 		{NodeInfo{}, proto.HealthOff},
 		{NodeInfo{Enrolled: true}, proto.HealthBad},
-		{NodeInfo{Enrolled: true, LastSeen: seen(10 * time.Minute)}, proto.HealthBad},
-		{NodeInfo{Enrolled: true, LastSeen: seen(time.Second), Degraded: []string{"firewall"}}, proto.HealthWarn},
-		{NodeInfo{Enrolled: true, LastSeen: seen(time.Second), InSync: true, Rollback: &proto.Rollback{From: 5, To: 4}}, proto.HealthBad},
-		{NodeInfo{Enrolled: true, LastSeen: seen(time.Second)}, proto.HealthWarn},
-		{NodeInfo{Enrolled: true, LastSeen: seen(2 * time.Minute), InSync: true}, proto.HealthWarn},
-		{NodeInfo{Enrolled: true, LastSeen: seen(time.Second), InSync: true}, proto.HealthOK},
+		// Dead: no heartbeat for two (amendment A59).
+		{NodeInfo{Enrolled: true, LastSeen: seen(time.Minute), InSync: true}, proto.HealthBad},
+		{NodeInfo{Enrolled: true, Alive: true, LastSeen: seen(time.Second), Degraded: []string{"firewall"}}, proto.HealthWarn},
+		{NodeInfo{Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true, Rollback: &proto.Rollback{From: 5, To: 4}}, proto.HealthBad},
+		{NodeInfo{Enrolled: true, Alive: true, LastSeen: seen(time.Second)}, proto.HealthWarn},
+		{NodeInfo{Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true}, proto.HealthOK},
 		{NodeInfo{Role: "phone"}, proto.HealthOff},
 		{NodeInfo{Role: "phone", Enrolled: true}, proto.HealthWarn},
 		{NodeInfo{Role: "phone", Enrolled: true, InSync: true}, proto.HealthOff},
-		{NodeInfo{Role: "phone", Enrolled: true, InSync: true, LastHandshake: seen(10 * time.Minute)}, proto.HealthOff},
-		{NodeInfo{Role: "phone", Enrolled: true, InSync: true, LastHandshake: seen(time.Minute)}, proto.HealthOK},
-		{NodeInfo{Role: "phone", Disabled: true, Enrolled: true, InSync: true, LastHandshake: seen(time.Minute)}, proto.HealthOff},
+		{NodeInfo{Role: "phone", Enrolled: true, InSync: true, LastHeard: seen(10 * time.Minute)}, proto.HealthOff},
+		{NodeInfo{Role: "phone", Enrolled: true, InSync: true, Alive: true, LastHeard: seen(time.Second)}, proto.HealthOK},
+		{NodeInfo{Role: "phone", Disabled: true, Enrolled: true, InSync: true, Alive: true, LastHeard: seen(time.Second)}, proto.HealthOff},
 	} {
 		if got, label := Health(c.n, now); got != c.want || label == "" {
 			t.Errorf("Health(%+v) = %s %q, want %s", c.n, got, label, c.want)
 		}
 	}
+	if _, label := Health(NodeInfo{Enrolled: true, LastSeen: seen(time.Minute)}, now); label != "dead" {
+		t.Errorf("a dead node = %q", label)
+	}
+	// Two hubs that do not hear each other (amendment A59) warn, after
+	// what is wrong with the node itself.
+	pair := NodeInfo{Role: "hub", Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true,
+		Reach: []string{"vps-1 and vps-2 do not reach each other", "vps-3 hears nothing from vps-1"}}
+	if got, label := Health(pair, now); got != proto.HealthWarn || label != "vps-1 and vps-2 do not reach each other; vps-3 hears nothing from vps-1" {
+		t.Errorf("a hub its peers do not hear = %s %q", got, label)
+	}
+	pair.InSync = false
+	if _, label := Health(pair, now); !strings.HasPrefix(label, "applying") {
+		t.Errorf("a hub applying a config = %q", label)
+	}
 	// A hub relay failover judged down (amendment A40) says so, and since
 	// when, even while its heartbeat is back.
-	down := NodeInfo{Role: "hub", Enrolled: true, LastSeen: seen(time.Second), InSync: true, DownSince: seen(time.Hour)}
+	down := NodeInfo{Role: "hub", Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true, DownSince: seen(time.Hour)}
 	if got, label := Health(down, now); got != proto.HealthBad || label != "down since 2026-10-12 07:00 UTC; its pairs relay through other hubs" {
 		t.Errorf("a down hub = %s %q", got, label)
 	}
@@ -47,13 +61,29 @@ func TestDashboardHealth(t *testing.T) {
 	}
 	// Two nodes of one mesh on one machine (amendment A53) are a warning,
 	// named.
-	shared := NodeInfo{Enrolled: true, LastSeen: seen(time.Second), InSync: true, SharesMachine: []string{"box", "hub4"}}
+	shared := NodeInfo{Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true, SharesMachine: []string{"box", "hub4"}}
 	if got, label := Health(shared, now); got != proto.HealthWarn || !strings.Contains(label, "on one machine with box, hub4 of this mesh") {
 		t.Errorf("a node sharing its machine = %s %q", got, label)
 	}
-	// A phone is heard of through its servers' handshakes, anything else by
-	// its heartbeat.
-	if (NodeInfo{Role: "phone", LastSeen: 1, LastHandshake: 2}).Seen() != 2 || (NodeInfo{Role: "spoke", LastSeen: 1, LastHandshake: 2}).Seen() != 1 {
+	// A phone is heard of through its hubs, anything else by its
+	// heartbeat.
+	if (NodeInfo{Role: "phone", LastSeen: 1, LastHeard: 2}).Seen() != 2 || (NodeInfo{Role: "spoke", LastSeen: 1, LastHeard: 2}).Seen() != 1 {
 		t.Fatal("Seen")
+	}
+	// The pages show "alive", else when it was last seen; a clock that ran
+	// ahead of the report shows 0s, never a negative age.
+	for _, c := range []struct {
+		alive bool
+		at    int64
+		want  string
+	}{
+		{true, seen(time.Hour), "alive"},
+		{false, 0, "never"},
+		{false, seen(90 * time.Second), "last seen 1m30s ago"},
+		{false, now.Add(time.Minute).Unix(), "last seen 0s ago"},
+	} {
+		if got := SeenLabel(c.alive, c.at, now); got != c.want {
+			t.Errorf("SeenLabel(%v, %d) = %q, want %q", c.alive, c.at, got, c.want)
+		}
 	}
 }

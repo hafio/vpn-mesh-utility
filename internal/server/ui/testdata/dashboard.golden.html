@@ -42,7 +42,7 @@
 
 <div id="nodes" hx-get="/m/default/fragments/nodes" hx-trigger="every 10s" hx-swap="outerHTML">
 <table>
-<thead><tr><th>Node</th><th>Role</th><th>Mesh IP</th><th>State</th><th>Applied / current</th><th>Agent</th><th>Last seen</th><th>Handshakes</th><th>Exit</th></tr></thead>
+<thead><tr><th>Node</th><th>Role</th><th>Mesh IP</th><th>State</th><th>Applied / current</th><th>Agent</th><th>Seen</th><th>Peers</th><th>Exit</th></tr></thead>
 <tbody>
 <tr>
 <td><a href="/m/default/nodes/vps-1">vps-1</a></td>
@@ -51,8 +51,8 @@
 <td><span class="state ok">in sync</span></td>
 <td>v4 / v4</td>
 <td>v1.0.0</td>
-<td>12s ago</td>
-<td><span class="peer">vps-2 40s ago</span></td>
+<td>alive</td>
+<td><span class="peer">vps-2 alive</span><span class="peer">vps-3 last seen 2m0s ago</span></td>
 <td>-</td>
 </tr>
 <tr>

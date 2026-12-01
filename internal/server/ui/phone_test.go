@@ -101,7 +101,7 @@ func TestPhonePage(t *testing.T) {
 	if key = html.UnescapeString(key); len(key) != 44 || strings.Contains(r.logs.String(), key) || strings.Contains(r.logs.String(), "PrivateKey") {
 		t.Fatalf("the private key %q is in the log, or not in the page: %s", key, r.logs.String())
 	}
-	if w := r.do(http.MethodGet, "/m/default/nodes/phone", cookie, nil); !strings.Contains(w.Body.String(), "no handshake yet") ||
+	if w := r.do(http.MethodGet, "/m/default/nodes/phone", cookie, nil); !strings.Contains(w.Body.String(), "not heard from yet") ||
 		!strings.Contains(w.Body.String(), "current (config v") {
 		t.Fatalf("after the profile:\n%s", w.Body)
 	}

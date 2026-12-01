@@ -1,6 +1,6 @@
 {{define "content"}}
 {{- with .Data}}
-<p><span class="state {{.Class}}">{{.State}}</span> last seen {{.Seen}}</p>
+<p><span class="state {{.Class}}">{{.State}}</span> {{.Seen}}</p>
 <table class="facts">
 <tr><th>Role</th><td>{{.Node.Role}}</td></tr>
 <tr><th>Mesh IP</th><td>{{if .Node.MeshIP}}<span class="copy">{{.Node.MeshIP}}</span>{{else}}none (IPv6 only){{end}}</td></tr>
@@ -59,10 +59,10 @@
 
 <h2>Peers as last reported</h2>
 <table>
-<thead><tr><th>Peer</th><th>Endpoint</th><th>Handshake</th><th>Received</th><th>Sent</th></tr></thead>
+<thead><tr><th>Peer</th><th>Endpoint</th><th>Seen</th><th>Received</th><th>Sent</th></tr></thead>
 <tbody>
 {{- range .Peers}}
-<tr><td>{{.Name}}</td><td>{{if .Endpoint}}{{.Endpoint}}{{else}}-{{end}}</td><td>{{.Handshake}}</td><td>{{.Rx}}</td><td>{{.Tx}}</td></tr>
+<tr><td>{{.Name}}</td><td>{{if .Endpoint}}{{.Endpoint}}{{else}}-{{end}}</td><td>{{.Seen}}</td><td>{{.Rx}}</td><td>{{.Tx}}</td></tr>
 {{- else}}
 <tr><td colspan="5">No report yet.</td></tr>
 {{- end}}

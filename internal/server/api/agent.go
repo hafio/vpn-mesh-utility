@@ -608,15 +608,20 @@ func (a *api) mesh(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		l, err := liveness(tx, nodes)
+		if err != nil {
+			return err
+		}
 		for _, n := range nodes {
 			info := nodeInfo(n, nodes)
 			if err := withHandshake(tx, &info); err != nil {
 				return err
 			}
+			l.fill(&info)
 			health, state := Health(info, now)
 			view.Nodes = append(view.Nodes, proto.MeshNode{Name: info.Name, Role: proto.Role(info.Role), MeshIP: info.MeshIP,
 				Hub: info.Hub, Exit: info.Exit, CanExit: info.CanExit, Health: health, State: state, LastSeen: info.Seen(),
-				ConfigVersion: info.ConfigVersion, AppliedVersion: info.AppliedVersion})
+				ConfigVersion: info.ConfigVersion, AppliedVersion: info.AppliedVersion, Alive: info.Alive})
 		}
 		names, err := a.publishedNames(tx)
 		view.Names = names.Published

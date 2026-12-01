@@ -27,33 +27,24 @@ import (
 // Display helpers. Times are computed here, not in templates, so a page
 // renders the same way for a given clock.
 
-func ago(unix int64, now time.Time) string {
-	if unix == 0 {
-		return "never"
-	}
-	d := now.Sub(time.Unix(unix, 0)).Round(time.Second)
-	if d < 0 {
-		d = 0
-	}
-	return d.String() + " ago"
-}
-
 // stamp is a time as the pages show it: in the server's time zone (TZ; the
 // clock's location), with the zone named.
 func (u *ui) stamp(unix int64) string {
 	return time.Unix(unix, 0).In(u.Now().Location()).Format("2006-01-02 15:04:05 MST")
 }
 
-type peerAge struct {
+// peerSeen is a peer in a node's last report: "alive", or when the node
+// last heard from it (amendment A59).
+type peerSeen struct {
 	Name string
-	Age  string
+	Seen string
 }
 
 type nodeRow struct {
 	Name, Role, MeshIP, Endpoint string
 	Class, State                 string
 	Versions, Agent, Seen, Exit  string
-	Peers                        []peerAge
+	Peers                        []peerSeen
 }
 
 type dashboardData struct {
@@ -82,18 +73,19 @@ func (u *ui) dashboardData(r *http.Request) (dashboardData, error) {
 	if err != nil {
 		return dashboardData{}, err
 	}
-	names := map[int64]string{}
+	byID := map[int64]api.NodeInfo{}
 	for _, n := range list.Nodes {
-		names[n.ID] = n.Name
+		byID[n.ID] = n
 	}
 	now := u.Now()
 	d := dashboardData{Base: u.base(), Warnings: list.Warnings}
 	for _, n := range list.Nodes {
 		row := nodeRow{Name: n.Name, Role: n.Role, MeshIP: cmp.Or(n.MeshIP, n.MeshIP6), Endpoint: cmp.Or(n.Endpoint, n.Endpoint6), Exit: n.Exit,
-			Versions: fmt.Sprintf("v%d / v%d", n.AppliedVersion, n.ConfigVersion), Agent: n.AgentVersion, Seen: ago(n.Seen(), now)}
+			Versions: fmt.Sprintf("v%d / v%d", n.AppliedVersion, n.ConfigVersion), Agent: n.AgentVersion, Seen: api.SeenLabel(n.Alive, n.Seen(), now)}
 		row.Class, row.State = api.Health(n, now)
 		for _, p := range peers[n.ID] {
-			row.Peers = append(row.Peers, peerAge{Name: names[p.PeerID], Age: ago(p.LastHandshake, now)})
+			peer := byID[p.PeerID]
+			row.Peers = append(row.Peers, peerSeen{Name: peer.Name, Seen: api.SeenLabel(api.PeerAlive(p, peer.Keepalive, n.Alive), api.PeerSeen(p), now)})
 		}
 		sort.Slice(row.Peers, func(i, j int) bool { return row.Peers[i].Name < row.Peers[j].Name })
 		d.Rows = append(d.Rows, row)
@@ -302,7 +294,7 @@ type nodeData struct {
 }
 
 type peerRow struct {
-	Name, Endpoint, Handshake, Rx, Tx string
+	Name, Endpoint, Seen, Rx, Tx string
 }
 
 func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
@@ -315,7 +307,7 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		return nodeData{}, err
 	}
 	now := u.Now()
-	out := nodeData{Node: d.Node, Seen: ago(d.Node.Seen(), now), Warnings: d.Warnings, IsServer: d.Node.Role == string(proto.RoleHub),
+	out := nodeData{Node: d.Node, Seen: api.SeenLabel(d.Node.Alive, d.Node.Seen(), now), Warnings: d.Warnings, IsServer: d.Node.Role == string(proto.RoleHub),
 		IsSpoke: d.Node.Role == string(proto.RoleSpoke), IsPhone: d.Node.Role == string(proto.RolePhone),
 		InContainer: d.Node.Mode == proto.ModeContainer, Containers: d.Containers}
 	out.Class, out.State = api.Health(d.Node, now)
@@ -340,7 +332,7 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		out.Config = string(b)
 	}
 	for _, p := range d.Peers {
-		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Endpoint, Handshake: ago(p.LastHandshake, now),
+		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Endpoint, Seen: api.SeenLabel(p.Alive, p.LastSeen, now),
 			Rx: bytesize(p.RxBytes), Tx: bytesize(p.TxBytes)})
 	}
 	for _, n := range list.Nodes {

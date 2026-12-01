@@ -75,6 +75,27 @@ type NodeInfo struct {
 	// OwnKeepalive says Keepalive is the node's own; without it the node
 	// has its mesh's, as a hub always does (amendment A59).
 	OwnKeepalive bool `json:"own_keepalive,omitempty"`
+	// Alive says the node was heard from lately (amendment A59): its
+	// heartbeat within two heartbeats, or for a phone, a packet an alive
+	// hub received from it within two of its keepalives. LastSeen, or a
+	// phone's LastHeard, says when it last was once it is not.
+	Alive bool `json:"alive"`
+	// LastHeard is, for a phone, the latest packet or handshake a hub
+	// reported from it.
+	LastHeard int64 `json:"last_heard,omitempty"`
+	// Reach is, for a hub, what it and the other hubs do not hear of each
+	// other while each still hears other nodes (amendment A59).
+	Reach []string `json:"reach,omitempty"`
+}
+
+// PeerInfo is a peer as a node last reported it, with what the control
+// plane makes of that (amendment A59): Alive while the report heard from
+// it within two of its keepalives and the node is alive; LastSeen when the
+// node last heard from it (0 for never).
+type PeerInfo struct {
+	proto.PeerStatus
+	Alive    bool  `json:"alive"`
+	LastSeen int64 `json:"last_seen,omitempty"`
 }
 
 // CopyInfo is a second copy of a node: Waiting since At while the holder
@@ -254,9 +275,9 @@ type ContainerNetwork struct {
 // NodeDetail is GET /admin/v1/nodes/{name}: the node, what the server
 // computed for it, and what it last reported about its peers.
 type NodeDetail struct {
-	Node       NodeInfo           `json:"node"`
-	Containers *ContainerNetwork  `json:"containers,omitempty"`
-	Config     *proto.NodeConfig  `json:"config,omitempty"`
-	Peers      []proto.PeerStatus `json:"peers,omitempty"`
-	Warnings   []string           `json:"warnings,omitempty"`
+	Node       NodeInfo          `json:"node"`
+	Containers *ContainerNetwork `json:"containers,omitempty"`
+	Config     *proto.NodeConfig `json:"config,omitempty"`
+	Peers      []PeerInfo        `json:"peers,omitempty"`
+	Warnings   []string          `json:"warnings,omitempty"`
 }

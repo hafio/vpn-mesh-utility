@@ -58,9 +58,9 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `GET /admin/v1/meshes/{name}` | one mesh (`meshctl mesh show`) |
 | `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub`, `keepalive` (1 to 3600 s, amendment A59) -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
-| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's (amendment A59) |
+| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's; `alive`, a phone's `last_heard` and a hub's `reach` say what the reports say of it (amendment A59, below) |
 | `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57; `keepalive` a spoke's or phone's own, a hub refusing one, A59); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
-| `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report |
+| `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report, each peer with `alive` and `last_seen` (amendment A59, below) |
 | `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive (a spoke's or phone's own; `keepalive_default: true` goes back to the mesh's, and a hub refuses either, amendment A59), MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a hub's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
 | `DELETE /admin/v1/nodes/{name}` | remove a node |
 | `POST /admin/v1/nodes/{name}/disable` | take a node out of every peer list; its stream is closed |
@@ -390,8 +390,20 @@ on the node is the usual caller, through the local API.
 `GET /api/v1/agent/mesh` answers `{"version", "server_time", "nodes"}`, the mesh's latest
 version and every node as the web dashboard shows it: `name`, `role`, `mesh_ip`, `hub`, `exit`,
 `can_exit`, `health` (the dashboard's colour: `ok`, `warn`, `bad` or `off`), `state` (its label,
-such as `in sync` or `silent for 6m0s`), `last_seen` (for a phone, the latest handshake a hub
-reported) and `config_version` and `applied_version`. Any joined, enabled node may ask. Keys,
+such as `in sync` or `dead`), `last_seen` (for a phone, the latest packet or handshake a hub
+reported), `config_version`, `applied_version` and `alive` (amendment A59: the control plane
+heard from it lately; absent otherwise, and from a control plane before A59).
+
+**Liveness** (amendment A59). The control plane judges every node and peer from the reports. A
+node with an agent is alive while its last heartbeat is younger than two heartbeats (40 s), and
+`dead` (red) after. A peer in a node's report is alive while that report heard from it within
+two of the peer's keepalives, a second less (39 s at the default 20 s; a peer that sends none,
+within two heartbeats), and the node is alive. A phone is alive (`tunnel on`) while an alive
+hub's report says so of it, else `idle`. Two alive hubs that peer warn when either hears nothing
+from the other while it hears other nodes: `<a> and <b> do not reach each other`, or `<a> hears
+nothing from <b>` (a hub's `reach`); a hub that hears no one, an agent before A59 among them,
+judges no other. The dashboard, the node page, `meshctl node list|show` and the mesh view show
+`alive`, and when a node or peer was last seen only once it is not. Any joined, enabled node may ask. Keys,
 endpoints, hostnames, observed addresses and error text are never in it (amendment A31). The agent
 validates the view (`proto.MeshView.Validate`) before it caches or shows it.
 

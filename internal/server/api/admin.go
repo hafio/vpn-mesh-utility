@@ -309,6 +309,10 @@ func (s *Nodes) List(ctx context.Context) (NodeList, error) {
 		if err != nil {
 			return err
 		}
+		l, err := liveness(tx, nodes)
+		if err != nil {
+			return err
+		}
 		out.Nodes = make([]NodeInfo, 0, len(nodes))
 		for _, n := range nodes {
 			info := nodeInfo(n, nodes)
@@ -316,6 +320,7 @@ func (s *Nodes) List(ctx context.Context) (NodeList, error) {
 			if err := withHandshake(tx, &info); err != nil {
 				return err
 			}
+			l.fill(&info)
 			out.Nodes = append(out.Nodes, info)
 		}
 		out.Warnings = problemStrings(planner.Check(in))
@@ -356,23 +361,12 @@ func (s *Nodes) Show(ctx context.Context, name string) (NodeDetail, error) {
 		if _, out.Config, err = configFor(tx, n.ID); err != nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("error: no config could be computed: %v", err))
 		}
-		stats, err := tx.PeerStats(n.ID)
+		l, err := liveness(tx, nodes)
 		if err != nil {
 			return err
 		}
-		names := map[int64]string{}
-		for _, o := range nodes {
-			names[o.ID] = o.Name
-		}
-		for _, st := range stats {
-			ps := proto.PeerStatus{Name: names[st.PeerID], LastHandshake: st.LastHandshake, RxBytes: st.RxBytes, TxBytes: st.TxBytes,
-				Endpoint: st.Endpoint}
-			if st.LastRx != 0 {
-				age := max(tx.Now().Unix()-st.LastRx, 0)
-				ps.RxAge = &age
-			}
-			out.Peers = append(out.Peers, ps)
-		}
+		l.fill(&out.Node)
+		out.Peers = l.peers(n.ID, tx.Now())
 		return nil
 	})
 	return out, err

@@ -52,8 +52,8 @@ const (
 )
 
 // SessionWindow is how long a holder that is challenged has to answer, and
-// how long a holder that stopped sending is still taken to be alive: three
-// heartbeats. The dashboard calls a node late at the same age.
+// how long a holder that stopped sending is still taken to be alive: four
+// and a half heartbeats.
 const SessionWindow = 90
 
 // Heartbeat is the status interval a hello answers, in seconds; an agent

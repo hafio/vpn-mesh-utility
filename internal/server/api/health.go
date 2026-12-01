@@ -10,33 +10,24 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 )
 
-// Heartbeat thresholds for the dashboard colours. A phone handshakes only
-// while its tunnel is on (every two minutes, with keepalives), so a quiet
-// phone is idle, not failing.
-const (
-	lateHeartbeat   = 90 * time.Second
-	silentHeartbeat = 5 * time.Minute
-	phoneActive     = 3 * time.Minute
-)
-
 // Health is a node's dashboard colour (proto.HealthOK, HealthWarn,
-// HealthBad or HealthOff) and label. The web dashboard and the mesh view
-// both show it.
+// HealthBad or HealthOff) and label, from its info with what the reports
+// say of it filled in (liveness, amendment A59). The web dashboard and the
+// mesh view both show it.
 func Health(n NodeInfo, now time.Time) (string, string) {
-	age := now.Sub(time.Unix(n.LastSeen, 0))
 	switch {
 	case n.Disabled:
 		return proto.HealthOff, "disabled"
 	case n.Role == string(proto.RolePhone):
-		return phoneHealth(n, now)
+		return phoneHealth(n)
 	case !n.Enrolled:
 		return proto.HealthOff, "not joined"
 	case n.DownSince > 0:
 		return proto.HealthBad, "down since " + time.Unix(n.DownSince, 0).In(now.Location()).Format("2006-01-02 15:04 MST") + "; its pairs relay through other hubs"
 	case n.LastSeen == 0:
 		return proto.HealthBad, "no heartbeat yet"
-	case age > silentHeartbeat:
-		return proto.HealthBad, "silent for " + age.Round(time.Second).String()
+	case !n.Alive:
+		return proto.HealthBad, "dead"
 	case n.Rollback != nil:
 		return proto.HealthBad, fmt.Sprintf("rolled back v%d to v%d", n.Rollback.From, n.Rollback.To)
 	case n.Copy != nil && now.Sub(time.Unix(n.Copy.At, 0)) < recentCopy:
@@ -47,8 +38,8 @@ func Health(n NodeInfo, now time.Time) (string, string) {
 		return proto.HealthWarn, "degraded: " + strings.Join(n.Degraded, ", ")
 	case !n.InSync:
 		return proto.HealthWarn, fmt.Sprintf("applying v%d", n.ConfigVersion)
-	case age > lateHeartbeat:
-		return proto.HealthWarn, "late heartbeat"
+	case len(n.Reach) > 0:
+		return proto.HealthWarn, strings.Join(n.Reach, "; ")
 	}
 	return proto.HealthOK, "in sync"
 }
@@ -102,26 +93,42 @@ func withCopy(tx *store.MeshTx, info *NodeInfo) error {
 	return nil
 }
 
-// phoneHealth is Health for a phone: what its servers see of it.
-func phoneHealth(n NodeInfo, now time.Time) (string, string) {
+// phoneHealth is Health for a phone: what its hubs hear of it. A phone
+// sends only while its tunnel is on, so one not heard from is idle, not
+// failing.
+func phoneHealth(n NodeInfo) (string, string) {
 	switch {
 	case !n.Enrolled:
 		return proto.HealthOff, "no profile yet"
 	case !n.InSync:
 		return proto.HealthWarn, "profile out of date"
-	case n.LastHandshake == 0:
-		return proto.HealthOff, "no handshake yet"
-	case now.Sub(time.Unix(n.LastHandshake, 0)) > phoneActive:
+	case n.LastHeard == 0:
+		return proto.HealthOff, "not heard from yet"
+	case !n.Alive:
 		return proto.HealthOff, "idle"
 	}
 	return proto.HealthOK, "tunnel on"
 }
 
 // Seen is when the node was last heard of: its heartbeat, or for a phone
-// the latest handshake a server saw.
+// the latest packet or handshake a hub reported from it.
 func (n NodeInfo) Seen() int64 {
 	if n.Role == string(proto.RolePhone) {
-		return n.LastHandshake
+		return n.LastHeard
 	}
 	return n.LastSeen
+}
+
+// SeenLabel is what the pages show of when a node or peer was last heard
+// from (amendment A59): "alive" while it is, else when it was last seen,
+// or "never".
+func SeenLabel(alive bool, at int64, now time.Time) string {
+	switch {
+	case alive:
+		return "alive"
+	case at == 0:
+		return "never"
+	}
+	d := max(now.Sub(time.Unix(at, 0)).Round(time.Second), 0)
+	return "last seen " + d.String() + " ago"
 }

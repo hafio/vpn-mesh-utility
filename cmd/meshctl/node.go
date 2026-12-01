@@ -177,11 +177,11 @@ func setupNodeList(fs *flag.FlagSet, e *env) action {
 			return printJSON(e.stdout, l)
 		}
 		tw := tabwriter.NewWriter(e.stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tROLE\tMESH IP\tENDPOINT\tSTATE\tVERSION\tLAST SEEN")
+		fmt.Fprintln(tw, "NAME\tROLE\tMESH IP\tENDPOINT\tSTATE\tVERSION\tSEEN")
 		for _, n := range l.Nodes {
 			ep, ip := cmp.Or(n.Endpoint, n.Endpoint6, "-"), cmp.Or(n.MeshIP, n.MeshIP6)
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\tv%d/v%d\t%s\n", n.Name, n.Role, ip, ep, nodeState(n),
-				n.AppliedVersion, n.ConfigVersion, ago(heard(n), e.now()))
+				n.AppliedVersion, n.ConfigVersion, api.SeenLabel(n.Alive, n.Seen(), e.now()))
 		}
 		if err := tw.Flush(); err != nil {
 			return err
@@ -205,6 +205,8 @@ func nodeState(n api.NodeInfo) string {
 		return "profile current"
 	case !n.Enrolled:
 		return "not joined"
+	case n.LastSeen != 0 && !n.Alive:
+		return "dead"
 	case n.Rollback != nil:
 		return "rolled back"
 	case n.InSync:
@@ -214,15 +216,6 @@ func nodeState(n api.NodeInfo) string {
 	default:
 		return "applying"
 	}
-}
-
-// heard is when a node was last heard of: its heartbeat, or for a phone the
-// latest handshake a server reported.
-func heard(n api.NodeInfo) int64 {
-	if n.Role == "phone" {
-		return n.LastHandshake
-	}
-	return n.LastSeen
 }
 
 // setupNodePhone prints a phone's new profile, which the WireGuard app
@@ -315,11 +308,8 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 		if rb := n.Rollback; rb != nil {
 			row("rollback", fmt.Sprintf("v%d -> v%d: %s", rb.From, rb.To, rb.Reason))
 		}
-		if n.Role == "phone" {
-			row("last handshake", ago(n.LastHandshake, e.now()))
-		} else {
-			row("last seen", ago(n.LastSeen, e.now()))
-		}
+		row("seen", api.SeenLabel(n.Alive, n.Seen(), e.now()))
+		row("reach", strings.Join(n.Reach, "; "))
 		if err := tw.Flush(); err != nil {
 			return err
 		}
@@ -329,9 +319,10 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 		if len(d.Peers) > 0 {
 			fmt.Fprintln(e.stdout, "\npeers as last reported:")
 			tw = tabwriter.NewWriter(e.stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "PEER\tENDPOINT\tHANDSHAKE\tRX\tTX")
+			fmt.Fprintln(tw, "PEER\tENDPOINT\tSEEN\tRX\tTX")
 			for _, p := range d.Peers {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Endpoint, ago(p.LastHandshake, e.now()), bytesize(p.RxBytes), bytesize(p.TxBytes))
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Endpoint, api.SeenLabel(p.Alive, p.LastSeen, e.now()), bytesize(p.RxBytes),
+					bytesize(p.TxBytes))
 			}
 			if err := tw.Flush(); err != nil {
 				return err

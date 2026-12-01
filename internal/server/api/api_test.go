@@ -742,7 +742,8 @@ func TestMeshViewCarriesNoSecrets(t *testing.T) {
 	for _, n := range v.Nodes {
 		got[n.Name] = n
 	}
-	if n := got["vps-1"]; n.Health != proto.HealthOK || n.State != "in sync" || n.LastSeen != testfix.Epoch.Unix() || n.MeshIP != testfix.VPS1.MeshIP {
+	if n := got["vps-1"]; n.Health != proto.HealthOK || n.State != "in sync" || n.LastSeen != testfix.Epoch.Unix() || n.MeshIP != testfix.VPS1.MeshIP ||
+		!n.Alive {
 		t.Fatalf("vps-1 after its heartbeat: %+v", n)
 	}
 	if n := got["nas"]; n.Health != proto.HealthBad || n.Role != proto.RoleSpoke || n.ConfigVersion == 0 {

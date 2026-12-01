@@ -1,17 +1,17 @@
 # Graph Report - vpn-mesh-utility  (2026-12-01)
 
 ## Corpus Check
-- 362 files · ~449,517 words
+- 364 files · ~452,181 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 22 file(s) not represented in the graph (top: .tmpl 16, (none) 5, .service 1)
 
 ## Summary
-- 4290 nodes · 21602 edges · 159 communities (131 shown, 28 thin omitted)
-- Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 3144 edges (avg confidence: 0.88)
+- 4309 nodes · 21680 edges · 157 communities (123 shown, 34 thin omitted)
+- Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 3161 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b566201c`
+- Built from commit: `c94ef3ad`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -21,7 +21,7 @@
 - flag.FlagSet
 - Schedule
 - htmx.min.js
-- validate_test.go
+- Name
 - meshctl — Design Spec
 - segResolver
 - dev.sh
@@ -31,10 +31,10 @@
 - relay_test.go
 - github.com/hafio/vpn-mesh-utility
 - ui
-- serve
+- `internal/server/api`
 - api
 - Net
-- joinOnStart
+- Node
 - NodeConfig
 - Agent (`internal/agent/...`)
 - listener
@@ -42,15 +42,15 @@
 - Net
 - ns
 - `internal/server/api`
-- Host
+- log/slog.Logger
 - Snapshot
-- Name
+- newClient
 - Command reference
 - Operations
 - harness
 - runner
-- ui/ui_test.go
-- Service
+- Policy
+- Registrar
 - agent/agent_test.go
 - Agent (`internal/agent/...`)
 - `internal/server/auth`
@@ -66,24 +66,24 @@
 - env
 - lab
 - .query
-- .settings
-- Run
+- env
+- serveRuntime
 - LocalStatus
 - tunnel
 - RenderSample
-- .Login
+- IPNet
 - Client
 - MeshChange
 - time.Time
 - meshDNS
-- Of
+- .queryRow
 - Sync
 - .Apply
-- Run
+- Agent protocol
 - net/netip.Addr
-- Deps
+- Extending the code
 - UI
-- newHarness
+- liveness
 - otherNet
 - Security
 - fetchwintun/main_test.go
@@ -96,40 +96,41 @@
 - key
 - netlinkPolicy
 - resolved
-- PublishNames
-- Agent protocol
+- store.Segmentation
+- TestDefaultSocket
 - `deploy`
-- ruleRows
+- .renderPolicies
 - Extending the code
-- DNS
+- Service
 - File
 - .Restore
 - archtest.go
 - 7. Agent
+- Table
 - exprs
-- Runtime
+- policy.Ruleset
 - Bypass
-- New
+- Tx
 - .file
 - Store
 - userspace
 - wgdev
-- .SecondFactor
-- .BeginEnrollment
+- Node
+- .sh
 - meshctl/main.go
 - state_test.go
-- newEmptyRig
-- time.Duration
+- nftKernel
+- mustAffect
 - Service
 - Version
 - errorf
 - samples_test.go
-- loadMigrations
+- Health
 - NameSet
 - Rollback
-- NodeInfo
-- fail
-- net/netip.AddrPort
+- planner.Input
+- route
+- net.Listener
 - 6. Control plane
 - 8. Server
 - service_windows.go
@@ -141,11 +142,11 @@
 - context.Context
 - otherPolicy
 - TestMain
-- toAPIError
+- AuditEntry
 - rig
-- printStatus
+- logs
 - Slot
-- stream
+- inNS
 - CLAUDE.md
 - NewHub
 - policy.Ruleset
@@ -154,20 +155,18 @@
 - NewNet
 - Error
 - Refusal
-- ReachResult
+- AgentSession
 - AliveRequest
 - .nodeView
 - rig
-- objectRows
+- Container-mode agent
 - usageError
 - Error
 - meshctl
 - Refusal
 - StepError
-- TestPageGoldens
-- newQR
+- newReplayCache
 - entry
-- ValidSecret
 - NewNet
 - NewKernel
 - copy
@@ -176,7 +175,7 @@
 ## God Nodes (most connected - your core abstractions)
 1. `Agent (`internal/agent/...`)` - 312 edges
 2. `ui` - 110 edges
-3. ``internal/server/api`` - 100 edges
+3. ``internal/server/api`` - 104 edges
 4. `ServerConfig()` - 90 edges
 5. `Session` - 85 edges
 6. `Slot` - 82 edges
@@ -186,21 +185,21 @@
 10. `NodeConfig` - 58 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Determinism and goldens` --references--> `TestHashIsPinned()`  [INFERRED]
-  CLAUDE.md → internal/proto/config_test.go
 - `2. Enroll the hub nodes` --references--> `ui`  [INFERRED]
   docs/operations.md → internal/server/ui/pages.go
 - `A node's agent as a Swarm service` --references--> `checkStackSample()`  [INFERRED]
   docs/security.md → deploy/samples_test.go
-- `Add a validator` --references--> `mask()`  [INFERRED]
-  docs/developer.md → internal/validate/validate.go
 - `The host firewall` --references--> `TestForwardingPolicies()`  [INFERRED]
   docs/security.md → internal/agent/firewall/firewall_test.go
+- `Several meshes on one host` --references--> `TestTwoMeshes()`  [INFERRED]
+  docs/security.md → test/e2e/meshes_test.go
+- `Add a validator` --references--> `mask()`  [INFERRED]
+  docs/developer.md → internal/validate/validate.go
 
 ## Import Cycles
-- 2-file cycle: `internal/proto/api_test.go -> internal/proto/config_test.go -> internal/proto/api_test.go`
 - 2-file cycle: `internal/proto/config_test.go -> internal/testfix/testfix.go -> internal/proto/config_test.go`
 - 2-file cycle: `internal/proto/sign_test.go -> internal/testfix/testfix.go -> internal/proto/sign_test.go`
+- 2-file cycle: `internal/proto/api_test.go -> internal/proto/config_test.go -> internal/proto/api_test.go`
 - 3-file cycle: `internal/proto/names_test.go -> internal/proto/policy_test.go -> internal/testfix/trust.go -> internal/proto/names_test.go`
 - 3-file cycle: `internal/proto/names_test.go -> internal/proto/session_test.go -> internal/testfix/trust.go -> internal/proto/names_test.go`
 - 3-file cycle: `internal/proto/names_test.go -> internal/proto/sign_test.go -> internal/testfix/trust.go -> internal/proto/names_test.go`
@@ -219,19 +218,19 @@
 - 3-file cycle: `internal/agent/agentfake/agentfake.go -> internal/agent/containers/net_linux_test.go -> internal/agent/routes/routes_test.go -> internal/agent/agentfake/agentfake.go`
 - 3-file cycle: `internal/agent/agentfake/agentfake.go -> internal/agent/exitmode/policy_linux.go -> internal/agent/routes/routes_test.go -> internal/agent/agentfake/agentfake.go`
 
-## Communities (159 total, 28 thin omitted)
+## Communities (157 total, 34 thin omitted)
 
 ### Community 0 - "ui/ui_test.go"
 Cohesion: 0.08
 Nodes (21): linkDNS, DNSRecord, FirewallRule, Node, logsData, inspected, listed, ChallengeEvent (+13 more)
 
 ### Community 1 - "WGKey"
-Cohesion: 0.12
-Nodes (48): rig, TestProxyLoopAppliesAgain(), TestRunNeedsTheDataDirToItself(), NewHost(), NewRoutes(), IsStepError(), New(), failed() (+40 more)
+Cohesion: 0.11
+Nodes (50): rig, Determinism and goldens, TestProxyLoopAppliesAgain(), NewHost(), NewRoutes(), IsStepError(), New(), failed() (+42 more)
 
 ### Community 2 - "flag.FlagSet"
-Cohesion: 0.18
-Nodes (32): TestPrintEnrollmentInTheLocalZone(), printExit(), setupFirewallApply(), setupFirewallCheck(), setupFirewallShow(), setupIPv6(), printMesh(), setupMeshAdd() (+24 more)
+Cohesion: 0.20
+Nodes (27): TestNodeStateDead(), setupFirewallCheck(), setupFirewallShow(), setupIPv6(), setupMeshAdd(), setupMeshList(), setupMeshRemove(), setupMeshSet() (+19 more)
 
 ### Community 3 - "Schedule"
 Cohesion: 0.11
@@ -241,17 +240,17 @@ Nodes (15): Matrix, MatrixCell, The mesh firewall, PolicyRule, Schedule, Clock()
 Cohesion: 0.08
 Nodes (103): A(), Ae(), an(), at(), B(), Be(), bn(), bt() (+95 more)
 
-### Community 5 - "validate_test.go"
-Cohesion: 0.08
-Nodes (39): Security invariants, `internal/validate`, Endpoint6(), PeerEndpoint(), TestIPv6Grammar(), TestTimestamp(), TestTimeZone(), Timestamp() (+31 more)
+### Community 5 - "Name"
+Cohesion: 0.06
+Nodes (76): RecordRequest, Security invariants, `internal/validate`, check(), ParseRole(), validateMeshNames(), newNode(), validateSet() (+68 more)
 
 ### Community 6 - "meshctl — Design Spec"
 Cohesion: 0.11
 Nodes (18): 10. Requirements, 11. CLI reference, 12. Deployment, 13. Build, 14. Swarm notes (informational, not managed by meshctl), 15. Milestones, 16. Open questions, 1. Problem (+10 more)
 
 ### Community 7 - "segResolver"
-Cohesion: 0.17
-Nodes (9): hosts(), Overlaps(), parseSpans(), TestOverlaps(), Segmentation, segResolver, SegZone, span (+1 more)
+Cohesion: 0.14
+Nodes (13): Service, hosts(), mergePorts(), mergeServices(), Overlaps(), parseSpans(), TestOverlaps(), portRange (+5 more)
 
 ### Community 8 - "dev.sh"
 Cohesion: 0.14
@@ -262,8 +261,8 @@ Cohesion: 0.15
 Nodes (34): Get-HostArch(), Get-HostOs(), Get-Log(), Get-Now(), Get-Text(), Invoke-TrivyImage(), Build-Image(), Build-One() (+26 more)
 
 ### Community 10 - "fakeServer"
-Cohesion: 0.08
-Nodes (18): fakeServer, signed(), TestEventsDeliversConfigEvents(), writeJSONT(), ETag(), NamesRequest, TestSSERoundTrip(), TestSSEWriterRefusesFrameInjection() (+10 more)
+Cohesion: 0.14
+Nodes (7): fakeServer, signed(), ETag(), TestETagQuotesTheHash(), Definitive(), SignRefusal(), MeshView
 
 ### Community 11 - "deploy_test.go"
 Cohesion: 0.19
@@ -274,60 +273,60 @@ Cohesion: 0.18
 Nodes (26): NewClient(), TestClientApply(), TestClientCarriesDatagrams(), TestClientDialsAgainAfterALoss(), TestClientWaitsBeforeDiallingAgain(), clientTLS(), addrOf(), closedByPeer() (+18 more)
 
 ### Community 14 - "ui"
-Cohesion: 0.08
-Nodes (21): decode(), reply(), TestCookieAndCSRF(), ClearCookie(), CookieValue(), Session, SetCookie(), anyText() (+13 more)
+Cohesion: 0.09
+Nodes (11): Session, meshChanged(), atoi(), before(), changed(), versionNumber(), message(), writeHTML() (+3 more)
 
-### Community 15 - "serve"
-Cohesion: 0.12
-Nodes (37): joinBody(), postJoin(), serve(), signed(), storeNode(), TestConfigAnswers304ForTheAppliedHash(), TestEventsEndAtAFailedSend(), TestHealth() (+29 more)
+### Community 15 - "`internal/server/api`"
+Cohesion: 0.08
+Nodes (75): apiError, `internal/server/api`, adminCall(), TestAdminAddIssuesAToken(), TestAdminAddRefusesBadInput(), TestAdminClientOverTheSocket(), TestAdminContainerMode(), TestAdminErrorCodes() (+67 more)
 
 ### Community 16 - "api"
-Cohesion: 0.08
-Nodes (14): api, Signed, ParseSigned(), hostFamilies(), decodeJSON(), readBody(), writeJSON(), readSums() (+6 more)
+Cohesion: 0.07
+Nodes (21): api, Nodes, PhoneRequest, decode(), reply(), nodeInfo(), hostFamilies(), decodeJSON() (+13 more)
 
 ### Community 17 - "Net"
 Cohesion: 0.14
 Nodes (7): ensureAddr(), Net, Rule, Remove(), syncDropped(), syncProxies(), syncRules()
 
-### Community 18 - "joinOnStart"
-Cohesion: 0.26
-Nodes (12): TestMeshAddresses(), meshAddresses(), isRefusal(), JoinOnStart(), joinOnStart(), startDir(), TestJoinOnStart(), TestJoinOnStartAsksTheServer() (+4 more)
+### Community 18 - "Node"
+Cohesion: 0.15
+Nodes (12): checkUsable(), ContainerNetwork(), endpoints(), sortPeers(), sortPrefixes(), sortRules(), fam, Node (+4 more)
 
 ### Community 19 - "NodeConfig"
-Cohesion: 0.11
-Nodes (11): dialing, Engine, Result, rxSeen, forHost(), proxied(), Desired(), withDomains() (+3 more)
+Cohesion: 0.09
+Nodes (12): NodeDetail, PeerInfo, dialing, Engine, Result, rxSeen, forHost(), proxied() (+4 more)
 
 ### Community 20 - "Agent (`internal/agent/...`)"
-Cohesion: 0.15
-Nodes (34): fakeRunner, appliedHost(), encodeCalls(), freshHost(), golden(), newFirewall(), policyInfo(), removable() (+26 more)
+Cohesion: 0.19
+Nodes (30): fakeRunner, appliedHost(), encodeCalls(), freshHost(), golden(), newFirewall(), policyInfo(), removable() (+22 more)
 
 ### Community 21 - "listener"
-Cohesion: 0.22
-Nodes (6): dropAll(), certificate(), fits(), readFrame(), listener, Server
+Cohesion: 0.11
+Nodes (13): watchdog, Listen(), ParseAddr(), dropAll(), certificate(), fits(), readFrame(), readHello() (+5 more)
 
 ### Community 22 - "net/netip.Prefix"
-Cohesion: 0.09
-Nodes (27): Routes, NewTable(), compare(), Table, Sync(), NewTable(), luidOf(), NewTable() (+19 more)
+Cohesion: 0.10
+Nodes (21): Routes, compare(), luidOf(), onLink(), TestULAPrefix(), ULAPrefix(), Allocate(), Allocate6() (+13 more)
 
 ### Community 24 - "ns"
-Cohesion: 0.17
+Cohesion: 0.28
 Nodes (16): Coverage, End to end -- `test/e2e`, TestContainerNetworks(), TestDualStack(), deleteNamespaces(), eventually(), newLab(), ns() (+8 more)
 
 ### Community 25 - "`internal/server/api`"
-Cohesion: 0.14
-Nodes (35): `internal/server/api`, cli(), ErrorMessage(), TestAdminKeepalive(), TestJoinIsRateLimitedPerClient(), newReplayCache(), TestReplayCache(), TestReplayCacheRefusesWhenFullOfLiveEntries() (+27 more)
+Cohesion: 0.21
+Nodes (23): cli(), ErrorMessage(), TestAdminKeepalive(), TestIPv6DNSRecords(), TestReportedHostFamilies(), TestMeshAdmin(), TestMeshesStayApart(), TestNodesServiceInAMesh() (+15 more)
 
-### Community 26 - "Host"
-Cohesion: 0.15
-Nodes (4): link, blockingHost, exitHost, Host
+### Community 26 - "log/slog.Logger"
+Cohesion: 0.09
+Nodes (14): Deps, Deps, MeshFirewall, Sysctls, Reset(), New(), logger(), NewUserspace() (+6 more)
 
 ### Community 27 - "Snapshot"
-Cohesion: 0.15
-Nodes (18): `internal/server/versions`, snapNode(), Compare(), describeDNS(), fields(), fingerprint(), keepalive(), names() (+10 more)
-
-### Community 28 - "Name"
 Cohesion: 0.14
-Nodes (15): addrText(), merged(), portText(), services(), Service, mergePorts(), mergeServices(), Ref() (+7 more)
+Nodes (19): `internal/server/versions`, snapNode(), Compare(), describeDNS(), describeSegmentation(), fields(), fingerprint(), keepalive() (+11 more)
+
+### Community 28 - "newClient"
+Cohesion: 0.11
+Nodes (28): Options, Join(), New(), newClient(), sign(), TestAnswersMustBeSigned(), TestConfigHonoursTheETag(), TestErrorsCarryTheCode() (+20 more)
 
 ### Community 29 - "Command reference"
 Cohesion: 0.05
@@ -337,177 +336,173 @@ Nodes (42): Command reference, Contents, meshctl agent join, meshctl agent reset
 Cohesion: 0.11
 Nodes (18): 10. Backups, 11. When the control plane is down, 12. Troubleshooting, 13. Upgrading, 1. Run the control plane (Dokploy), 2. Enroll the hub nodes, 3. Swarm over the mesh, 4. Spokes and exits (+10 more)
 
-### Community 31 - "harness"
-Cohesion: 0.10
-Nodes (4): brokenStream, countingDB, harness, PeerStat
-
 ### Community 32 - "runner"
 Cohesion: 0.10
-Nodes (7): pendingApply, runner, safeApply, kick(), oneLine(), drain(), TestSafeApplyStateMachine()
+Nodes (9): pendingApply, runner, safeApply, kick(), oneLine(), drain(), TestSafeApplyStateMachine(), LocalMesh (+1 more)
 
-### Community 33 - "ui/ui_test.go"
-Cohesion: 0.15
-Nodes (29): The web UI's pages (internal/server/ui), `internal/server/ui`, TestFirewallPages(), TestNodeGroupsOnPages(), TestAccessByGrant(), TestHomeWithoutMeshes(), TestMeshPages(), TestPhonePage() (+21 more)
-
-### Community 34 - "Service"
+### Community 33 - "Policy"
 Cohesion: 0.13
-Nodes (11): Registrar, resolver, Service, Start, stop and remove an agent, Windows (M5, in progress), New(), NewRegistrar(), NewRegistrar() (+3 more)
+Nodes (28): NewPolicy(), NewPolicy(), NewPolicy(), TestBuildBatch(), TestKernelNeedsPrivilege(), Compile(), compile(), dualPolicy() (+20 more)
+
+### Community 34 - "Registrar"
+Cohesion: 0.29
+Nodes (4): Registrar, NewRegistrar(), NewRegistrar(), NewRegistrar()
 
 ### Community 35 - "agent/agent_test.go"
-Cohesion: 0.07
-Nodes (80): rig, enroll(), enroll(), enrollAs(), eventually(), freePort(), joinedTo(), newDir() (+72 more)
+Cohesion: 0.08
+Nodes (80): rig, meshKey(), Run(), enroll(), enrollAs(), eventually(), freePort(), joinedTo() (+72 more)
 
 ### Community 36 - "Agent (`internal/agent/...`)"
 Cohesion: 0.03
-Nodes (126): Agent (`internal/agent/...`), TestOneLine(), TestReportKeepsToTheServersLimits(), TestRestartNeedsAConfig(), pfx(), TestConfigureHasKernelSemantics(), TestDNS(), TestKernelHoldsOneTable() (+118 more)
+Nodes (158): Add a web UI page, The web UI's pages (internal/server/ui), Agent (`internal/agent/...`), `internal/server/ui`, TestIsPublic(), TestOneLine(), TestReportKeepsToTheServersLimits(), TestRestartNeedsAConfig() (+150 more)
 
 ### Community 37 - "`internal/server/auth`"
-Cohesion: 0.12
-Nodes (29): rig, `internal/server/auth`, New(), newRig(), TestAccountChangesEndSessions(), TestAccountManagementValidates(), TestAdminsAndGrants(), TestChangePassword() (+21 more)
+Cohesion: 0.09
+Nodes (40): Config, DB, Params, rig, `internal/server/auth`, New(), newRig(), TestAccountChangesEndSessions() (+32 more)
 
 ### Community 38 - "testing.T"
-Cohesion: 0.09
-Nodes (54): TestAgentRunRuntimeSocket(), passwords(), runWith(), shortDir(), startAdmin(), TestAgentJoinTakesTheTokenFromTheEnvironment(), TestAgentLog(), TestAgentReset() (+46 more)
+Cohesion: 0.06
+Nodes (72): TestAgentRunRuntimeSocket(), passwords(), runWith(), shortDir(), startAdmin(), TestAgentJoinTakesTheTokenFromTheEnvironment(), TestAgentLog(), TestAgentReset() (+64 more)
 
 ### Community 39 - "`internal/proto`"
-Cohesion: 0.05
-Nodes (84): Options, ticketServer, `internal/proto`, Join(), New(), TestJoinIsUnsigned(), testSession(), TestUnreachableAndMalformedAnswers() (+76 more)
+Cohesion: 0.06
+Nodes (59): ticketServer, `internal/proto`, testSession(), newTicketServer(), sessionClient(), TestBye(), TestChallengesAreAnswered(), TestSessionLostAndHello() (+51 more)
 
 ### Community 40 - ".exec"
-Cohesion: 0.05
-Nodes (13): newUUID(), mustAffect(), AgentSession, boolInt(), classify(), HashToken(), NewToken(), changed() (+5 more)
+Cohesion: 0.10
+Nodes (5): newUUID(), boolInt(), classify(), changed(), Session
 
 ### Community 41 - "`internal/server/store`"
 Cohesion: 0.13
-Nodes (50): `internal/server/store`, TestKeyHistory(), TestRestoreKeepsWhatTheNodeBrought(), addMesh(), TestMeshes(), TestNodeIDsAreNeverReused(), TestRecordsStayInTheirMesh(), TestServerSettings() (+42 more)
+Nodes (48): `internal/server/store`, TestKeyHistory(), TestRestoreKeepsWhatTheNodeBrought(), addMesh(), TestMeshes(), TestRecordsStayInTheirMesh(), TestServerSettings(), TestTokenMesh() (+40 more)
 
 ### Community 42 - "Key"
-Cohesion: 0.09
-Nodes (20): Deps, MeshFirewall, peer(), AddrPort(), hexKey(), ParseUAPI(), uapiInt(), compareKeys() (+12 more)
+Cohesion: 0.08
+Nodes (17): link, exitHost, Host, peer(), AddrPort(), hexKey(), ParseUAPI(), uapiInt() (+9 more)
 
 ### Community 43 - "netlinkNet"
-Cohesion: 0.12
-Nodes (13): netlinkNet, blackhole(), dropRoute(), dump(), family(), prefixOf(), TestKernelShapes(), toRule() (+5 more)
+Cohesion: 0.14
+Nodes (9): netlinkNet, blackhole(), dropRoute(), dump(), family(), prefixOf(), TestKernelShapes(), toRule() (+1 more)
 
 ### Community 44 - "Test catalogue"
-Cohesion: 0.15
-Nodes (20): Keys and tokens, Contents, `internal/server/phone`, `internal/tools/vulnjudge`, Shared fixtures -- `internal/testfix`, Test catalogue, Hub(), joinSet() (+12 more)
+Cohesion: 0.21
+Nodes (16): Keys and tokens, `internal/server/phone`, Hub(), joinSet(), NewKey(), Render(), aliceKey(), dualPhone() (+8 more)
 
 ### Community 45 - "planner_test.go"
-Cohesion: 0.05
-Nodes (76): PlanError, Sysctls, Add a topology rule, `internal/server/planner`, containerNetwork(), TestCheckRequested(), TestRangeFor(), Check() (+68 more)
+Cohesion: 0.14
+Nodes (37): Add a topology rule, `internal/server/planner`, TestCheckRequested(), TestRangeFor(), deliver(), deliverAddr(), encode(), firstDiff() (+29 more)
 
 ### Community 46 - "AddrRange"
-Cohesion: 0.20
-Nodes (14): addrs(), contains(), ofFamily(), inRanges(), inRange(), AddrEntry(), AddrRange, LastOf() (+6 more)
+Cohesion: 0.12
+Nodes (20): addrs(), addrText(), contains(), merged(), ofFamily(), portText(), services(), admit() (+12 more)
 
 ### Community 47 - "env"
-Cohesion: 0.10
-Nodes (54): checkMachineIDFile(), dataHelp(), dirMesh(), givenDir(), installedDir(), joinedAt(), joinFlags(), machineIDFlag() (+46 more)
+Cohesion: 0.15
+Nodes (34): checkMachineIDFile(), machineIDFlag(), setupAgentRun(), socketFlags(), newLogger(), parsePrefixes(), wantArgs(), setupDNS() (+26 more)
 
 ### Community 49 - "lab"
-Cohesion: 0.13
-Nodes (5): 5. Day to day, host, lab, inNS(), uapiGet()
+Cohesion: 0.15
+Nodes (3): 5. Day to day, lab, uapiGet()
 
 ### Community 50 - ".query"
-Cohesion: 0.16
-Nodes (5): scanMesh(), scanNode(), scanAll(), AuditEntry, scanner
+Cohesion: 0.18
+Nodes (5): scanMesh(), ContainerName, scanNode(), scanAll(), scanner
 
-### Community 51 - ".settings"
-Cohesion: 0.33
-Nodes (5): meshCIDR(), Domains(), TestDomains(), TestZone(), Zone()
+### Community 51 - "env"
+Cohesion: 0.24
+Nodes (20): dataHelp(), dirMesh(), givenDir(), installedDir(), joinedAt(), joinFlags(), meshDir(), meshFlags() (+12 more)
 
-### Community 52 - "Run"
-Cohesion: 0.07
-Nodes (33): Deps, source, hostname(), meshKey(), Reset(), Run(), TestCleanHostname(), TestOpenRuntime() (+25 more)
+### Community 52 - "serveRuntime"
+Cohesion: 0.20
+Nodes (14): TestOpenRuntime(), Detect(), New(), Sockets(), inspectOf(), serveRuntime(), serveRuntimeOn(), TestDetect() (+6 more)
 
 ### Community 53 - "LocalStatus"
-Cohesion: 0.09
-Nodes (22): Client, Logs, Handler(), logs(), refusal(), laptop(), LocalMesh, LocalStatus (+14 more)
+Cohesion: 0.11
+Nodes (11): laptop(), LocalStatus, dashboardData, fakeAgent, meshRow, peerRow, fakeAgent, JoinResponse (+3 more)
 
 ### Community 54 - "tunnel"
-Cohesion: 0.17
-Nodes (6): syncBuffer, dial(), Client, Route, tunnel, syncBuffer
+Cohesion: 0.15
+Nodes (7): syncBuffer, dial(), Client, Route, Tunnel, tunnel, syncBuffer
 
 ### Community 55 - "RenderSample"
 Cohesion: 0.20
 Nodes (15): SampleParams, Sample, NodeSamples(), docWithSamples(), parseSample(), TestContainersDocSamples(), TestNodeSamples(), TestSampleImage() (+7 more)
 
-### Community 56 - ".Login"
-Cohesion: 0.17
-Nodes (14): Access, Params, Pending, insertUser(), CheckPassword(), DefaultParams(), HashPassword(), TestCheckPasswordNeverEchoesThePassword() (+6 more)
+### Community 56 - "IPNet"
+Cohesion: 0.15
+Nodes (6): Status, One image, two modes, IPNet(), lookup(), kernel, links
 
 ### Community 57 - "Client"
 Cohesion: 0.13
 Nodes (7): Session, apiError(), clip(), Client, NamesResponse, ValidChallenge(), DroppedName
 
 ### Community 58 - "MeshChange"
-Cohesion: 0.22
+Cohesion: 0.21
 Nodes (9): MeshChange, meshChange(), movePolicy(), place(), refKind(), rename(), saveAt(), setSegmentation() (+1 more)
 
 ### Community 59 - "time.Time"
-Cohesion: 0.11
-Nodes (13): replayCache, hitWindow, LockoutError, ago(), serves(), sgt(), CanonicalRequest(), phoneHealth() (+5 more)
+Cohesion: 0.08
+Nodes (18): Failover, hubMove, hubState, replayCache, hitWindow, LockoutError, Exec, ago() (+10 more)
 
 ### Community 60 - "meshDNS"
 Cohesion: 0.22
 Nodes (24): same(), answerOf(), ask(), meshDNS(), newRegistrar(), query(), TestNewZoneRejects(), TestSameRegistration() (+16 more)
 
-### Community 61 - "Of"
-Cohesion: 0.29
-Nodes (4): fakeRuntime, newFakeRuntime(), Container, ContainerName
+### Community 61 - ".queryRow"
+Cohesion: 0.12
+Nodes (4): HashToken(), NewToken(), Machine, Refusal
 
 ### Community 62 - "Sync"
-Cohesion: 0.13
-Nodes (33): Sysctls, NewNet(), TestTeardownFakes(), TestForHostWithoutIPv6(), Gateway(), Guard(), Owned(), parse() (+25 more)
+Cohesion: 0.14
+Nodes (31): Sysctls, NewNet(), TestTeardownFakes(), TestForHostWithoutIPv6(), Gateway(), Guard(), Owned(), parse() (+23 more)
 
 ### Community 63 - ".Apply"
-Cohesion: 0.17
-Nodes (11): applied, Firewall, policy, Runner, atLeast(), exitPolicy(), normalize(), relayPolicy() (+3 more)
+Cohesion: 0.10
+Nodes (15): Firewall, watchingFirewall, applied, Firewall, policy, Firewall, Runner, atLeast() (+7 more)
 
-### Community 64 - "Run"
-Cohesion: 0.09
-Nodes (28): Deps, Route, route, Add an agent API route, NewNodes(), AdminRoutes(), describe(), New() (+20 more)
+### Community 64 - "Agent protocol"
+Cohesion: 0.06
+Nodes (36): Deps, Route, route, Agent protocol, Apply (agent), Container names, Contents, Errors (+28 more)
 
 ### Community 65 - "net/netip.Addr"
 Cohesion: 0.08
-Nodes (27): network, hostAddrs, nameTable, zone, Config and events, TestIsPublic(), gateway(), host() (+19 more)
+Nodes (27): network, hostAddrs, nameTable, zone, Config and events, gateway(), host(), proxy() (+19 more)
 
-### Community 66 - "Deps"
-Cohesion: 0.13
-Nodes (8): Firewall, Rechecker, watchingFirewall, Add an apply step, Firewall, sortRules(), Firewall, FWRule
+### Community 66 - "Extending the code"
+Cohesion: 0.22
+Nodes (6): Rechecker, Add a command, Add a database migration, Add a validator, Add an apply step, Extending the code
 
 ### Community 67 - "UI"
-Cohesion: 0.10
-Nodes (18): asset(), hostOf(), New(), oldest(), validOrNot(), bytesize(), loadPages(), prefsFlash() (+10 more)
+Cohesion: 0.11
+Nodes (17): asset(), hostOf(), New(), oldest(), validOrNot(), bytesize(), loadPages(), prefsFlash() (+9 more)
 
-### Community 68 - "newHarness"
-Cohesion: 0.17
-Nodes (26): adminCall(), TestAdminAddIssuesAToken(), TestAdminAddRefusesBadInput(), TestAdminClientOverTheSocket(), TestAdminContainerMode(), TestAdminErrorCodes(), TestAdminPlanErrorsChangeNothing(), TestAdminSetClearsReferences() (+18 more)
+### Community 68 - "liveness"
+Cohesion: 0.33
+Nodes (6): live, liveness(), PeerAlive(), PeerSeen(), quietLimit(), TestPeerAlive()
 
 ### Community 70 - "Security"
-Cohesion: 0.13
-Nodes (15): A node's agent as a Swarm service, Changes a node asks for, Container-mode agent, Contents, DNS, Interfaces the agent did not create, Security, Several meshes on one host (+7 more)
+Cohesion: 0.15
+Nodes (13): A node's agent as a Swarm service, Changes a node asks for, Contents, DNS, Interfaces the agent did not create, Security, Several meshes on one host, TCP fallback (internal/agent/relay) (+5 more)
 
 ### Community 71 - "fetchwintun/main_test.go"
-Cohesion: 0.06
-Nodes (31): `internal/fsutil`, `internal/tools/fetchwintun`, NewUserspace(), Ensure(), Pin, install(), Sum(), renameRetrying() (+23 more)
+Cohesion: 0.07
+Nodes (29): `internal/fsutil`, `internal/tools/fetchwintun`, NewUserspace(), Ensure(), Pin, install(), Sum(), renameRetrying() (+21 more)
 
 ### Community 72 - "embed.go"
 Cohesion: 0.41
 Nodes (10): ComposeControl(), InstallParams, RenderInstall(), RenderInstallPS1(), renderPS1(), RenderReinstall(), RenderReinstallPS1(), renderShell() (+2 more)
 
 ### Community 73 - "rulesFor"
-Cohesion: 0.18
-Nodes (18): nrpt, nrptRule, desired(), domainName(), fromRules(), keyPart(), nrptKey(), ownedKey() (+10 more)
+Cohesion: 0.14
+Nodes (21): Domain, fakeRegistrar, nrpt, nrptRule, Registration, desired(), domainName(), fromRules() (+13 more)
 
 ### Community 74 - "meshctl/docs_test.go"
-Cohesion: 0.17
-Nodes (17): cell(), envDoc(), renderCommands(), sentence(), startFlag(), TestCommandsDoc(), TestContainersDocNamesRealVariables(), TestEveryCommandHasHelp() (+9 more)
+Cohesion: 0.15
+Nodes (21): argSynopsis(), flagName(), newFlags(), parseArgs(), parseFlags(), printFlags(), setupVersion(), shownDefault() (+13 more)
 
 ### Community 75 - "Hub"
-Cohesion: 0.12
-Nodes (10): Change, Hub, Reconciler, Result, subscription, logger(), NewUserspace(), NewReconciler() (+2 more)
+Cohesion: 0.17
+Nodes (4): Hub, subscription, blockingHost, NewReconciler()
 
 ### Community 76 - "Containers"
 Cohesion: 0.14
@@ -518,140 +513,128 @@ Cohesion: 0.15
 Nodes (9): Policy, mutate(), Desired(), Policy, Route, Rule, Sync(), TestSyncWithoutIPv6PolicyRouting() (+1 more)
 
 ### Community 78 - "key"
-Cohesion: 0.17
-Nodes (17): intervalElems(), TestIntervalElems(), getAnswer(), hexOf(), pfxs(), TestParseUAPI(), TestParseUAPIRejectsMalformedValues(), TestUAPISetGolden() (+9 more)
+Cohesion: 0.22
+Nodes (16): getAnswer(), hexOf(), pfxs(), TestParseUAPI(), TestParseUAPIRejectsMalformedValues(), TestUAPISetGolden(), uapiChange(), Desired() (+8 more)
 
 ### Community 79 - "netlinkPolicy"
 Cohesion: 0.19
 Nodes (8): Family, netlinkPolicy, SlotOf(), dump(), family(), owned(), toRoute(), toRule()
 
 ### Community 80 - "resolved"
+Cohesion: 0.35
+Nodes (4): linkDomain, resolved, classify(), foreignNetns()
+
+### Community 81 - "store.Segmentation"
 Cohesion: 0.22
-Nodes (7): Domain, fakeRegistrar, linkDomain, Registration, resolved, classify(), foreignNetns()
+Nodes (5): segDoc, policyNames(), ReadSegmentation(), SegGroup, SegObject
 
-### Community 81 - "PublishNames"
-Cohesion: 0.18
-Nodes (8): compareAddr(), containerAddr(), notContainerAddr(), PublishNames(), TestContainerAddr(), TestPublishNames(), ContainerName, DNSRecord
-
-### Community 82 - "Agent protocol"
-Cohesion: 0.15
-Nodes (13): Agent protocol, Apply (agent), Container names, Contents, Errors, Join, Local API, Mesh view (+5 more)
+### Community 82 - "TestDefaultSocket"
+Cohesion: 0.31
+Nodes (9): TestDefaultSocket(), listenPipe(), pipeName(), servePipe(), TestPipeIsForAdministratorsOnly(), TestStatusOverAPipe(), waitPipe(), PipePath() (+1 more)
 
 ### Community 83 - "`deploy`"
 Cohesion: 0.27
 Nodes (15): TestInstallChangesOnlyTheMarkers(), TestInstallGolden(), TestInstallParses(), TestInstallPS1Parses(), TestInstallRefusesHostileValues(), testParams(), TestPS1ScriptsCheckTheirVariables(), TestPS1ScriptsKeepToTheirBlock() (+7 more)
 
-### Community 84 - "ruleRows"
-Cohesion: 0.12
-Nodes (15): newPolicyForm(), readPolicyForm(), readZoneForm(), ruleRows(), title(), dayBox, policiesView, policyForm (+7 more)
+### Community 84 - ".renderPolicies"
+Cohesion: 0.09
+Nodes (26): anyText(), listOf(), listText(), newPolicyForm(), objectRows(), readPolicyForm(), readZoneForm(), ruleRows() (+18 more)
 
 ### Community 85 - "Extending the code"
-Cohesion: 0.20
-Nodes (10): Add a command, Add a database migration, Add a validator, Contents, Dev script tasks, Developer guide, Extending the code, Goldens (+2 more)
+Cohesion: 0.22
+Nodes (8): Contents, Dev script tasks, Developer guide, Goldens, Releases, Toolchain, build(), nftBatch
 
-### Community 86 - "DNS"
-Cohesion: 0.14
-Nodes (5): nameServer, DNS, DNS, Want, MeshName
+### Community 86 - "Service"
+Cohesion: 0.08
+Nodes (12): nameServer, DNS, resolver, Service, Start, stop and remove an agent, DNS, Want, bindBoth() (+4 more)
 
 ### Community 87 - "File"
-Cohesion: 0.18
-Nodes (9): agentLog(), main(), ttyPassword(), OpenFile(), lockFile(), unlockFile(), lockFile(), unlockFile() (+1 more)
+Cohesion: 0.09
+Nodes (19): agentLog(), TestPrintEnrollmentInTheLocalZone(), dnsLine(), printExit(), main(), printMesh(), printChange(), printEnrollment() (+11 more)
 
 ### Community 88 - ".Restore"
-Cohesion: 0.14
-Nodes (15): TestReconcilerVersionsOnlyRealChanges(), TestMeshesAreApart(), ownKeepalive(), DefaultPolicy(), joinList(), testSegmentation(), TestSegmentationRoundTrip(), TestSegmentationValidate() (+7 more)
+Cohesion: 0.11
+Nodes (19): TestMeshesAreApart(), TestNodeIDsAreNeverReused(), ownKeepalive(), DNSRecord, DefaultPolicy(), joinList(), splitList(), TestRestoreOfASnapshotWithFirewallRules() (+11 more)
 
 ### Community 89 - "archtest.go"
-Cohesion: 0.23
-Nodes (11): Rule, Violation, Packages, and which way they may import, `internal/archtest`, Check(), importsOf(), ModuleRoot(), TestCheckerCatchesViolations() (+3 more)
+Cohesion: 0.18
+Nodes (14): Rule, Violation, Contents, `internal/archtest`, `internal/tools/vulnjudge`, Shared fixtures -- `internal/testfix`, Test catalogue, Check() (+6 more)
 
 ### Community 90 - "7. Agent"
 Cohesion: 0.25
 Nodes (8): 7.1 WireGuard backend, 7.2 Routes, 7.3 Exit switching (spokes), 7.4 DNS, 7.5 Firewall rendering, 7.6 Local UI, 7.7 Platform packaging, 7. Agent
 
+### Community 91 - "Table"
+Cohesion: 0.36
+Nodes (5): NewTable(), Table, Sync(), NewTable(), NewTable()
+
 ### Community 92 - "exprs"
-Cohesion: 0.18
-Nodes (7): build(), exprs(), ifname(), intervalAddrElems(), TestExprs(), nftBatch, nftOp
+Cohesion: 0.21
+Nodes (6): exprs(), ifname(), intervalAddrElems(), intervalElems(), TestExprs(), nftOp
 
-### Community 93 - "Runtime"
-Cohesion: 0.31
-Nodes (3): clip(), meshFilter(), Runtime
-
-### Community 95 - "New"
-Cohesion: 0.24
-Nodes (5): DB, New(), sameOrigin(), Deps, handler
+### Community 95 - "Tx"
+Cohesion: 0.07
+Nodes (26): AdminClient, Change, MeshAddRequest, MeshInfo, MeshList, meshSpace, MeshUpdate, Result (+18 more)
 
 ### Community 96 - ".file"
-Cohesion: 0.15
-Nodes (4): bodyMessage(), Pinned, SignedBody, refusalMessage()
+Cohesion: 0.09
+Nodes (8): TestEnrollmentRoundTrip(), Pinned, SignedBody, ParseConfigKey(), refusalMessage(), TestParseConfigKey(), JoinRecord, Local
 
 ### Community 97 - "Store"
-Cohesion: 0.09
-Nodes (17): watchdog, segDoc, readHello(), policyNames(), ReadSegmentation(), TestMigrationMakesMeshOne(), LegacySegmentation(), splitList() (+9 more)
+Cohesion: 0.29
+Nodes (8): TestMigrationMakesMeshOne(), LegacySegmentation(), insertAt5(), openAt(), TestMigrationRenamesServerToHub(), TestMigrationTurnsRulesIntoPolicies(), Store, FirewallRule
 
 ### Community 98 - "userspace"
-Cohesion: 0.06
-Nodes (14): Status, One image, two modes, Holder(), adapterPart(), adapterSlot(), lookup(), NewUserspace(), adapterGUID() (+6 more)
-
-### Community 100 - ".SecondFactor"
-Cohesion: 0.24
-Nodes (6): failures, Lockout, fullExpiry(), record(), matchStep(), TestMatchStepAllowsOneStepOfSkew()
-
-### Community 101 - ".BeginEnrollment"
-Cohesion: 0.31
-Nodes (4): Sealer, aad(), newTOTPKey(), TestNewTOTPKeyRebuildsAStoredSecret()
+Cohesion: 0.10
+Nodes (6): adapterPart(), NewUserspace(), adapterGUID(), defaultInterface(), Link, userspace
 
 ### Community 102 - "meshctl/main.go"
-Cohesion: 0.13
-Nodes (27): agentCommands(), argSynopsis(), commands(), flagName(), newFlags(), parseArgs(), parseFlags(), printFlags() (+19 more)
+Cohesion: 0.18
+Nodes (19): agentCommands(), commands(), firewallCommands(), healthCommands(), find(), isHelp(), printUsage(), run() (+11 more)
 
 ### Community 103 - "state_test.go"
-Cohesion: 0.07
-Nodes (41): newClient(), sign(), TestAnswersMustBeSigned(), TestConfigHonoursTheETag(), TestErrorsCarryTheCode(), TestEventsRefusesAnythingButAStream(), TestMeshIsCheckedBeforeUse(), TestNamesRoundTrip() (+33 more)
+Cohesion: 0.06
+Nodes (50): enroll(), source, hostname(), TestCleanHostname(), TestJoin(), TestJoinValidatesBeforeCallingTheServer(), TestMeshAddresses(), clean() (+42 more)
 
-### Community 104 - "newEmptyRig"
-Cohesion: 0.22
-Nodes (9): group(), code(), cookieOf(), newEmptyRig(), TestEnrolmentQRCodeIsAPNG(), TestFirstAdminFromTheWeb(), TestHelpers(), TestSignInFlow() (+1 more)
-
-### Community 105 - "time.Duration"
-Cohesion: 0.15
-Nodes (7): Failover, hubMove, hubState, waitApplied(), Exec, TestFailoverRun(), TestJudgeHubs()
+### Community 105 - "mustAffect"
+Cohesion: 0.14
+Nodes (3): mustAffect(), StatusUpdate, Tx
 
 ### Community 106 - "Service"
-Cohesion: 0.13
-Nodes (11): Config, DB, resetTOTP(), Service, keepAdmin(), load(), session(), hashCookie() (+3 more)
+Cohesion: 0.07
+Nodes (25): Access, failures, Lockout, Pending, Sealer, resetTOTP(), fullExpiry(), Service (+17 more)
 
 ### Community 108 - "errorf"
-Cohesion: 0.04
-Nodes (75): Actor, AdminClient, Enrollment, IPv6Request, IPv6View, MeshAddRequest, MeshInfo, MeshList (+67 more)
+Cohesion: 0.07
+Nodes (46): Actor, Enrollment, MeshSetRequest, NodeChange, NodeInfo, NodeList, PhoneProfile, segLiteral (+38 more)
 
 ### Community 109 - "samples_test.go"
 Cohesion: 0.30
 Nodes (12): block, checkComposeSample(), checkKubeSample(), checkRunSample(), checkStackSample(), dig(), docBlocks(), mountsMachineID() (+4 more)
 
-### Community 110 - "loadMigrations"
+### Community 110 - "Health"
 Cohesion: 0.33
-Nodes (3): loadMigrations(), TestLoadMigrationsValidatesNames(), migration
+Nodes (6): CopyInfo, CopyLine(), Health(), phoneHealth(), SharesLine(), TestDashboardHealth()
 
 ### Community 111 - "NameSet"
-Cohesion: 0.33
-Nodes (6): DNSEntry, NameEntry, NameSet, DNSView, dnsData, recordForm
+Cohesion: 0.22
+Nodes (10): DNSEntry, NameEntry, NameSet, compareAddr(), LoadNames(), PublishNames(), TestPublishNames(), DNSView (+2 more)
 
 ### Community 112 - "Rollback"
 Cohesion: 0.33
 Nodes (6): statusDetail, TestStatusReportValidate(), validStatus(), sameRollback(), Rollback, StatusReport
 
-### Community 113 - "NodeInfo"
-Cohesion: 0.17
-Nodes (12): ContainerNetwork, CopyInfo, NodeDetail, NodeInfo, NodeList, PhoneProfile, addresses(), heard() (+4 more)
+### Community 113 - "planner.Input"
+Cohesion: 0.09
+Nodes (31): ContainerNetwork, PlanError, containerNetwork(), activeAt(), zoneOf(), containers6(), Check(), checkContainers() (+23 more)
 
-### Community 114 - "fail"
-Cohesion: 0.14
-Nodes (25): RecordRequest, check(), ParseRole(), validateMeshNames(), newNode(), validateSet(), settingInt(), ToSnapshot() (+17 more)
+### Community 114 - "route"
+Cohesion: 0.53
+Nodes (3): index(), route(), netlinkTable
 
-### Community 115 - "net/netip.AddrPort"
-Cohesion: 0.14
-Nodes (14): bindBoth(), bindPair(), Listen(), dial(), isPipe(), Listen(), listenPipe(), listenSocket() (+6 more)
+### Community 115 - "net.Listener"
+Cohesion: 0.38
+Nodes (5): Listen(), dial(), isPipe(), Listen(), listenSocket()
 
 ### Community 116 - "6. Control plane"
 Cohesion: 0.40
@@ -663,83 +646,67 @@ Nodes (5): 8.1 Storage, 8.2 Data model, 8.3 Web UI, 8.4 Authentication, 8. Serve
 
 ### Community 119 - "Diff"
 Cohesion: 0.29
-Nodes (6): versionData, versionRow, versionsData, Diff, FieldChange, NodeDiff
+Nodes (5): versionData, versionRow, versionsData, FieldChange, NodeDiff
 
 ### Community 120 - "forms.js"
 Cohesion: 0.60
 Nodes (5): holds(), update(), updateAll(), valueOf(), wanted()
 
 ### Community 121 - "`internal/server` and `internal/server/export`"
-Cohesion: 0.10
-Nodes (36): `internal/server` and `internal/server/export`, Document, FromSnapshot(), Read(), dualSnapshot(), legacy(), snapshot(), TestDualStackExport() (+28 more)
+Cohesion: 0.06
+Nodes (52): `internal/server` and `internal/server/export`, stream, Document, NewNodes(), FromSnapshot(), Read(), dualSnapshot(), legacy() (+44 more)
 
 ### Community 122 - "contents_test.go"
 Cohesion: 0.57
 Nodes (6): docFiles(), heading(), slug(), TestDocsOpenWithContents(), TestWithContents(), withContents()
 
 ### Community 124 - "context.Context"
-Cohesion: 0.12
-Nodes (9): NodeAddRequest, NodeSetRequest, SegmentView, ZoneView, Source, RunWindowsService(), AdminClient, nodePath() (+1 more)
+Cohesion: 0.05
+Nodes (27): IPv6Request, IPv6View, NodeAddRequest, NodeSetRequest, ReachRequest, SegmentView, ZoneView, waitApplied() (+19 more)
 
 ### Community 125 - "otherPolicy"
 Cohesion: 0.14
 Nodes (4): IPv6Host, otherPolicy, Sysctl, V6Support
 
-### Community 127 - "toAPIError"
-Cohesion: 0.40
-Nodes (4): apiError, toAPIError(), TestPlanErrorListsTheProblems(), TestRollbackIsANewVersion()
-
 ### Community 128 - "rig"
-Cohesion: 0.15
-Nodes (5): capped, clip(), Ring, rig, syncBuffer
-
-### Community 129 - "printStatus"
-Cohesion: 0.40
-Nodes (5): dnsLine(), setupDNS(), ago(), bytesize(), printStatus()
+Cohesion: 0.13
+Nodes (7): fakeRuntime, clip(), Ring, Container, ContainerName, NamesRequest, rig
 
 ### Community 130 - "Slot"
-Cohesion: 0.15
-Nodes (9): Priorities(), TestSlotOf(), NewKernel(), NewKernel(), SysctlKeys(), Slot, InterfaceSlot(), TestInterfaceSlot() (+1 more)
+Cohesion: 0.11
+Nodes (16): Pipe(), Holder(), Priorities(), Taken(), TestHolder(), TestSlotOf(), NewKernel(), NewKernel() (+8 more)
 
 ### Community 132 - "CLAUDE.md"
 Cohesion: 0.33
-Nodes (5): Determinism and goldens, graphify, Style, What this repo is, You do not run the gates
+Nodes (5): graphify, Packages, and which way they may import, Style, What this repo is, You do not run the gates
 
 ### Community 133 - "NewHub"
-Cohesion: 0.33
-Nodes (7): NewHub(), closed(), TestHubDeliversChallenges(), TestHubLatestWins(), TestHubNudgesEveryStream(), TestHubReplacesKicksAndCloses(), TestNamesEndpoint()
+Cohesion: 0.40
+Nodes (6): NewHub(), closed(), TestHubDeliversChallenges(), TestHubLatestWins(), TestHubNudgesEveryStream(), TestHubReplacesKicksAndCloses()
 
 ### Community 134 - "policy.Ruleset"
-Cohesion: 0.11
-Nodes (7): Kernel, conn(), Chain, Enforcer, Kernel, nftKernel, noKernel
-
-### Community 140 - "ReachResult"
-Cohesion: 0.67
-Nodes (3): matrixCell, matrixRow, reachView
+Cohesion: 0.15
+Nodes (4): Kernel, Enforcer, Kernel, noKernel
 
 ### Community 142 - ".nodeView"
-Cohesion: 0.18
-Nodes (10): Health(), SharesLine(), ago(), bytesize(), phoneState(), dashboardData, nodeForm, nodeRow (+2 more)
+Cohesion: 0.25
+Nodes (6): phoneState(), dashboardData, nodeForm, nodeRow, nodesData, peerSeen
 
-### Community 145 - "objectRows"
-Cohesion: 0.50
-Nodes (4): objectRows(), objectForm, objectRow, objectsView
+### Community 144 - "rig"
+Cohesion: 0.12
+Nodes (6): capped, code(), syncBuffer, Clock, faultyDB, rig
+
+### Community 145 - "Container-mode agent"
+Cohesion: 0.67
+Nodes (3): Container-mode agent, CheckServerDomains(), TestCheckServerDomains()
 
 ### Community 148 - "meshctl"
 Cohesion: 0.29
 Nodes (7): Building, Contents, Documentation, How it fits together, meshctl, Quick start, Status
 
-### Community 151 - "TestPageGoldens"
-Cohesion: 0.20
-Nodes (11): Add a web UI page, tabsIn(), dnsState(), newRenderer(), golden(), TestEveryPageRenders(), TestFavicon(), TestFormsShowWhatApplies() (+3 more)
-
-### Community 152 - "newQR"
-Cohesion: 0.50
-Nodes (4): newQR(), TestQRCode(), phoneData, qrCode
-
-### Community 154 - "ValidSecret"
-Cohesion: 0.40
-Nodes (3): ValidSecret(), HelloRequest, HelloResponse
+### Community 151 - "newReplayCache"
+Cohesion: 0.67
+Nodes (3): newReplayCache(), TestReplayCache(), TestReplayCacheRefusesWhenFullOfLiveEntries()
 
 ### Community 158 - "copy"
 Cohesion: 0.70
@@ -747,23 +714,23 @@ Nodes (4): add(), copy(), done(), select()
 
 ## Knowledge Gaps
 - **2 isolated node(s):** `github.com/hafio/vpn-mesh-utility`, `NO_COLOR`
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 423 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **28 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 427 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **34 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Command reference` connect `Command reference` to `README.md`, `meshctl/docs_test.go`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Why does `17. Amendments` connect `ExitRouter` to `Slot`, `Name`, `meshctl — Design Spec`, `state_test.go`, `samples_test.go`, `ui`, `env`, `RenderSample`, `.Restore`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Are the 311 inferred relationships involving `Agent (`internal/agent/...`)` (e.g. with `.SetFail()` and `TestCleanHostname()`) actually correct?**
   _`Agent (`internal/agent/...`)` has 311 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `github.com/hafio/vpn-mesh-utility`, `NO_COLOR` to the rest of the system?**
   _2 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `ui/ui_test.go` be split into smaller, more focused modules?**
-  _Cohesion score 0.07936746987951807 - nodes in this community are weakly interconnected._
-- **Why does `TestCommandsDoc()` connect `meshctl/docs_test.go` to `Agent (`internal/agent/...`)`, `Command reference`, `testing.T`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
-- **Should `WGKey` be split into smaller, more focused modules?**
-  _Cohesion score 0.11918367346938775 - nodes in this community are weakly interconnected._
-- **Why does `lab` connect `lab` to `ui/ui_test.go`, `stream`, `Agent (`internal/agent/...`)`, `time.Duration`, `ns`?**
+  _Cohesion score 0.07924998001621542 - nodes in this community are weakly interconnected._
+- **Why does `meshctl — Design Spec` connect `meshctl — Design Spec` to `README.md`, `6. Control plane`, `8. Server`, `7. Agent`, `ExitRouter`?**
   _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Should `WGKey` be split into smaller, more focused modules?**
+  _Cohesion score 0.11085972850678733 - nodes in this community are weakly interconnected._
+- **Why does `Agent (`internal/agent/...`)` connect `Agent (`internal/agent/...`)` to `WGKey`, `Slot`, `relay_test.go`, `Agent (`internal/agent/...`)`, `newClient`, `runner`, `Policy`, `agent/agent_test.go`, `testing.T`, ``internal/proto``, `Key`, `serveRuntime`, `time.Time`, `meshDNS`, `Sync`, `rulesFor`, `key`, `TestDefaultSocket`, `archtest.go`, `exprs`, `.file`, `state_test.go`?**
+  _High betweenness centrality (0.016) - this node is a cross-community bridge._

@@ -196,7 +196,7 @@ func TestNodePhone(t *testing.T) {
 	if code, out, _ = runArgs("node", "list", "--data", data); code != exitOK || !strings.Contains(out, "profile current") {
 		t.Fatalf("list: %d\n%s", code, out)
 	}
-	if code, out, _ = runArgs("node", "show", "phone", "--data", data); code != exitOK || !strings.Contains(out, "last handshake") {
+	if code, out, _ = runArgs("node", "show", "phone", "--data", data); code != exitOK || !strings.Contains(out, "\nseen ") || !strings.Contains(out, "never") {
 		t.Fatalf("show: %d\n%s", code, out)
 	}
 	if code, _, errOut = runArgs("node", "phone", "vps-1", "--data", data); code != exitFailure || !strings.Contains(errOut, "only phones") {
@@ -710,6 +710,17 @@ func TestBytesize(t *testing.T) {
 		if got := bytesize(n); got != want {
 			t.Errorf("bytesize(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// A node whose agent stopped reporting is dead (amendment A59); one that
+// never reported is not.
+func TestNodeStateDead(t *testing.T) {
+	if got := nodeState(api.NodeInfo{Role: "spoke", Enrolled: true, LastSeen: 1}); got != "dead" {
+		t.Errorf("a silent node = %q", got)
+	}
+	if got := nodeState(api.NodeInfo{Role: "spoke", Enrolled: true}); got != "joined, no heartbeat" {
+		t.Errorf("a node never heard from = %q", got)
 	}
 }
 
