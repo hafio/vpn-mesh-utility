@@ -152,10 +152,6 @@ type Deps struct {
 	// NamesSettle is how long the names wait for the runtime to settle
 	// after a change; zero means 1 s.
 	NamesSettle time.Duration
-	// EndpointRetry is how long a server's endpoint may go without a first
-	// handshake before the agent dials the server's other one (M8); zero
-	// means 45 s.
-	EndpointRetry time.Duration
 	// MachineIDFile holds the host's machine id (amendment A50); empty
 	// reads the platform's (hostid.Read). MachineID replaces the read
 	// (tests).
@@ -647,8 +643,7 @@ func (d *Deps) onHost(dir *state.Dir, enr state.Enrollment) (wg.Host, string, fu
 // engine is the apply engine on host, with d's seams (onHost).
 func (d *Deps) engine(host wg.Host, slot proto.Slot, key wg.Key) *apply.Engine {
 	return apply.New(apply.Deps{Host: host, Routes: d.Routes, Exit: d.Exit, Sysctl: d.Sysctl, MeshFirewall: d.MeshFirewall,
-		Firewall: d.Firewall, DNS: d.DNS, Containers: d.Containers, Slot: slot, Iface: slot.Interface(), Key: key, Log: d.Log, Now: d.Now,
-		EndpointRetry: d.EndpointRetry})
+		Firewall: d.Firewall, DNS: d.DNS, Containers: d.Containers, Slot: slot, Iface: slot.Interface(), Key: key, Log: d.Log, Now: d.Now})
 }
 
 // Reset takes off the host everything the agent of the data dir's node made
@@ -1249,8 +1244,9 @@ func (r *runner) statusLoop(ctx context.Context) {
 			every = hb
 			t.Reset(every)
 		}
-		// A server that stopped answering on one endpoint is tried on its
-		// other (M8), at every heartbeat, whether the server answers or not.
+		// A hub that sends nothing on one endpoint is tried on its other (M8,
+		// amendment A59), at every heartbeat, whether the server answers or
+		// not; the same call samples what each peer sent.
 		if moved, err := r.engine.Failover(); err != nil {
 			r.log.Warn("endpoint failover", "err", err)
 		} else if len(moved) > 0 {

@@ -284,6 +284,12 @@ between hubs and phone profiles have none. Both fields are absent while no hub o
 fallback, so those configs hash as before; an agent older than A57 decodes a config with them but
 hashes it without them, so it shows as applying until it is upgraded.
 
+**Hub keepalive** (amendment A59). A hub's and a spoke's config ends with `hub_keepalive`, the
+mesh's keepalive in seconds: every hub sends each of its peers but phones a packet at least this
+often (their peers carry it as `keepalive`), so a hub the agent hears nothing from for two of them
+is dead (endpoint failover, below). A phone's profile has none, and a control plane before A59
+sends none.
+
 Its `dns` section (hubs and spokes; spec S7.4, amendment A12) is the whole mesh zone: `records`
 holds one name per enrolled, enabled node and the custom records (an alias of a node that is not
 on the mesh is left out), sorted by name; `upstream` is the operator's resolvers in their order;
@@ -296,7 +302,7 @@ in the mesh zone, one rule that accepts everything from the mesh CIDR (`proto` `
 amendment A43): what crosses is the `policy`'s to decide (`note` says where a rule comes from; it
 never reaches firewall-cmd).
 
-A hub's `policy` (amendment A43, the last field of its config; no other node has one) is the
+A hub's `policy` (amendment A43; no other node has one) is the
 mesh firewall: `mesh` (the mesh CIDR) and `rules` in order. A rule has a `name` (display only:
 `system: ping`, `policy: <name>`, `zone: <name>`), `from` and `to` (addresses, networks and ranges
 in canonical form, sorted and merged; absent is any), `services` (each a `proto` -- `tcp`, `udp`
@@ -349,7 +355,10 @@ that swallow streams (amendment A16), and fetch the mesh view after every new co
 
 `POST /api/v1/agent/status` carries the applied version and hash, the agent version, the
 WireGuard backend in use (`kernel` or `userspace`), per-peer `last_handshake`, `rx_bytes`,
-`tx_bytes` and `endpoint`, the last errors, the degraded steps, any rollback and `dns`: `on` (the
+`tx_bytes`, `endpoint` and `rx_age` (amendment A59: how many seconds ago the agent last received
+a packet from the peer, as its samples of `rx_bytes` at each heartbeat see it; absent until they
+have seen it change; at most ten years; an age, not a time, so the server stores it as a time on
+its own clock, `peer_status.last_rx`, whatever the node's clock says), the last errors, the degraded steps, any rollback and `dns`: `on` (the
 host sends .mesh lookups to the node's resolver), `off` (`meshctl dns off` on the node) or
 `unavailable` (the resolver answers on the mesh IP, but there is no systemd-resolved to register
 with), and `families`, the address families the host can use (`ipv4`, `ipv6`; absent when the
@@ -426,8 +435,9 @@ nodes get a `config` event. A change that would make the plan invalid is refused
 `conflict`, listing the problems) and nothing is written.
 
 Relay failover (amendment A40) writes through the reconciler too, as actor `system`:
-`relay.failover` when a hub's heartbeat is older than `--hub-down-after` and no node reported a
-handshake with it for 1.5 times that, `relay.restore` once its heartbeat has been steady for 2.5
+`relay.failover` when a hub's heartbeat is older than `--hub-down-after` and no node reported
+hearing from it -- a packet received from it (`rx_age`, amendment A59) or, from an older agent, a
+handshake with it -- for 1.5 times that, `relay.restore` once its heartbeat has been steady for 2.5
 times that. The down mark (`nodes.down_since`) is operational state, never in a snapshot; the
 planner then relays each pair of spokes that used the hub through the other spoke's hub, else the
 default hub, else the lowest-id hub that is up. A phone keeps its hub.
@@ -572,14 +582,17 @@ as some NAS kernels built without IPV6_MULTIPLE_TABLES do) has no IPv6 rules to 
 handles IPv4 alone, and with an exit on it is degraded (`exit`), not fatal, since IPv6 can then
 neither go through the exit nor be held back (amendment A45).
 
-**Endpoint failover** (M8). A hub peer may come with a `fallback` endpoint in the other
-family. At every heartbeat the agent looks at each peer it keeps alive (a spoke's hubs) that
-has one: when the endpoint it dials has had no handshake for 3 minutes, or none at all 45 seconds
-after it was set (`agent run --endpoint-retry`, 5s to 5m), the agent dials the other one instead,
-and back the same way; a re-apply keeps the choice until a config gives the peer other endpoints.
-A laptop on an IPv4-only network thus reaches a hub over IPv4, one behind IPv6-only access
-over IPv6, without a setting. Hub to hub tunnels are idle between packets, so they are not
-judged; the planner gives them the endpoint of the first family both hubs have.
+**Endpoint failover** (M8, amendment A59). A hub peer may come with a `fallback` endpoint in the
+other family. At every heartbeat the agent samples each peer's received bytes and looks at each
+peer it keeps alive (a spoke's hubs, a hub's other hubs) that has one: when it has received
+nothing from the hub for two keepalives -- the config's `hub_keepalive`, or the node's own toward
+the hub when that is longer, since its first packet on a new endpoint may wait for it; a second
+less, for the heartbeats' timing; 39 s at the default 20 s -- counted from the last packet or
+from when the endpoint was set, the agent dials the other one instead, and back the same way; a
+re-apply keeps the choice until a config gives the peer other endpoints. A config without
+`hub_keepalive` comes from a control plane whose hubs send no keepalive and answer only at their
+handshakes, every two minutes: the agent then waits 3 minutes. A laptop on an IPv4-only network
+thus reaches a hub over IPv4, one behind IPv6-only access over IPv6, without a setting.
 
 **Safe apply** (hub nodes, spec S6.4, amendment A15): a config the server pushes over a
 previous one is applied at once and written to `config.pending.json`; `config.json` stays the last

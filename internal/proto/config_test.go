@@ -100,6 +100,9 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 	offering.Interface.TCPPort = 8443
 	reaching := testfix.SpokeConfig("")
 	reaching.Peers[0].TCPPort = 8443
+	// The mesh's keepalive, which every hub sends (amendment A59).
+	kept := testfix.SpokeConfig("")
+	kept.HubKeepalive = proto.DefaultKeepalive
 	for name, c := range map[string]proto.NodeConfig{
 		"golden":                     goldenConfig(),
 		"testfix server":             testfix.ServerConfig(),
@@ -115,6 +118,7 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 		"containers with IPv6":       withContainers6(),
 		"server offering tcp":        offering,
 		"spoke with a tcp fallback":  reaching,
+		"spoke with hub keepalive":   kept,
 	} {
 		c := c
 		if err := c.Validate(); err != nil {
@@ -168,6 +172,7 @@ func TestValidateRejects(t *testing.T) {
 		{"endpoint hostname", func(c *proto.NodeConfig) { c.Peers[0].Endpoint = "evil.example.com:51820" }, "endpoint"},
 		{"bad key", func(c *proto.NodeConfig) { c.Peers[0].PublicKey = "not-a-key" }, "public_key"},
 		{"keepalive too long", func(c *proto.NodeConfig) { c.Peers[0].Keepalive = 86400 }, "keepalive"},
+		{"hub keepalive too long", func(c *proto.NodeConfig) { c.HubKeepalive = 3601 }, "hub_keepalive"},
 		{"exit via stranger", func(c *proto.NodeConfig) { c.Exit = &proto.Exit{Via: "vps-9"} }, "not a peer"},
 		{"exit via peer without default", func(c *proto.NodeConfig) { c.Exit = &proto.Exit{Via: c.Peers[0].Name} }, "neither 0.0.0.0/0 nor ::/0"},
 		{"no address", func(c *proto.NodeConfig) { c.Interface.Address = "" }, "neither an IPv4 nor an IPv6 mesh address"},

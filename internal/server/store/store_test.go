@@ -77,8 +77,8 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if v != 15 {
-			t.Errorf("schema version = %d, want 15", v)
+		if v != 16 {
+			t.Errorf("schema version = %d, want 16", v)
 		}
 		cidr, err := t2.Setting(SettingMeshCIDR)
 		if err != nil {
@@ -370,8 +370,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	defer s2.Close()
 	tx(t, s2, func(t2 *MeshTx) error {
 		v, err := t2.SchemaVersion()
-		if v != 15 {
-			t.Errorf("schema version after reopen = %d, want 15", v)
+		if v != 16 {
+			t.Errorf("schema version after reopen = %d, want 16", v)
 		}
 		return err
 	})
@@ -1003,6 +1003,39 @@ func TestPhoneState(t *testing.T) {
 		}
 		if err := t2.SetApplied(999, "", 0); !errors.Is(err, ErrNotFound) {
 			t.Errorf("SetApplied for a missing node = %v, want ErrNotFound", err)
+		}
+		return nil
+	})
+}
+
+// What the nodes heard from a peer (amendment A59) is the latest packet
+// received from it or handshake with it, whichever any node reported; the
+// packet is kept with the rest of the report.
+func TestLastHeardFrom(t *testing.T) {
+	s, _, _ := openTest(t)
+	nodes := insertTopology(t, s)
+	vps1, vps2, nas := nodes["vps-1"], nodes["vps-2"], nodes["nas"]
+	beat := func(from Node, p PeerStat) {
+		p.PeerID = vps1.ID
+		tx(t, s, func(t2 *MeshTx) error { return t2.RecordStatus(from.ID, StatusUpdate{Peers: []PeerStat{p}}) })
+	}
+	heard := func(want int64) {
+		t.Helper()
+		tx(t, s, func(t2 *MeshTx) error {
+			if at, err := t2.LastHeardFrom(vps1.ID); err != nil || at != want {
+				t.Errorf("LastHeardFrom = %d, %v; want %d", at, err, want)
+			}
+			return nil
+		})
+	}
+	heard(0)
+	beat(vps2, PeerStat{LastHandshake: 200})
+	heard(200)
+	beat(nas, PeerStat{LastHandshake: 100, LastRx: 400})
+	heard(400)
+	tx(t, s, func(t2 *MeshTx) error {
+		if ps, err := t2.PeerStats(nas.ID); err != nil || len(ps) != 1 || ps[0].LastRx != 400 || ps[0].LastHandshake != 100 {
+			t.Errorf("PeerStats = %+v, %v", ps, err)
 		}
 		return nil
 	})

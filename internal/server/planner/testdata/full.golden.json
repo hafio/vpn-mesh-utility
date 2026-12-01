@@ -253,7 +253,8 @@
           "action": "allow"
         }
       ]
-    }
+    },
+    "hub_keepalive": 20
   },
   "2": {
     "version": 0,
@@ -506,7 +507,8 @@
           "action": "allow"
         }
       ]
-    }
+    },
+    "hub_keepalive": 20
   },
   "3": {
     "version": 0,
@@ -752,7 +754,8 @@
           "action": "allow"
         }
       ]
-    }
+    },
+    "hub_keepalive": 20
   },
   "4": {
     "version": 0,
@@ -848,7 +851,8 @@
         "9.9.9.9"
       ],
       "split": true
-    }
+    },
+    "hub_keepalive": 20
   },
   "5": {
     "version": 0,
@@ -952,7 +956,8 @@
         "key": "net.ipv4.conf.all.src_valid_mark",
         "value": "1"
       }
-    ]
+    ],
+    "hub_keepalive": 20
   },
   "6": {
     "version": 0,

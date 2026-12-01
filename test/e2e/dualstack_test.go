@@ -19,9 +19,10 @@ import (
 // server's IPv6 endpoint.
 func TestDualStack(t *testing.T) {
 	l := newLab(t)
-	// The failover is judged at each heartbeat, 10 s into an endpoint
-	// without a handshake.
-	l.agentArgs = []string{"--status-every", "1s", "--endpoint-retry", "10s"}
+	// The failover is judged at each heartbeat, 39 s into an endpoint the
+	// hub sends nothing on (two of the mesh's 20 s keepalives, amendment
+	// A59).
+	l.agentArgs = []string{"--status-every", "1s"}
 	pad := host{"h", "pad", "192.0.2.7", ""}
 	for _, h := range []host{laptop, nas, pad} {
 		l.addHost(h)

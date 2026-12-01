@@ -85,6 +85,10 @@ type Input struct {
 	// Segmentation is the mesh firewall (amendment A43); empty, the
 	// servers let through only the system rules.
 	Segmentation Segmentation
+	// Keepalive is the mesh's keepalive in seconds (amendment A59), which
+	// every hub's and spoke's config carries as its HubKeepalive; 0 leaves
+	// it out.
+	Keepalive int
 }
 
 // Record is a custom name in the mesh zone: an alias of a node (Node, which
@@ -484,9 +488,10 @@ func (p *plan) relays(id int64, f fam) bool {
 func (p *plan) server(n Node) proto.NodeConfig {
 	port := n.ListenPort
 	c := proto.NodeConfig{
-		Node:      proto.Self{ID: n.ID, Name: n.Name, Role: n.Role, Slot: p.in.Slot},
-		Interface: proto.Interface{Address: n.address(), Address6: n.address6(), ListenPort: &port, MTU: n.MTU, TCPPort: n.TCPPort},
-		Peers:     []proto.Peer{},
+		Node:         proto.Self{ID: n.ID, Name: n.Name, Role: n.Role, Slot: p.in.Slot},
+		Interface:    proto.Interface{Address: n.address(), Address6: n.address6(), ListenPort: &port, MTU: n.MTU, TCPPort: n.TCPPort},
+		Peers:        []proto.Peer{},
+		HubKeepalive: p.in.Keepalive,
 	}
 	for _, s := range p.servers {
 		common := n.fams() & s.fams()
@@ -701,9 +706,10 @@ func (p *plan) dns(n Node, exitOn bool) *proto.DNS {
 
 func (p *plan) spoke(n Node) proto.NodeConfig {
 	c := proto.NodeConfig{
-		Node:      proto.Self{ID: n.ID, Name: n.Name, Role: n.Role, Slot: p.in.Slot},
-		Interface: proto.Interface{Address: n.address(), Address6: n.address6(), MTU: n.MTU, FwMark: proto.FwMark},
-		Peers:     []proto.Peer{},
+		Node:         proto.Self{ID: n.ID, Name: n.Name, Role: n.Role, Slot: p.in.Slot},
+		Interface:    proto.Interface{Address: n.address(), Address6: n.address6(), MTU: n.MTU, FwMark: proto.FwMark},
+		Peers:        []proto.Peer{},
+		HubKeepalive: p.in.Keepalive,
 	}
 	exitOn := false
 	for _, s := range p.servers {

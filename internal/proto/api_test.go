@@ -105,7 +105,9 @@ func validStatus() proto.StatusReport {
 }
 
 func TestStatusReportValidate(t *testing.T) {
+	age := func(n int64) *int64 { return &n }
 	r := validStatus()
+	r.Peers[0].RxAge = age(0)
 	if err := r.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -122,6 +124,8 @@ func TestStatusReportValidate(t *testing.T) {
 		{"hash", func(r *proto.StatusReport) { r.AppliedHash = "XYZ" }, "applied_hash"},
 		{"peer name", func(r *proto.StatusReport) { r.Peers[0].Name = "../x" }, "peers[0].name"},
 		{"peer counters", func(r *proto.StatusReport) { r.Peers[0].RxBytes = -5 }, "counters"},
+		{"negative rx age", func(r *proto.StatusReport) { r.Peers[0].RxAge = age(-1) }, "peers[0].rx_age"},
+		{"rx age of a century", func(r *proto.StatusReport) { r.Peers[0].RxAge = age(100 * 365 * 24 * 3600) }, "peers[0].rx_age"},
 		{"peer endpoint", func(r *proto.StatusReport) { r.Peers[0].Endpoint = "nowhere" }, "endpoint"},
 		{"too many peers", func(r *proto.StatusReport) { r.Peers = make([]proto.PeerStatus, 2000) }, "at most"},
 		{"error with newline", func(r *proto.StatusReport) { r.Errors = []string{"a\nb"} }, "errors[0]"},

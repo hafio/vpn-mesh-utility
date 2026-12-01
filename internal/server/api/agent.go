@@ -494,8 +494,13 @@ func (a *api) status(w http.ResponseWriter, r *http.Request) {
 			// A peer the server no longer knows (removed a moment ago) is
 			// skipped, not an error: the next config drops it.
 			if id, ok := ids[p.Name]; ok && id != node.ID {
-				u.Peers = append(u.Peers, store.PeerStat{PeerID: id, LastHandshake: p.LastHandshake,
-					RxBytes: p.RxBytes, TxBytes: p.TxBytes, Endpoint: p.Endpoint})
+				st := store.PeerStat{PeerID: id, LastHandshake: p.LastHandshake, RxBytes: p.RxBytes, TxBytes: p.TxBytes, Endpoint: p.Endpoint}
+				// The agent reports an age, so its clock does not matter
+				// (amendment A59).
+				if p.RxAge != nil {
+					st.LastRx = raw.Now().Unix() - *p.RxAge
+				}
+				u.Peers = append(u.Peers, st)
 			}
 		}
 		if err := tx.RecordStatus(node.ID, u); err != nil {

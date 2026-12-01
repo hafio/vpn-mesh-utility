@@ -92,7 +92,6 @@ meshctl agent run [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--data` |  | the agent's data directory (default: MESHCTL_DATA, else the dir /etc/meshctl/&lt;mesh&gt;.env records, else /var/lib/meshctl/&lt;mesh&gt;) |
-| `--endpoint-retry` | `45s` | how long a spoke waits for a first handshake on a hub's endpoint before it dials the hub's other-family one |
 | `--log-level` | `info` | debug, info, warn or error |
 | `--machine-id-file` |  | the file holding this host's machine id, which pins the node to it (default: /etc/machine-id, /var/lib/dbus/machine-id or the firmware's UUID; MachineGuid on Windows); a container mounts the host's |
 | `--mesh` |  | the mesh whose agent this is (default: the only one on this host) |
@@ -115,7 +114,7 @@ meshctl control [flags]
 | --- | --- | --- |
 | `--data` | `/data` | data directory: the database and the admin socket |
 | `--dist` |  | directory with the binaries and SHA256SUMS served at /dl/ (default $MESHCTL_DIST_DIR) |
-| `--hub-down-after` | `2m0s` | relay failover: a hub silent this long, with no handshake for half as long again, has its pairs relayed by another hub; 0 turns it off |
+| `--hub-down-after` | `2m0s` | relay failover: a hub silent this long, that no node has heard from for half as long again, has its pairs relayed by another hub; 0 turns it off |
 | `--listen` | `:8080` | address for the agent API, health check and downloads |
 | `--log-level` | `info` | debug, info, warn or error |
 | `--trusted-proxies` |  | comma-separated CIDRs of reverse proxies whose X-Forwarded-For is believed (default $MESHCTL_TRUSTED_PROXIES) |
@@ -535,7 +534,7 @@ meshctl start [flags]
 | `MESHCTL_LOG_LEVEL` | both | `info` | `meshctl control --log-level`: debug, info, warn or error |
 | `MESHCTL_PORT` | control | `8080` | the port the control plane listens on, on every address |
 | `MESHCTL_TRUSTED_PROXIES` | control |  | `meshctl control --trusted-proxies`: comma-separated CIDRs of reverse proxies whose X-Forwarded-For is believed (default $MESHCTL_TRUSTED_PROXIES) |
-| `MESHCTL_HUB_DOWN_AFTER` | control | `2m0s` | `meshctl control --hub-down-after`: relay failover: a hub silent this long, with no handshake for half as long again, has its pairs relayed by another hub; 0 turns it off |
+| `MESHCTL_HUB_DOWN_AFTER` | control | `2m0s` | `meshctl control --hub-down-after`: relay failover: a hub silent this long, that no node has heard from for half as long again, has its pairs relayed by another hub; 0 turns it off |
 | `MESHCTL_NAME` | node |  | the node's name: a token issued for another node is refused |
 | `MESHCTL_TOKEN` | node |  | the node's join token: start joins with a token it has not used before, then runs; with the same token or none, a node that has joined just runs |
 | `MESHCTL_TOKEN_FILE` | node |  | an absolute path to a file holding the join token, in place of MESHCTL_TOKEN (a compose secret); a file that does not exist holds none |

@@ -549,7 +549,7 @@ func TestStatusRecordsTheHeartbeat(t *testing.T) {
 	h.seedServers(t)
 	vps1 := h.node(t, "vps-1")
 	rep := proto.StatusReport{AppliedVersion: vps1.ConfigVersion, AppliedHash: vps1.ConfigHash, AgentVersion: "v1.0.0", WGBackend: "kernel",
-		Peers:    []proto.PeerStatus{{Name: "vps-2", LastHandshake: 100, RxBytes: 1, TxBytes: 2}, {Name: "gone", RxBytes: 9}},
+		Peers:    []proto.PeerStatus{{Name: "vps-2", LastHandshake: 100, RxBytes: 1, TxBytes: 2, RxAge: ptr(int64(5))}, {Name: "gone", RxBytes: 9}},
 		Degraded: []string{"firewall"}, Errors: []string{"firewall: firewalld is not running"},
 		Rollback: &proto.Rollback{From: 3, To: 2, Reason: "no confirmation"}, DNS: proto.DNSUnavailable}
 	body, _ := json.Marshal(rep)
@@ -578,12 +578,13 @@ func TestStatusRecordsTheHeartbeat(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(peers) != 1 || peers[0].RxBytes != 1 {
+	// The age becomes a time on the control plane's clock (amendment A59).
+	if len(peers) != 1 || peers[0].RxBytes != 1 || peers[0].LastRx != testfix.Epoch.Unix()-5 {
 		t.Fatalf("peer rows %+v (an unknown peer name must be skipped)", peers)
 	}
 	if info, err := h.nodes().Show(context.Background(), "vps-1"); err != nil || info.Node.DNS != proto.DNSUnavailable ||
-		len(info.Node.Degraded) != 1 {
-		t.Fatalf("node show after the heartbeat = %+v, %v", info.Node, err)
+		len(info.Node.Degraded) != 1 || len(info.Peers) != 1 || info.Peers[0].RxAge == nil || *info.Peers[0].RxAge != 5 {
+		t.Fatalf("node show after the heartbeat = %+v %+v, %v", info.Node, info.Peers, err)
 	}
 	if len(audit) == 0 || audit[0].Action != "node.rollback" {
 		t.Fatalf("a rollback must be audited: %+v", audit)
@@ -757,6 +758,7 @@ func TestStatusRefusesAnInvalidReport(t *testing.T) {
 	h.seedServers(t)
 	for name, body := range map[string]string{
 		"negative counter": `{"agent_version":"v1","wg_backend":"kernel","peers":[{"name":"vps-2","rx_bytes":-1,"tx_bytes":0}]}`,
+		"negative rx age":  `{"agent_version":"v1","wg_backend":"kernel","peers":[{"name":"vps-2","rx_bytes":0,"tx_bytes":0,"rx_age":-1}]}`,
 		"control char":     `{"agent_version":"v1","wg_backend":"kernel","peers":[],"errors":["a\u0007b"]}`,
 		"unknown backend":  `{"agent_version":"v1","wg_backend":"magic","peers":[]}`,
 	} {

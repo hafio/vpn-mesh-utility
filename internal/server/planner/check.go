@@ -49,6 +49,9 @@ func Check(in Input) []Problem {
 			errf("", "%v", err)
 		}
 	}
+	if in.Keepalive < 0 || in.Keepalive > 3600 {
+		errf("", "the mesh's keepalive %d is outside 1-3600 seconds; set one with meshctl mesh set --keepalive", in.Keepalive)
+	}
 	byID := map[int64]Node{}
 	names := map[string]bool{}
 	ips := map[string]string{}
@@ -169,7 +172,7 @@ func Check(in Input) []Problem {
 				warnf(n.Name, "has no public endpoint, so no other node peers with it yet; set it with `meshctl node set %s --endpoint IP:PORT`", n.Name)
 			}
 			if n.Down {
-				warnf(n.Name, "is down (no heartbeat and no handshake): the pairs it relays go through other hubs until it is back")
+				warnf(n.Name, "is down (no heartbeat, and no node hears from it): the pairs it relays go through other hubs until it is back")
 			}
 		default:
 			hub, ok := p.hub(n)

@@ -33,7 +33,7 @@ func node(f testfix.Node) Node {
 }
 
 // topology builds the named fixture, every one with the default upstream
-// resolvers:
+// resolvers and keepalive:
 //
 //	servers   vps-1..3 only
 //	full      + vps-2 exit-capable, nas (hub vps-1), laptop (hub vps-2, exit
@@ -51,7 +51,7 @@ func node(f testfix.Node) Node {
 //	          containers IPv6 too, and a fixed IPv6 record "printer6"
 func topology(name string) Input {
 	in := Input{MeshCIDR: netip.MustParsePrefix(testfix.MeshCIDR),
-		Upstream: []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}}
+		Upstream: []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}, Keepalive: proto.DefaultKeepalive}
 	vps1, vps2, vps3 := node(testfix.VPS1), node(testfix.VPS2), node(testfix.VPS3)
 	if name == "servers" {
 		in.Nodes = []Node{vps1, vps2, vps3}
@@ -679,6 +679,7 @@ func TestCheckRejects(t *testing.T) {
 		{"spoke can exit", func(in *Input) { in.Nodes[3].CanExit = true }, "nas", "only hubs"},
 		{"mtu", func(in *Input) { in.Nodes[3].MTU = 9000 }, "nas", "MTU"},
 		{"keepalive", func(in *Input) { in.Nodes[3].Keepalive = -1 }, "nas", "keepalive"},
+		{"mesh keepalive", func(in *Input) { in.Keepalive = 3601 }, "", "the mesh's keepalive 3601"},
 		{"extra domain in the zone", func(in *Input) { in.Domains = []string{"lab.mesh"} }, "", "the mesh's zone"},
 		{"extra domains overlap", func(in *Input) { in.Domains = []string{"lan", "x.lan"} }, "", "inside lan"},
 		{"listen port", func(in *Input) { in.Nodes[0].ListenPort = 0 }, "vps-1", "listen port"},

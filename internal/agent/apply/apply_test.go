@@ -170,15 +170,17 @@ func TestDualStack(t *testing.T) {
 	}
 }
 
-// A spoke's server that does not answer on its endpoint is dialled on its
-// other one (M8), and back when that one goes quiet; a server that answers
-// stays where it is, and a re-apply keeps what failover chose.
+// A spoke's hub that sends nothing on its endpoint for two of the hubs'
+// keepalives is dialled on its other one (M8, amendment A59), and back when
+// that one goes quiet; a hub that sends stays where it is, and a re-apply
+// keeps what failover chose.
 func TestEndpointFailover(t *testing.T) {
 	r := newRig(t)
 	now := testfix.Epoch
 	e := apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, Iface: "wg0", Key: r.key, Now: func() time.Time { return now }})
 	ctx := context.Background()
 	cfg := testfix.DualSpokeConfig("") // only vps-2 has an IPv6 endpoint
+	cfg.HubKeepalive = proto.DefaultKeepalive
 	if _, err := e.Apply(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -193,28 +195,37 @@ func TestEndpointFailover(t *testing.T) {
 		}
 		return ""
 	}
-	if moved, err := e.Failover(); err != nil || moved != nil {
-		t.Fatalf("at once = %v, %v", moved, err)
+	received := func(n int64) { r.h.Stats = []wg.PeerStats{{PublicKey: vps2, RxBytes: n}} }
+	failover := func(after time.Duration, want ...string) {
+		t.Helper()
+		now = now.Add(after)
+		if moved, err := e.Failover(); err != nil || !slices.Equal(moved, want) {
+			t.Fatalf("%s later: Failover = %v, %v; want %v", after, moved, err, want)
+		}
 	}
-	now = now.Add(46 * time.Second)
-	if moved, err := e.Failover(); err != nil || !slices.Equal(moved, []string{"vps-2 to " + testfix.VPS2.Endpoint6}) || endpoint() != testfix.VPS2.Endpoint6 {
-		t.Fatalf("no handshake on IPv4 = %v, %v, endpoint %s", moved, err, endpoint())
-	}
+	failover(0)
+	// Two keepalives, less a second for the heartbeats' timing.
+	failover(38 * time.Second)
+	failover(time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
 	if res, err := e.Apply(ctx, cfg); err != nil || res.Changes != 0 || endpoint() != testfix.VPS2.Endpoint6 {
 		t.Fatalf("a re-apply = %+v, %v, endpoint %s", res, err, endpoint())
 	}
-	// It answers on IPv6, then stops.
-	r.h.Stats = []wg.PeerStats{{PublicKey: vps2, LastHandshake: now.Add(time.Second)}}
-	now = now.Add(2 * time.Minute)
-	if moved, _ := e.Failover(); moved != nil {
-		t.Fatalf("an answering server moved: %v", moved)
+	// It sends on IPv6: its received bytes change at each heartbeat.
+	for i := range 6 {
+		received(int64(i+1) * 32)
+		failover(20 * time.Second)
 	}
-	now = now.Add(time.Minute + time.Second)
-	if moved, _ := e.Failover(); !slices.Equal(moved, []string{"vps-2 to " + testfix.VPS2.Endpoint}) || endpoint() != testfix.VPS2.Endpoint {
-		t.Fatalf("stale on IPv6 = %v, endpoint %s", moved, endpoint())
+	// It stops; a count that fell (a device made again) is a packet too.
+	failover(38 * time.Second)
+	received(16)
+	failover(20 * time.Second)
+	failover(38 * time.Second)
+	failover(time.Second, "vps-2 to "+testfix.VPS2.Endpoint)
+	if endpoint() != testfix.VPS2.Endpoint {
+		t.Fatalf("back on IPv4: endpoint %s", endpoint())
 	}
-	now = now.Add(time.Minute)
 	r.h.Fail = "Configure"
+	now = now.Add(time.Minute)
 	if _, err := e.Failover(); err == nil || !strings.Contains(err.Error(), "dial vps-2") {
 		t.Fatalf("a failed move = %v", err)
 	}
@@ -224,26 +235,32 @@ func TestEndpointFailover(t *testing.T) {
 	if _, err := e.Apply(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(time.Hour)
-	if moved, err := e.Failover(); err != nil || moved != nil || endpoint() != testfix.VPS2.Endpoint {
-		t.Fatalf("without a fallback = %v, %v, endpoint %s", moved, err, endpoint())
+	failover(time.Hour)
+	if endpoint() != testfix.VPS2.Endpoint {
+		t.Fatalf("without a fallback: endpoint %s", endpoint())
 	}
 
-	// A shorter wait for a first handshake (`agent run --endpoint-retry`).
+	// The node's own keepalive toward the hub, when longer, is what its
+	// first packet on a new endpoint may wait for.
 	r = newRig(t)
-	e = apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, Iface: "wg0", Key: r.key, Now: func() time.Time { return now },
-		EndpointRetry: 10 * time.Second})
+	e = apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, Iface: "wg0", Key: r.key, Now: func() time.Time { return now }})
+	cfg = testfix.DualSpokeConfig("")
+	cfg.HubKeepalive, cfg.Peers[1].Keepalive = proto.DefaultKeepalive, 60
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	failover(118 * time.Second)
+	failover(time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
+
+	// A config from a control plane before amendment A59 has no hub
+	// keepalive: its hubs answer only at their handshakes.
+	r = newRig(t)
+	e = apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, Iface: "wg0", Key: r.key, Now: func() time.Time { return now }})
 	if _, err := e.Apply(ctx, testfix.DualSpokeConfig("")); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(9 * time.Second)
-	if moved, _ := e.Failover(); moved != nil {
-		t.Fatalf("9 s into a 10 s retry = %v", moved)
-	}
-	now = now.Add(2 * time.Second)
-	if moved, _ := e.Failover(); !slices.Equal(moved, []string{"vps-2 to " + testfix.VPS2.Endpoint6}) || endpoint() != testfix.VPS2.Endpoint6 {
-		t.Fatalf("11 s into a 10 s retry = %v, endpoint %s", moved, endpoint())
-	}
+	failover(3*time.Minute - time.Second)
+	failover(time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
 }
 
 func TestDNSFailureOnlyDegrades(t *testing.T) {
@@ -795,8 +812,14 @@ func TestStatsNamesKnownPeers(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Stats = %+v, %v", got, err)
 	}
-	if p := got[0]; p.Name != "vps-2" || p.LastHandshake != testfix.Epoch.Unix() || p.Endpoint != testfix.VPS2.Endpoint || p.RxBytes != 5 {
+	// A first sample cannot tell when the bytes came (amendment A59).
+	if p := got[0]; p.Name != "vps-2" || p.LastHandshake != testfix.Epoch.Unix() || p.Endpoint != testfix.VPS2.Endpoint || p.RxBytes != 5 ||
+		p.RxAge != nil {
 		t.Fatalf("Stats = %+v", p)
+	}
+	r.h.Stats[0].RxBytes = 7
+	if got, err := r.e.Stats(cfg); err != nil || len(got) != 1 || got[0].RxAge == nil || *got[0].RxAge != 0 {
+		t.Fatalf("Stats after a packet = %+v, %v", got, err)
 	}
 }
 

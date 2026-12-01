@@ -11,9 +11,9 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
 
-// A hub is down when both its heartbeat and its handshakes are stale, and
-// back once its heartbeat has been steady for 2.5 times DownAfter; silence
-// before the server started does not count.
+// A hub is down when both its heartbeat and what the nodes hear from it are
+// stale, and back once its heartbeat has been steady for 2.5 times
+// DownAfter; silence before the server started does not count.
 func TestJudgeHubs(t *testing.T) {
 	now := testfix.Epoch
 	f := &Failover{DownAfter: 2 * time.Minute, started: now.Add(-time.Hour)}
@@ -95,6 +95,13 @@ func TestFailoverMovesRelays(t *testing.T) {
 	}
 	f := &Failover{DB: h.db, Reconciler: h.rec, Now: h.clock.Now, DownAfter: 2 * time.Minute, started: testfix.Epoch.Add(-time.Hour)}
 	h.clock.Advance(3 * time.Minute)
+	// vps-1's agent is silent, but vps-2 still receives from it (amendment
+	// A59): its tunnels work.
+	h.heartbeat(t, "vps-2", store.PeerStat{PeerID: vps1.ID, LastRx: h.clock.Now().Unix()})
+	h.heartbeat(t, "vps-3")
+	if err := f.Check(context.Background()); err != nil || h.node(t, "vps-1").DownSince != 0 || h.audits(t, "relay.failover") != 0 {
+		t.Fatalf("a hub the others hear from: %v, %+v", err, h.node(t, "vps-1"))
+	}
 	h.heartbeat(t, "vps-2")
 	h.heartbeat(t, "vps-3")
 	before := h.latestVersion(t)

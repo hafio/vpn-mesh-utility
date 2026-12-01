@@ -127,11 +127,9 @@ type Deps struct {
 	// Key is the node's WireGuard private key.
 	Key wg.Key
 	Log *slog.Logger
-	// Now is the clock a policy's schedules are read on; nil is time.Now.
+	// Now is the clock a policy's schedules and the peers' received bytes
+	// are read on; nil is time.Now.
 	Now func() time.Time
-	// EndpointRetry is how long Failover waits for a first handshake on a
-	// peer's endpoint before it tries the other one; zero means 45 s.
-	EndpointRetry time.Duration
 }
 
 // Result is one successful apply.
@@ -163,14 +161,18 @@ type StepError struct {
 func (e *StepError) Error() string { return fmt.Sprintf("apply step %s: %v", e.Step, e.Err) }
 func (e *StepError) Unwrap() error { return e.Err }
 
-// Endpoint failover (M8): how long a dialling peer may go without a
-// handshake on the endpoint it is on before Failover tries its other one --
-// staleAfter after the last handshake (a tunnel with keepalive renews it
-// every two minutes), Deps.EndpointRetry (retryAfter by default) after the
-// endpoint was set without one.
+// Endpoint failover (M8, amendment A59). A dialled hub is dead when the
+// node has received nothing from it for two keepalives -- the config's
+// HubKeepalive, or the node's own toward the hub when that is longer, since
+// the node's first packet on a new endpoint may wait for it -- counted from
+// the packet the samples last saw, or from when the endpoint was set.
+// Samples are taken at the heartbeats, so a second of their timing is
+// forgiven. A config without HubKeepalive comes from a control plane whose
+// hubs send no keepalive and answer only at their handshakes, every two
+// minutes: a hub is then dead after legacyDeadAfter.
 const (
-	staleAfter = 3 * time.Minute
-	retryAfter = 45 * time.Second
+	heartbeatSlack  = time.Second
+	legacyDeadAfter = 3 * time.Minute
 )
 
 // Engine applies configs one at a time.
@@ -181,6 +183,10 @@ type Engine struct {
 	dnsOff bool
 	// dial is each dialling peer that has a fallback endpoint (M8), by key.
 	dial map[wg.Key]*dialing
+	// hubKeepalive is the applied config's HubKeepalive (amendment A59).
+	hubKeepalive int
+	// rx is each peer's received bytes at the last sample, by key.
+	rx map[wg.Key]rxSeen
 	// names6 are the mesh's containers' IPv6 addresses (the mesh view's
 	// names, M8), sorted, which the containers' side answers for too.
 	names6 []netip.Addr
@@ -193,6 +199,16 @@ type dialing struct {
 	primary, fallback netip.AddrPort
 	onFallback        bool
 	since             time.Time
+	// keepalive is the node's own toward the peer, in seconds.
+	keepalive int
+}
+
+// rxSeen is a peer's received bytes at the last sample and when a sample
+// last saw them change: its last packet, give or take a heartbeat. at is
+// zero until a sample sees a change.
+type rxSeen struct {
+	bytes int64
+	at    time.Time
 }
 
 // New returns an engine.
@@ -203,10 +219,7 @@ func New(d Deps) *Engine {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	if d.EndpointRetry <= 0 {
-		d.EndpointRetry = retryAfter
-	}
-	return &Engine{d: d, dial: map[wg.Key]*dialing{}}
+	return &Engine{d: d, dial: map[wg.Key]*dialing{}, rx: map[wg.Key]rxSeen{}}
 }
 
 // Apply runs the steps for cfg.
@@ -512,11 +525,12 @@ func proxied(cfg proto.NodeConfig, addrs []netip.Prefix, names6 []netip.Addr) []
 // keepEndpoints keeps each dialling peer on the endpoint Failover chose:
 // the device dials a peer's fallback while Failover has it there, until a
 // config gives the peer other endpoints. Only a peer the node keeps alive
-// (a spoke's hubs, a hub's other hubs: amendment A59) is followed: a
-// tunnel without keepalives has no handshakes to judge it by. The caller
-// holds mu.
+// (a spoke's hubs, a hub's other hubs: amendment A59) is followed: the
+// hub learns the node's new address from the node's own packets. The
+// caller holds mu.
 func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 	now, seen := e.d.Now(), map[wg.Key]bool{}
+	e.hubKeepalive = cfg.HubKeepalive
 	for _, p := range cfg.Peers {
 		k, err := wg.ParseKey(p.PublicKey)
 		primary, perr := netip.ParseAddrPort(p.Endpoint)
@@ -530,6 +544,7 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 			d = &dialing{name: p.Name, primary: primary, fallback: fallback, since: now}
 			e.dial[k] = d
 		}
+		d.keepalive = p.Keepalive
 		if !d.onFallback {
 			continue
 		}
@@ -546,11 +561,11 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 	}
 }
 
-// Failover moves each dialling peer whose endpoint has gone without a
-// handshake for too long (staleAfter, EndpointRetry) to its other endpoint
-// (M8): a spoke whose IPv4 path to a server is broken tries the server's
-// IPv6 endpoint, and back. It returns what it moved, "<peer> to
-// <endpoint>", sorted.
+// Failover moves each dialled hub that is dead on its endpoint (the
+// constants above) to its other endpoint (M8): a spoke whose IPv4 path to
+// a hub is broken tries the hub's IPv6 endpoint, and back. It samples the
+// peers' received bytes, so the agent calls it at every heartbeat, and it
+// returns what it moved, "<peer> to <endpoint>", sorted.
 func (e *Engine) Failover() ([]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -561,22 +576,20 @@ func (e *Engine) Failover() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	last := map[wg.Key]time.Time{}
-	for _, s := range stats {
-		last[s.PublicKey] = s.LastHandshake
-	}
 	now := e.d.Now()
+	e.sample(stats, now)
 	var (
 		c     wg.Change
 		moved []string
 		which []*dialing
 	)
 	for k, d := range e.dial {
-		switch h := last[k]; {
-		case h.After(d.since) && now.Sub(h) < staleAfter:
-			continue // it answers on this endpoint
-		case !h.After(d.since) && now.Sub(d.since) < e.d.EndpointRetry:
-			continue // not long enough on this endpoint to judge it
+		last := e.rx[k].at
+		if last.Before(d.since) {
+			last = d.since
+		}
+		if now.Sub(last) < e.deadAfter(d) {
+			continue // it sends on this endpoint, or has not had the time to
 		}
 		ep := d.fallback
 		if d.onFallback {
@@ -596,6 +609,31 @@ func (e *Engine) Failover() ([]string, error) {
 		d.onFallback, d.since = !d.onFallback, now
 	}
 	return moved, nil
+}
+
+// deadAfter is how long d may send nothing before it is dead (the constants
+// above). The caller holds mu.
+func (e *Engine) deadAfter(d *dialing) time.Duration {
+	if e.hubKeepalive <= 0 {
+		return legacyDeadAfter
+	}
+	return 2*time.Duration(max(e.hubKeepalive, d.keepalive))*time.Second - heartbeatSlack
+}
+
+// sample reads the peers' received bytes: a count that changed since the
+// last sample means a packet came in between (one that fell, as a device
+// made again starts from zero, too). The caller holds mu.
+func (e *Engine) sample(stats []wg.PeerStats, now time.Time) {
+	rx := make(map[wg.Key]rxSeen, len(stats))
+	for _, s := range stats {
+		seen, ok := e.rx[s.PublicKey]
+		if ok && s.RxBytes != seen.bytes && s.RxBytes > 0 {
+			seen.at = now
+		}
+		seen.bytes = s.RxBytes
+		rx[s.PublicKey] = seen
+	}
+	e.rx = rx
 }
 
 // SetMeshNames takes the mesh view's container names (M8): the containers'
@@ -781,6 +819,8 @@ func (e *Engine) stats(cfg proto.NodeConfig) ([]proto.PeerStatus, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := e.d.Now()
+	e.sample(stats, now)
 	names := map[wg.Key]string{}
 	for _, p := range cfg.Peers {
 		if k, err := wg.ParseKey(p.PublicKey); err == nil {
@@ -799,6 +839,10 @@ func (e *Engine) stats(cfg proto.NodeConfig) ([]proto.PeerStatus, error) {
 		}
 		if s.Endpoint.IsValid() {
 			ps.Endpoint = s.Endpoint.String()
+		}
+		if at := e.rx[s.PublicKey].at; !at.IsZero() {
+			age := max(int64(now.Sub(at)/time.Second), 0)
+			ps.RxAge = &age
 		}
 		out = append(out, ps)
 	}

@@ -20,7 +20,7 @@ func setupControl(fs *flag.FlagSet, e *env) action {
 	dist := fs.String("dist", e.getenv("MESHCTL_DIST_DIR"), "directory with the binaries and SHA256SUMS served at /dl/ (default $MESHCTL_DIST_DIR)")
 	level := fs.String("log-level", "info", "debug, info, warn or error")
 	downAfter := fs.Duration("hub-down-after", api.DefaultHubDownAfter,
-		"relay failover: a hub silent this long, with no handshake for half as long again, has its pairs relayed by another hub; 0 turns it off")
+		"relay failover: a hub silent this long, that no node has heard from for half as long again, has its pairs relayed by another hub; 0 turns it off")
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {
 			return err

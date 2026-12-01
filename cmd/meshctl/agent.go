@@ -154,8 +154,6 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 		"the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path")
 	statusEvery := fs.Duration("status-every", 20*time.Second,
 		"how often the agent reports to the server; the server's --hub-down-after must be longer on a hub")
-	endpointRetry := fs.Duration("endpoint-retry", 45*time.Second,
-		"how long a spoke waits for a first handshake on a hub's endpoint before it dials the hub's other-family one")
 	machine := machineIDFlag(fs)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {
@@ -166,9 +164,6 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 		}
 		if *statusEvery < time.Second || *statusEvery > 5*time.Minute {
 			return usagef("--status-every must be between 1s and 5m (got %s)", *statusEvery)
-		}
-		if *endpointRetry < 5*time.Second || *endpointRetry > 5*time.Minute {
-			return usagef("--endpoint-retry must be between 5s and 5m (got %s)", *endpointRetry)
 		}
 		if *runtime != agent.RuntimeAuto && *runtime != agent.RuntimeOff {
 			if _, err := validate.POSIXPath("--runtime-socket", *runtime); err != nil {
@@ -207,7 +202,7 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 		d := agent.Deps{
 			DataDir: dir, Socket: socket, UIListen: uiListen, Version: e.version,
 			NoFirewall: *noFirewall, Backend: *backend, Log: log, Logs: ring, Now: e.now, RuntimeSocket: *runtime,
-			StatusEvery: *statusEvery, EndpointRetry: *endpointRetry, MachineIDFile: *machine,
+			StatusEvery: *statusEvery, MachineIDFile: *machine,
 		}
 		if asService {
 			return service.RunWindowsService(service.Name(filepath.Base(dir)), func(ctx context.Context) error {

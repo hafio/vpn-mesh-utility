@@ -24,6 +24,9 @@ type PeerStat struct {
 	TxBytes       int64
 	Endpoint      string
 	UpdatedAt     int64
+	// LastRx is when the node last received a packet from the peer, on the
+	// control plane's clock (amendment A59); 0 while unknown.
+	LastRx int64
 }
 
 // RecordStatus stores a heartbeat: the node's applied state and last-seen
@@ -43,9 +46,9 @@ func (t *Tx) RecordStatus(nodeID int64, u StatusUpdate) error {
 		return fmt.Errorf("record status of node %d: %w", nodeID, err)
 	}
 	for _, p := range u.Peers {
-		if _, err := t.exec(`INSERT INTO peer_status (node_id, peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			nodeID, p.PeerID, p.LastHandshake, p.RxBytes, p.TxBytes, p.Endpoint, t.now.Unix()); err != nil {
+		if _, err := t.exec(`INSERT INTO peer_status (node_id, peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at, last_rx)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			nodeID, p.PeerID, p.LastHandshake, p.RxBytes, p.TxBytes, p.Endpoint, t.now.Unix(), p.LastRx); err != nil {
 			return fmt.Errorf("record peer %d of node %d: %w", p.PeerID, nodeID, err)
 		}
 	}
@@ -73,9 +76,22 @@ func (t *Tx) LastHandshakeWith(peerID int64) (int64, error) {
 	return at, nil
 }
 
+// LastHeardFrom is when any node last reported hearing from peerID (unix
+// seconds, 0 for never): the latest packet received from it (amendment
+// A59) or handshake with it, which is all an agent from before A59
+// reports.
+func (t *Tx) LastHeardFrom(peerID int64) (int64, error) {
+	var at int64
+	err := t.queryRow(`SELECT COALESCE(MAX(MAX(last_rx, last_handshake)), 0) FROM peer_status WHERE peer_id = ?`, peerID).Scan(&at)
+	if err != nil {
+		return 0, fmt.Errorf("read what the nodes heard from node %d: %w", peerID, err)
+	}
+	return at, nil
+}
+
 // PeerStats returns what a node last reported about its peers, by peer id.
 func (t *Tx) PeerStats(nodeID int64) ([]PeerStat, error) {
-	rows, err := t.query(`SELECT peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at
+	rows, err := t.query(`SELECT peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at, last_rx
 		FROM peer_status WHERE node_id = ? ORDER BY peer_id`, nodeID)
 	if err != nil {
 		return nil, fmt.Errorf("read peer status of node %d: %w", nodeID, err)
@@ -84,7 +100,7 @@ func (t *Tx) PeerStats(nodeID int64) ([]PeerStat, error) {
 	var out []PeerStat
 	for rows.Next() {
 		var p PeerStat
-		if err := rows.Scan(&p.PeerID, &p.LastHandshake, &p.RxBytes, &p.TxBytes, &p.Endpoint, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.PeerID, &p.LastHandshake, &p.RxBytes, &p.TxBytes, &p.Endpoint, &p.UpdatedAt, &p.LastRx); err != nil {
 			return nil, fmt.Errorf("read peer status of node %d: %w", nodeID, err)
 		}
 		out = append(out, p)

@@ -503,7 +503,8 @@ sender's own (WireGuard's allowed IPs).
 lower-id spoke's hub). When that hub goes down, the server moves the pair to the other spoke's hub,
 else the default hub, else the lowest-id hub that is up, as a new config version audited
 `relay.failover` by `system`; the dashboard shows the hub "down since ...". A hub counts as down
-when its agent has not reported for 2 minutes AND no node has seen a handshake with it for 3: an
+when its agent has not reported for 2 minutes AND no node has heard from it for 3 (a packet from
+it, which a hub sends at least every keepalive, or a handshake with it): an
 agent that merely stopped, or a hub that cannot reach the hub, moves nothing while its tunnels
 work. It comes back (`relay.restore`) once its agent has reported steadily for 5 minutes, so a
 flapping hub does not bounce the pairs. `meshctl control --hub-down-after 2m` (`MESHCTL_HUB_DOWN_AFTER`) sets the first

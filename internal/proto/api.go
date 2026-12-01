@@ -231,6 +231,11 @@ type PeerStatus struct {
 	RxBytes       int64  `json:"rx_bytes"`
 	TxBytes       int64  `json:"tx_bytes"`
 	Endpoint      string `json:"endpoint,omitempty"`
+	// RxAge is how many seconds ago the node last received a packet from
+	// the peer (amendment A59), as its samples of RxBytes at each heartbeat
+	// see it; nil until they have seen it grow. An age, not a time, so the
+	// node's clock does not matter.
+	RxAge *int64 `json:"rx_age,omitempty"`
 }
 
 // Rollback reports that safe-apply reverted a config (spec S6.4).
@@ -244,6 +249,8 @@ type Rollback struct {
 const (
 	maxStatusPeers  = 1024
 	maxStatusErrors = 32
+	// maxRxAge is ten years: longer than an agent runs.
+	maxRxAge = 10 * 365 * 24 * 3600
 )
 
 // Validate checks a status report and reports every bad field.
@@ -271,6 +278,9 @@ func (r *StatusReport) Validate() error {
 			}
 			if p.LastHandshake < 0 || p.RxBytes < 0 || p.TxBytes < 0 {
 				errs = append(errs, fmt.Errorf("%s: counters must not be negative", field))
+			}
+			if p.RxAge != nil && (*p.RxAge < 0 || *p.RxAge > maxRxAge) {
+				errs = append(errs, fmt.Errorf("%s.rx_age: must be 0 to %d seconds (got %d)", field, maxRxAge, *p.RxAge))
 			}
 			if p.Endpoint != "" {
 				if _, err := netip.ParseAddrPort(p.Endpoint); err != nil {

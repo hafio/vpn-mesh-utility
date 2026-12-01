@@ -11,12 +11,14 @@ import (
 )
 
 // Relay failover (amendment A40). A hub is down when its heartbeat is
-// DownAfter old AND no node reported a handshake with it for 1.5 times
-// that: both, so a control plane that cannot reach it -- or its agent
-// alone stopping -- moves no traffic while its tunnels still work. It is
-// back once its heartbeat has been steady for 2.5 times DownAfter: an agent
-// that reports again has its tunnel up, while handshakes renew only every
-// two minutes or so, whatever DownAfter is. Each change is
+// DownAfter old AND no node reported hearing from it for 1.5 times that --
+// a packet received from it (amendment A59; a hub sends one at least every
+// keepalive) or, from an agent before A59, a handshake with it, which
+// renews only every two minutes or so: both, so a control plane that cannot
+// reach it -- or its agent alone stopping -- moves no traffic while its
+// tunnels still work. It is back once its heartbeat has been steady for 2.5
+// times DownAfter: an agent that reports again has its tunnel up. Each
+// change is
 // one reconciler write by actor "system", audited relay.failover or
 // relay.restore, so the pairs it relays move to another hub in a new config
 // version and back. Phones cannot move: their profile names one hub.
@@ -38,8 +40,8 @@ type Failover struct {
 	started time.Time
 }
 
-func (f *Failover) handshakeAfter() time.Duration { return f.DownAfter * 3 / 2 }
-func (f *Failover) restoreAfter() time.Duration   { return f.DownAfter * 5 / 2 }
+func (f *Failover) heardAfter() time.Duration   { return f.DownAfter * 3 / 2 }
+func (f *Failover) restoreAfter() time.Duration { return f.DownAfter * 5 / 2 }
 
 func (f *Failover) defaults() {
 	if f.Log == nil {
@@ -77,17 +79,17 @@ type hubState struct {
 }
 
 // judge is a hub's next state at now, from its last heartbeat and the
-// latest handshake any node reported with it (unix seconds).
-func (f *Failover) judge(now time.Time, lastSeen, lastHandshake int64, cur hubState) hubState {
+// last time any node reported hearing from it (unix seconds).
+func (f *Failover) judge(now time.Time, lastSeen, lastHeard int64, cur hubState) hubState {
 	fresh := func(at int64, within time.Duration) bool {
 		if s := f.started.Unix(); at < s {
 			at = s
 		}
 		return now.Sub(time.Unix(at, 0)) < within
 	}
-	heartbeat, handshake := fresh(lastSeen, f.DownAfter), fresh(lastHandshake, f.handshakeAfter())
+	heartbeat, heard := fresh(lastSeen, f.DownAfter), fresh(lastHeard, f.heardAfter())
 	switch {
-	case cur.down == 0 && !heartbeat && !handshake:
+	case cur.down == 0 && !heartbeat && !heard:
 		return hubState{down: now.Unix()}
 	case cur.down == 0:
 		return cur
@@ -139,11 +141,11 @@ func (f *Failover) Check(ctx context.Context) error {
 				}
 				continue
 			}
-			hs, err := tx.LastHandshakeWith(n.ID)
+			heard, err := tx.LastHeardFrom(n.ID)
 			if err != nil {
 				return err
 			}
-			next := f.judge(now, n.LastSeen, hs, cur)
+			next := f.judge(now, n.LastSeen, heard, cur)
 			switch {
 			case next == cur:
 			case (next.down == 0) != (cur.down == 0):
@@ -172,7 +174,7 @@ func (f *Failover) Check(ctx context.Context) error {
 			return err
 		}
 		if m.next.down != 0 {
-			f.Log.Warn("relay failover: a hub is down (no heartbeat and no handshake); the pairs it relays go through other hubs",
+			f.Log.Warn("relay failover: a hub is down (no heartbeat, and no node hears from it); the pairs it relays go through other hubs",
 				"hub", m.node.Name, "version", res.Version)
 		} else {
 			f.Log.Info("relay failover: a hub is back; its pairs relay through it again", "hub", m.node.Name, "version", res.Version)

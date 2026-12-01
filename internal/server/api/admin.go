@@ -365,8 +365,13 @@ func (s *Nodes) Show(ctx context.Context, name string) (NodeDetail, error) {
 			names[o.ID] = o.Name
 		}
 		for _, st := range stats {
-			out.Peers = append(out.Peers, proto.PeerStatus{Name: names[st.PeerID], LastHandshake: st.LastHandshake,
-				RxBytes: st.RxBytes, TxBytes: st.TxBytes, Endpoint: st.Endpoint})
+			ps := proto.PeerStatus{Name: names[st.PeerID], LastHandshake: st.LastHandshake, RxBytes: st.RxBytes, TxBytes: st.TxBytes,
+				Endpoint: st.Endpoint}
+			if st.LastRx != 0 {
+				age := max(tx.Now().Unix()-st.LastRx, 0)
+				ps.RxAge = &age
+			}
+			out.Peers = append(out.Peers, ps)
 		}
 		return nil
 	})

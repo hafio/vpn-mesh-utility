@@ -78,9 +78,15 @@ type NodeConfig struct {
 	// (amendment A37). It is omitted otherwise, so a mesh without
 	// container networks encodes, and hashes, as before.
 	Containers *Containers `json:"containers,omitempty"`
-	// Policy is a server's mesh firewall (amendment A43). It is last and
-	// omitted on every other node.
+	// Policy is a server's mesh firewall (amendment A43). It is omitted on
+	// every other node.
 	Policy *Policy `json:"policy,omitempty"`
+	// HubKeepalive is the mesh's keepalive in seconds on a hub's and a
+	// spoke's config (amendment A59): every hub sends each of its peers a
+	// packet at least this often, so a hub the node hears nothing from for
+	// two of them is dead. It is last and omitted by a control plane from
+	// before A59, whose hubs send none.
+	HubKeepalive int `json:"hub_keepalive,omitempty"`
 }
 
 // Self identifies the node the config is for.
