@@ -27,6 +27,9 @@ type PeerStat struct {
 	// LastRx is when the node last received a packet from the peer, on the
 	// control plane's clock (amendment A59); 0 while unknown.
 	LastRx int64
+	// Transport is how the node reaches the peer: "" over UDP, "tcp"
+	// through the TCP fallback (amendment A57).
+	Transport string
 }
 
 // RecordStatus stores a heartbeat: the node's applied state and last-seen
@@ -46,9 +49,10 @@ func (t *Tx) RecordStatus(nodeID int64, u StatusUpdate) error {
 		return fmt.Errorf("record status of node %d: %w", nodeID, err)
 	}
 	for _, p := range u.Peers {
-		if _, err := t.exec(`INSERT INTO peer_status (node_id, peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at, last_rx)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			nodeID, p.PeerID, p.LastHandshake, p.RxBytes, p.TxBytes, p.Endpoint, t.now.Unix(), p.LastRx); err != nil {
+		if _, err := t.exec(`INSERT INTO peer_status (node_id, peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at, last_rx,
+				transport)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			nodeID, p.PeerID, p.LastHandshake, p.RxBytes, p.TxBytes, p.Endpoint, t.now.Unix(), p.LastRx, p.Transport); err != nil {
 			return fmt.Errorf("record peer %d of node %d: %w", p.PeerID, nodeID, err)
 		}
 	}
@@ -91,7 +95,7 @@ func (t *Tx) LastHeardFrom(peerID int64) (int64, error) {
 
 // PeerStats returns what a node last reported about its peers, by peer id.
 func (t *Tx) PeerStats(nodeID int64) ([]PeerStat, error) {
-	rows, err := t.query(`SELECT peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at, last_rx
+	rows, err := t.query(`SELECT peer_id, last_handshake, rx_bytes, tx_bytes, endpoint, updated_at, last_rx, transport
 		FROM peer_status WHERE node_id = ? ORDER BY peer_id`, nodeID)
 	if err != nil {
 		return nil, fmt.Errorf("read peer status of node %d: %w", nodeID, err)
@@ -100,7 +104,7 @@ func (t *Tx) PeerStats(nodeID int64) ([]PeerStat, error) {
 	var out []PeerStat
 	for rows.Next() {
 		var p PeerStat
-		if err := rows.Scan(&p.PeerID, &p.LastHandshake, &p.RxBytes, &p.TxBytes, &p.Endpoint, &p.UpdatedAt, &p.LastRx); err != nil {
+		if err := rows.Scan(&p.PeerID, &p.LastHandshake, &p.RxBytes, &p.TxBytes, &p.Endpoint, &p.UpdatedAt, &p.LastRx, &p.Transport); err != nil {
 			return nil, fmt.Errorf("read peer status of node %d: %w", nodeID, err)
 		}
 		out = append(out, p)

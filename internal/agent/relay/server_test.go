@@ -15,12 +15,15 @@ import (
 // spoke; an answer no WireGuard sends is dropped.
 func TestServerCarriesDatagrams(t *testing.T) {
 	wg := udpPeer(t)
-	_, addr := hub(t, wg, nil)
+	s, addr := hub(t, wg, nil)
 	a, b := spokeConn(t, addr, []byte(hello)), spokeConn(t, addr, []byte(hello))
 	sendFrame(t, a, datagram(148, 'a'))
 	got, fromA, ok := recv(t, wg, 2*time.Second)
 	if !ok || !bytes.Equal(got, datagram(148, 'a')) || !fromA.Addr().IsLoopback() {
 		t.Fatalf("a's datagram: %v %q from %s", ok, got, fromA)
+	}
+	if spoke := s.Spokes()[fromA]; spoke.String() != a.LocalAddr().String() {
+		t.Fatalf("Spokes()[%s] = %s, want a at %s", fromA, spoke, a.LocalAddr())
 	}
 	sendFrame(t, b, datagram(92, 'b'))
 	got, fromB, ok := recv(t, wg, 2*time.Second)
@@ -38,6 +41,18 @@ func TestServerCarriesDatagrams(t *testing.T) {
 	_ = b.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if p, err := readFrame(b, in); err != nil || !bytes.Equal(p, datagram(minDatagram, 'y')) {
 		t.Fatalf("the answer to b after a short one: %q %v", p, err)
+	}
+	// A spoke gone is no longer where WireGuard sees it.
+	a.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for _, ok := s.Spokes()[fromA]; ok; _, ok = s.Spokes()[fromA] {
+		if time.Now().After(deadline) {
+			t.Fatalf("a is still in Spokes() after it closed: %v", s.Spokes())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(s.Spokes()) != 1 {
+		t.Fatalf("Spokes() = %v, want b alone", s.Spokes())
 	}
 }
 

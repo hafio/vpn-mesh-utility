@@ -34,6 +34,7 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/agent/logbuf"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/names"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/policy"
+	"github.com/hafio/vpn-mesh-utility/internal/agent/relay"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/state"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/wg"
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
@@ -513,6 +514,36 @@ func startLogged(t *testing.T, dir *state.Dir, socket string, log *slog.Logger) 
 	t.Helper()
 	return startWith(t, dir, socket, func(d *Deps) { d.Log = log })
 }
+
+// A hub runs the TCP fallback's listening end, a spoke its dialling one,
+// whose connections pass the tunnel (amendment A57): marked as the agent's
+// WireGuard is, and bound to the default route's interface on a host that
+// knows it.
+func TestTCPFallbackEnds(t *testing.T) {
+	for _, role := range []proto.Role{proto.RoleHub, proto.RoleSpoke} {
+		d := Deps{Host: agentfake.NewHost(), Routes: agentfake.NewRoutes(), Exit: &agentfake.Policy{}, Sysctl: &agentfake.Sysctl{},
+			MeshFirewall: &policy.Enforcer{K: &agentfake.Kernel{}}, NoFirewall: true, DNS: &agentfake.DNS{}, Containers: agentfake.NewNet()}
+		if _, _, _, err := d.onHost(nil, state.Enrollment{Role: role}); err != nil {
+			t.Fatal(err)
+		}
+		_, server := d.TCPServer.(*relay.Server)
+		_, client := d.TCPClient.(*relay.Client)
+		if server != (role == proto.RoleHub) || client != (role == proto.RoleSpoke) {
+			t.Errorf("%s: TCPServer %T, TCPClient %T", role, d.TCPServer, d.TCPClient)
+		}
+	}
+	if b := bypass(agentfake.NewHost()); b.Mark != proto.FwMark || b.IfIndex != nil {
+		t.Errorf("bypass on Linux = %+v", b)
+	}
+	if idx, err := bypass(routedHost{agentfake.NewHost()}).IfIndex(false); err != nil || idx != 7 {
+		t.Errorf("bypass on a host that knows its default route = %d, %v", idx, err)
+	}
+}
+
+// routedHost knows the interface of its default route, as Windows' does.
+type routedHost struct{ *agentfake.Host }
+
+func (routedHost) DefaultIfIndex(bool) (uint32, error) { return 7, nil }
 
 // startWith runs the agent on fakes; edit adjusts its Deps first.
 func startWith(t *testing.T, dir *state.Dir, socket string, edit func(*Deps)) *rig {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
@@ -47,9 +48,11 @@ type live struct {
 	alive map[int64]bool
 	// stats is each node's last report of its peers.
 	stats map[int64][]store.PeerStat
-	// heard is a phone's LastHeard, reach a hub's Reach.
+	// heard is a phone's LastHeard, reach a hub's Reach, tcp a spoke's
+	// OverTCP.
 	heard map[int64]int64
 	reach map[int64][]string
+	tcp   map[int64][]string
 }
 
 // liveness reads the reports of a mesh's nodes and judges them at the
@@ -57,7 +60,7 @@ type live struct {
 func liveness(tx *store.MeshTx, nodes []store.Node) (*live, error) {
 	now := tx.Now()
 	l := &live{byID: map[int64]store.Node{}, alive: map[int64]bool{}, stats: map[int64][]store.PeerStat{}, heard: map[int64]int64{},
-		reach: map[int64][]string{}}
+		reach: map[int64][]string{}, tcp: map[int64][]string{}}
 	var phones []store.Node
 	for _, n := range nodes {
 		l.byID[n.ID] = n
@@ -85,7 +88,25 @@ func liveness(tx *store.MeshTx, nodes []store.Node) (*live, error) {
 		}
 	}
 	l.hubPairs(nodes)
+	l.overTCP(nodes)
 	return l, nil
+}
+
+// overTCP finds the hubs each alive node's report reaches through the TCP
+// fallback (amendment A57): a spoke's, as a hub's spokes on it are the
+// same news told from the other end.
+func (l *live) overTCP(nodes []store.Node) {
+	for _, n := range nodes {
+		if !l.alive[n.ID] {
+			continue
+		}
+		for _, st := range l.stats[n.ID] {
+			if hub := l.byID[st.PeerID]; st.Transport == proto.TransportTCP && hub.Role == string(proto.RoleHub) {
+				l.tcp[n.ID] = append(l.tcp[n.ID], hub.Name)
+			}
+		}
+		slices.Sort(l.tcp[n.ID])
+	}
 }
 
 // row is what node's last report says of peer.
@@ -151,7 +172,7 @@ func (l *live) hubPairs(nodes []store.Node) {
 
 // fill gives info what the reports say of its node.
 func (l *live) fill(info *NodeInfo) {
-	info.Alive, info.LastHeard, info.Reach = l.alive[info.ID], l.heard[info.ID], l.reach[info.ID]
+	info.Alive, info.LastHeard, info.Reach, info.OverTCP = l.alive[info.ID], l.heard[info.ID], l.reach[info.ID], l.tcp[info.ID]
 }
 
 // peers is node's last report of its peers, by peer id, with what the
@@ -161,7 +182,7 @@ func (l *live) peers(node int64, now time.Time) []PeerInfo {
 	for _, st := range l.stats[node] {
 		peer := l.byID[st.PeerID]
 		p := PeerInfo{PeerStatus: proto.PeerStatus{Name: peer.Name, LastHandshake: st.LastHandshake, RxBytes: st.RxBytes, TxBytes: st.TxBytes,
-			Endpoint: st.Endpoint}, Alive: PeerAlive(st, peer.Keepalive, l.alive[node]), LastSeen: PeerSeen(st)}
+			Endpoint: st.Endpoint, Transport: st.Transport}, Alive: PeerAlive(st, peer.Keepalive, l.alive[node]), LastSeen: PeerSeen(st)}
 		if st.LastRx != 0 {
 			age := max(now.Unix()-st.LastRx, 0)
 			p.RxAge = &age

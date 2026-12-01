@@ -332,7 +332,7 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		out.Config = string(b)
 	}
 	for _, p := range d.Peers {
-		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Endpoint, Seen: api.SeenLabel(p.Alive, p.LastSeen, now),
+		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Where(), Seen: api.SeenLabel(p.Alive, p.LastSeen, now),
 			Rx: bytesize(p.RxBytes), Tx: bytesize(p.TxBytes)})
 	}
 	for _, n := range list.Nodes {

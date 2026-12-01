@@ -55,6 +55,7 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/agent/localui"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/names"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/policy"
+	"github.com/hafio/vpn-mesh-utility/internal/agent/relay"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/routes"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/state"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/sysctl"
@@ -97,7 +98,8 @@ const (
 )
 
 // Deps configure Run. The host seams (Host, Routes, Exit, Sysctl, Firewall,
-// DNS, Containers, Transport) default to the real thing; tests replace them.
+// DNS, Containers, Transport, TCPServer, TCPClient) default to the real
+// thing; tests replace them.
 type Deps struct {
 	DataDir string
 	// Socket is the local API socket.
@@ -135,6 +137,10 @@ type Deps struct {
 	Transport    http.RoundTripper
 	// Runtime replaces the container runtime RuntimeSocket names.
 	Runtime names.Source
+	// TCPServer and TCPClient are a hub's and a spoke's ends of the TCP
+	// fallback (amendment A57); the node's role picks the one it runs.
+	TCPServer apply.TCPServer
+	TCPClient apply.TCPClient
 
 	PollEvery   time.Duration
 	StatusEvery time.Duration
@@ -637,13 +643,32 @@ func (d *Deps) onHost(dir *state.Dir, enr state.Enrollment) (wg.Host, string, fu
 	if d.Containers == nil {
 		d.Containers = containers.NewNet()
 	}
+	switch {
+	case d.TCPServer == nil && enr.Role == proto.RoleHub:
+		d.TCPServer = relay.NewServer(d.Log)
+	case d.TCPClient == nil && enr.Role == proto.RoleSpoke:
+		d.TCPClient = relay.NewClient(bypass(host), d.Log)
+	}
 	return host, backend, closeHost, nil
+}
+
+// bypass is how the TCP fallback's connections pass the tunnel (amendment
+// A57): marked as the agent's own WireGuard is, so exit mode's rules let
+// them past on Linux, and bound to the default route's interface where
+// the host knows it (Windows).
+func bypass(host wg.Host) relay.Bypass {
+	b := relay.Bypass{Mark: proto.FwMark}
+	if r, ok := host.(wg.DefaultRouter); ok {
+		b.IfIndex = r.DefaultIfIndex
+	}
+	return b
 }
 
 // engine is the apply engine on host, with d's seams (onHost).
 func (d *Deps) engine(host wg.Host, slot proto.Slot, key wg.Key) *apply.Engine {
 	return apply.New(apply.Deps{Host: host, Routes: d.Routes, Exit: d.Exit, Sysctl: d.Sysctl, MeshFirewall: d.MeshFirewall,
-		Firewall: d.Firewall, DNS: d.DNS, Containers: d.Containers, Slot: slot, Iface: slot.Interface(), Key: key, Log: d.Log, Now: d.Now})
+		Firewall: d.Firewall, DNS: d.DNS, Containers: d.Containers, TCPServer: d.TCPServer, TCPClient: d.TCPClient, Slot: slot,
+		Iface: slot.Interface(), Key: key, Log: d.Log, Now: d.Now})
 }
 
 // Reset takes off the host everything the agent of the data dir's node made
@@ -1244,13 +1269,15 @@ func (r *runner) statusLoop(ctx context.Context) {
 			every = hb
 			t.Reset(every)
 		}
-		// A hub that sends nothing on one endpoint is tried on its other (M8,
-		// amendment A59), at every heartbeat, whether the server answers or
-		// not; the same call samples what each peer sent.
-		if moved, err := r.engine.Failover(); err != nil {
+		// A hub that sends nothing on one way is tried on its next (M8,
+		// amendments A57, A59), at every heartbeat, whether the server
+		// answers or not; the same call samples what each peer sent.
+		moved, err := r.engine.Failover()
+		if err != nil {
 			r.log.Warn("endpoint failover", "err", err)
-		} else if len(moved) > 0 {
-			r.log.Info("a hub did not answer on its endpoint; dialling its other one", "peers", moved)
+		}
+		if len(moved) > 0 {
+			r.log.Info("a hub sent nothing on its endpoint; dialling it on its next one", "peers", moved)
 		}
 		sentAt := r.d.Now()
 		rep := r.report()

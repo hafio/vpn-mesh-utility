@@ -108,8 +108,15 @@ func TestStatusReportValidate(t *testing.T) {
 	age := func(n int64) *int64 { return &n }
 	r := validStatus()
 	r.Peers[0].RxAge = age(0)
+	r.Peers[0].Transport = proto.TransportTCP
 	if err := r.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
+	}
+	if got := r.Peers[0].Where(); got != "203.0.113.11:51820/tcp" {
+		t.Errorf("Where on the TCP fallback = %q", got)
+	}
+	if got := (proto.PeerStatus{Transport: proto.TransportTCP}).Where(); got != "" {
+		t.Errorf("Where without an endpoint = %q", got)
 	}
 	r.Families = []string{proto.FamilyIPv6, proto.FamilyIPv4}
 	if err := r.Validate(); err != nil {
@@ -127,6 +134,8 @@ func TestStatusReportValidate(t *testing.T) {
 		{"negative rx age", func(r *proto.StatusReport) { r.Peers[0].RxAge = age(-1) }, "peers[0].rx_age"},
 		{"rx age of a century", func(r *proto.StatusReport) { r.Peers[0].RxAge = age(100 * 365 * 24 * 3600) }, "peers[0].rx_age"},
 		{"peer endpoint", func(r *proto.StatusReport) { r.Peers[0].Endpoint = "nowhere" }, "endpoint"},
+		{"peer transport", func(r *proto.StatusReport) { r.Peers[0].Transport = "udp" }, "peers[0].transport"},
+		{"transport injection", func(r *proto.StatusReport) { r.Peers[0].Transport = "tcp\n" }, "peers[0].transport"},
 		{"too many peers", func(r *proto.StatusReport) { r.Peers = make([]proto.PeerStatus, 2000) }, "at most"},
 		{"error with newline", func(r *proto.StatusReport) { r.Errors = []string{"a\nb"} }, "errors[0]"},
 		{"too many errors", func(r *proto.StatusReport) { r.Errors = make([]string, 64) }, "at most"},

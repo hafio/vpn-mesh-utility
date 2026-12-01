@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"strconv"
@@ -56,8 +57,10 @@ type listener struct {
 	log       *slog.Logger
 	done      chan struct{} // closed when the accept loop ends
 
-	mu      sync.Mutex
-	conns   map[net.Conn]bool
+	mu    sync.Mutex
+	conns map[net.Conn]bool
+	// spokes is where each spoke is, by its socket's address (Spokes).
+	spokes  map[netip.AddrPort]netip.AddrPort
 	full    bool
 	stopped bool
 	wg      sync.WaitGroup
@@ -72,6 +75,21 @@ func (s *Server) Addr() netip.AddrPort {
 	}
 	a, _ := netip.ParseAddrPort(s.l.ln.Addr().String())
 	return a
+}
+
+// Spokes is where each connected spoke is, its TCP address, by the
+// address of the socket that hands its datagrams to WireGuard: the
+// endpoint WireGuard has for the spoke.
+func (s *Server) Spokes() map[netip.AddrPort]netip.AddrPort {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[netip.AddrPort]netip.AddrPort{}
+	if s.l != nil {
+		s.l.mu.Lock()
+		maps.Copy(out, s.l.spokes)
+		s.l.mu.Unlock()
+	}
+	return out
 }
 
 // Apply makes the listener match w and returns how many changes it made.
@@ -113,6 +131,7 @@ func (s *Server) Apply(w ServerWant) (int, error) {
 		log:       logger(s.Log),
 		done:      make(chan struct{}),
 		conns:     map[net.Conn]bool{},
+		spokes:    map[netip.AddrPort]netip.AddrPort{},
 	}
 	go s.l.accept()
 	s.l.log.Info("TCP fallback taking TLS", "addr", ln.Addr().String(), "wireguard", w.Target.String())
@@ -146,6 +165,10 @@ func (s *Server) stopLocked() int {
 	l.log.Info("TCP fallback stopped", "addr", l.ln.Addr().String())
 	return 1
 }
+
+// unmapped is a with an IPv4 address in its own form, as WireGuard shows
+// it, not mapped into IPv6.
+func unmapped(a netip.AddrPort) netip.AddrPort { return netip.AddrPortFrom(a.Addr().Unmap(), a.Port()) }
 
 func (l *listener) dead() bool {
 	select {
@@ -220,7 +243,16 @@ func (l *listener) serve(raw net.Conn) {
 		return
 	}
 	_ = raw.SetDeadline(time.Time{})
-	l.log.Debug("TCP fallback: spoke connected", "from", from, "via", u.LocalAddr().String())
+	via, spoke := unmapped(u.LocalAddr().(*net.UDPAddr).AddrPort()), unmapped(raw.RemoteAddr().(*net.TCPAddr).AddrPort())
+	l.mu.Lock()
+	l.spokes[via] = spoke
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		delete(l.spokes, via)
+		l.mu.Unlock()
+	}()
+	l.log.Debug("TCP fallback: spoke connected", "from", from, "via", via.String())
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

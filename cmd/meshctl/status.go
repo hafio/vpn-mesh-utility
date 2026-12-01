@@ -69,7 +69,7 @@ func printStatus(w io.Writer, st proto.LocalStatus, now time.Time) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "PEER\tENDPOINT\tHANDSHAKE\tRX\tTX")
 	for _, p := range st.Peers {
-		ep := p.Endpoint
+		ep := p.Where()
 		if ep == "" {
 			ep = "-"
 		}

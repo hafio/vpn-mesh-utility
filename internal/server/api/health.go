@@ -40,6 +40,8 @@ func Health(n NodeInfo, now time.Time) (string, string) {
 		return proto.HealthWarn, fmt.Sprintf("applying v%d", n.ConfigVersion)
 	case len(n.Reach) > 0:
 		return proto.HealthWarn, strings.Join(n.Reach, "; ")
+	case len(n.OverTCP) > 0:
+		return proto.HealthWarn, "reaches " + strings.Join(n.OverTCP, ", ") + " over TCP: WireGuard over UDP is blocked where it is"
 	}
 	return proto.HealthOK, "in sync"
 }

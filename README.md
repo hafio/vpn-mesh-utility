@@ -37,7 +37,9 @@ show` gives the network's values. Every node resolves those containers by their 
 service, container name, aliases or hostname (`web.mesh` round robin across nodes, `web.nas.mesh`
 one node's), which the agent reads from the runtime's socket, and extra DNS domains of your own (Settings) resolve the containers' `hostname.domainname`
 across the mesh. When a hub goes down, the server moves the pairs it relays to another hub and
-back once it returns (relay failover). The mesh firewall (M7, in progress) segments the mesh:
+back once it returns (relay failover). A hub may offer a TCP fallback (`meshctl node set <hub>
+--tcp-port 8443`): a spoke on a network that drops WireGuard over UDP reaches it over TLS on that
+port, by itself, and the dashboard says so. The mesh firewall (M7, in progress) segments the mesh:
 groups (`meshctl node add --groups`), zones, address and service objects and ordered policies,
 enforced by every hub in an nftables table of its own, edited on the web UI's Firewall page or
 with `meshctl firewall`; a mesh starts with one `allow-all` policy. A policy may be scheduled (days

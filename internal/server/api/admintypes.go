@@ -86,6 +86,9 @@ type NodeInfo struct {
 	// Reach is, for a hub, what it and the other hubs do not hear of each
 	// other while each still hears other nodes (amendment A59).
 	Reach []string `json:"reach,omitempty"`
+	// OverTCP are the hubs a spoke reaches through the TCP fallback
+	// (amendment A57), as its last report says, sorted.
+	OverTCP []string `json:"over_tcp,omitempty"`
 }
 
 // PeerInfo is a peer as a node last reported it, with what the control

@@ -236,6 +236,22 @@ type PeerStatus struct {
 	// see it; nil until they have seen it grow. An age, not a time, so the
 	// node's clock does not matter.
 	RxAge *int64 `json:"rx_age,omitempty"`
+	// Transport is how the node reaches the peer: "" over UDP, "tcp"
+	// through the TCP fallback (amendment A57), with Endpoint the far end's
+	// TCP address.
+	Transport string `json:"transport,omitempty"`
+}
+
+// TransportTCP is a peer reached through the TCP fallback (amendment A57).
+const TransportTCP = "tcp"
+
+// Where is the peer's endpoint as status and the pages show it: "/tcp"
+// follows one on the TCP fallback (amendment A57).
+func (p PeerStatus) Where() string {
+	if p.Endpoint != "" && p.Transport == TransportTCP {
+		return p.Endpoint + "/tcp"
+	}
+	return p.Endpoint
 }
 
 // Rollback reports that safe-apply reverted a config (spec S6.4).
@@ -285,6 +301,11 @@ func (r *StatusReport) Validate() error {
 			if p.Endpoint != "" {
 				if _, err := netip.ParseAddrPort(p.Endpoint); err != nil {
 					errs = append(errs, fmt.Errorf("%s.endpoint: must be ip:port (got %q)", field, p.Endpoint))
+				}
+			}
+			if p.Transport != "" {
+				if _, err := validate.Enum(field+".transport", p.Transport, TransportTCP); err != nil {
+					errs = append(errs, err)
 				}
 			}
 		}
@@ -377,8 +398,9 @@ type PrefsResponse struct {
 
 // DegradableSteps are the apply steps whose failure leaves the tunnel up;
 // the mesh firewall degrades only when it takes its table away (amendment
-// A43), exit mode only when it cannot hold a host's IPv6 back (A45).
-var DegradableSteps = []string{"firewall", "containers", "dns", "policy", "exit"}
+// A43), exit mode only when it cannot hold a host's IPv6 back (A45), and a
+// hub's TCP fallback leaves its spokes UDP (A57).
+var DegradableSteps = []string{"firewall", "containers", "dns", "policy", "exit", "tcp"}
 
 // The states of a node's split DNS (spec S7.4). Each one means the resolver
 // serves the mesh zone on the node's mesh IP; they differ in whether the

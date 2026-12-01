@@ -336,6 +336,14 @@ in front of the VPS must let it in too. A container-mode hub's compose file and 
 publish it beside the UDP port, so recreate its container after setting it. Every spoke's peer
 for that hub then carries the port.
 
+Nothing changes for a spoke whose UDP passes. One that receives nothing from the hub for two
+keepalives tries the hub's other endpoint, then the TCP fallback, each for two keepalives (about
+80 s from the first silence at the default 20 s); `meshctl status` then shows the hub at
+`<its address>:8443/tcp`, the hub's page shows the spoke at its address with `/tcp`, and the
+dashboard warns of the spoke: `reaches vps-1 over TCP: WireGuard over UDP is blocked where it is`.
+When the TLS connection ends (the spoke moved to another network, the hub's agent restarted) the
+spoke goes back to UDP at once, and the warning clears with its next heartbeat.
+
 ### Container mode
 
 (Amendment A37.)
@@ -690,7 +698,7 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Page | What it does |
 | --- | --- |
 | Meshes | (admins) every mesh (open it, rename it, remove one without nodes); add one with its name and, optionally, its IPv4 network, DNS zone and IPv6 prefix (`auto`, `off` or a prefix) |
-| Dashboard | every node with its state (green in sync, amber applying / degraded / two hubs that do not hear each other, red dead or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, `alive` or when it was last seen (a node with an agent is dead after 40 s without a heartbeat), each peer `alive` or last seen as the node reports it, and exit; refreshes every 10 s |
+| Dashboard | every node with its state (green in sync, amber applying / degraded / two hubs that do not hear each other / a spoke on the TCP fallback, red dead or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, `alive` or when it was last seen (a node with an agent is dead after 40 s without a heartbeat), each peer `alive` or last seen as the node reports it, and exit; refreshes every 10 s |
 | Nodes | add a node (the join command is shown once), open one to see its computed config, peers and DNS state, edit it, disable / enable, issue a new token, make a phone's profile (a QR code, shown once), remove it |
 | DNS | the mesh zone: one name per node and the custom records (add, remove); the upstream resolvers |
 | Firewall | the mesh firewall (below): policies in order (add, edit, move, remove; each optionally scheduled) and the time zone of the schedules, zones with their inbound and outbound rules, objects (groups, addresses, services), and Reachability: check one flow, now or at a time, see how every zone reaches every other |
@@ -916,6 +924,7 @@ server is back. When it is, agents reconnect within a minute.
 | a node shows `dead` | its agent has not reported for 40 s (two heartbeats): the host is down, the agent stopped, or it cannot reach the control plane. `systemctl status meshctl-agent@<mesh>` and `meshctl status` on it say which |
 | `vps-1 and vps-2 do not reach each other` (or `vps-1 hears nothing from vps-2`) | both hubs report and hear other nodes, but not each other (amendment A59): something between them drops WireGuard -- a firewall without the other's udp port, a wrong endpoint, a NAT. `meshctl node show vps-1` lists each peer `alive` or when it was last seen |
 | a peer shows `last seen ...` on a node's page | the node has received nothing from it for two of its keepalives (39 s at the default): that peer is down, or the path between them is; a spoke with keepalive 0 sends nothing while idle |
+| `reaches vps-1 over TCP: WireGuard over UDP is blocked where it is` | the spoke's network drops WireGuard over UDP, and it reaches the hub through the TCP fallback (amendment A57, "Networks that block WireGuard" above). It works; it clears once the spoke is back on a network that passes UDP. Degraded `tcp` on the hub instead means its agent cannot take TLS on the port: another program listens there |
 | `exit "vps-3" is not exit-capable` | allow it first: `node set vps-3 --can-exit` |
 | `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a hub; exits are for spokes |
 | `apply step exit: ... operation not permitted` | the agent lacks root or CAP_NET_ADMIN; run it as the installed service |

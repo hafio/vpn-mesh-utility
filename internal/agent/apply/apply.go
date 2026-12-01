@@ -6,8 +6,8 @@
 // Steps 1-8 are fatal: if one fails the config is not recorded as applied and
 // the agent reports the error. Step 8 is a server's mesh firewall (amendment
 // A43), installed before step 9 lets the mesh through firewalld's mesh zone.
-// Steps 9-11 (firewall, the container network, DNS) are optional: a failure
-// is reported as degraded and the tunnel stays up.
+// Steps 9-12 (firewall, the container network, DNS, a hub's TCP fallback)
+// are optional: a failure is reported as degraded and the tunnel stays up.
 //
 // Reassert is the drift check: it applies a config again after the steps
 // that remember what they found on the host (Rechecker) forget it, so a
@@ -39,6 +39,7 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/agent/dns"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/exitmode"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/policy"
+	"github.com/hafio/vpn-mesh-utility/internal/agent/relay"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/routes"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/wg"
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
@@ -57,6 +58,7 @@ const (
 	StepFirewall   = "firewall"
 	StepContainers = "containers"
 	StepDNS        = "dns"
+	StepTCP        = "tcp"
 )
 
 // Sysctls applies kernel parameters (internal/agent/sysctl).
@@ -93,6 +95,26 @@ type DNS interface {
 	Revert(ctx context.Context, iface string) (int, error)
 }
 
+// TCPServer is a hub's end of the TCP fallback (amendment A57,
+// internal/agent/relay): Apply makes it take TLS as w says (port 0: not
+// at all); Spokes is where each spoke it carries is, by the endpoint
+// WireGuard has for the spoke.
+type TCPServer interface {
+	Apply(w relay.ServerWant) (int, error)
+	Spokes() map[netip.AddrPort]netip.AddrPort
+	Close()
+}
+
+// TCPClient is a spoke's end of the TCP fallback (internal/agent/relay):
+// Apply opens a tunnel for each route, closes the others and returns each
+// tunnel's socket by peer, the peer's endpoint while it is on the
+// fallback; Tunnels is their state.
+type TCPClient interface {
+	Apply(routes []relay.Route) (map[string]netip.AddrPort, int, error)
+	Tunnels() []relay.Tunnel
+	Close()
+}
+
 // Rechecker is a step that remembers what it found on the host; Recheck
 // makes its next Apply look again.
 type Rechecker interface {
@@ -118,6 +140,11 @@ type Deps struct {
 	// Containers is the host of the node's container network (amendment
 	// A37); nil refuses a config that has one, as degraded.
 	Containers containers.Net
+	// TCPServer is a hub's end of the TCP fallback (amendment A57); nil
+	// refuses a config that opens one, as degraded. TCPClient is a
+	// spoke's; nil keeps every hub on UDP.
+	TCPServer TCPServer
+	TCPClient TCPClient
 	// Slot is the agent's mesh's slot (amendment A49): a config for
 	// another is refused, and the host's rules, tables and names are the
 	// slot's.
@@ -161,8 +188,8 @@ type StepError struct {
 func (e *StepError) Error() string { return fmt.Sprintf("apply step %s: %v", e.Step, e.Err) }
 func (e *StepError) Unwrap() error { return e.Err }
 
-// Endpoint failover (M8, amendment A59). A dialled hub is dead when the
-// node has received nothing from it for two keepalives -- the config's
+// Endpoint failover (M8, amendments A57, A59). A dialled hub is dead when
+// the node has received nothing from it for two keepalives -- the config's
 // HubKeepalive, or the node's own toward the hub when that is longer, since
 // the node's first packet on a new endpoint may wait for it -- counted from
 // the packet the samples last saw, or from when the endpoint was set.
@@ -170,10 +197,20 @@ func (e *StepError) Unwrap() error { return e.Err }
 // forgiven. A config without HubKeepalive comes from a control plane whose
 // hubs send no keepalive and answer only at their handshakes, every two
 // minutes: a hub is then dead after legacyDeadAfter.
+//
+// A dead hub is dialled on its next way: its endpoint, its fallback (the
+// other address family), then its TCP fallback (WireGuard over TLS to its
+// endpoint's address on its tcp_port), then its endpoint again. A hub on
+// the TCP fallback whose connection ends (the network changed, or the
+// hub's agent restarted) is dialled on its endpoint at once, so UDP is
+// tried first again.
 const (
 	heartbeatSlack  = time.Second
 	legacyDeadAfter = 3 * time.Minute
 )
+
+// loopback is where the TCP fallback meets WireGuard.
+var loopback = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
 // Engine applies configs one at a time.
 type Engine struct {
@@ -181,7 +218,8 @@ type Engine struct {
 	mu sync.Mutex
 	// dnsOff is the node's own `meshctl dns off`.
 	dnsOff bool
-	// dial is each dialling peer that has a fallback endpoint (M8), by key.
+	// dial is each dialling peer that has a way to fail over to (M8,
+	// amendment A57), by key.
 	dial map[wg.Key]*dialing
 	// hubKeepalive is the applied config's HubKeepalive (amendment A59).
 	hubKeepalive int
@@ -192,15 +230,40 @@ type Engine struct {
 	names6 []netip.Addr
 }
 
-// dialing is how a peer with two endpoints is reached: on which, and since
-// when.
+// dialing is how a peer the node keeps alive is reached (the constants
+// above): ways are its endpoint, then its fallback and its TCP fallback's
+// address as it has them; at is the one it is on.
 type dialing struct {
-	name              string
-	primary, fallback netip.AddrPort
-	onFallback        bool
-	since             time.Time
+	name string
+	ways []netip.AddrPort
+	at   int
+	// since is when the device took the endpoint it has for the peer.
+	since time.Time
+	// tcp is whether the last way is the TCP fallback, and local the
+	// tunnel's socket: the peer's endpoint while it is on it.
+	tcp   bool
+	local netip.AddrPort
 	// keepalive is the node's own toward the peer, in seconds.
 	keepalive int
+}
+
+// isTCP reports whether way at is the TCP fallback.
+func (d *dialing) isTCP(at int) bool { return d.tcp && at == len(d.ways)-1 }
+
+// endpoint is the device's endpoint for the peer.
+func (d *dialing) endpoint() netip.AddrPort {
+	if d.isTCP(d.at) {
+		return d.local
+	}
+	return d.ways[d.at]
+}
+
+// way names way at, as Failover reports a move.
+func (d *dialing) way(at int) string {
+	if d.isTCP(at) {
+		return d.ways[at].String() + "/tcp"
+	}
+	return d.ways[at].String()
 }
 
 // rxSeen is a peer's received bytes at the last sample and when a sample
@@ -450,6 +513,27 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 			e.d.Log.Warn("dns step failed; the tunnel stays up", "err", err)
 		}
 	}
+	// 12. A hub's TCP fallback (amendment A57): optional, as its spokes
+	// still reach it over UDP where UDP passes. It hands what comes in to
+	// WireGuard on 127.0.0.1 (validated: a tcp_port comes with a
+	// listen_port).
+	switch {
+	case e.d.TCPServer != nil:
+		var w relay.ServerWant
+		if cfg.Interface.TCPPort != 0 {
+			w = relay.ServerWant{Port: uint16(cfg.Interface.TCPPort), Target: netip.AddrPortFrom(loopback, uint16(*cfg.Interface.ListenPort))}
+		}
+		n, err := e.d.TCPServer.Apply(w)
+		res.Changes += n
+		if err != nil {
+			res.Degraded = append(res.Degraded, StepTCP)
+			res.Errors = append(res.Errors, err.Error())
+			e.d.Log.Warn("tcp fallback step failed; spokes reach the hub over UDP only", "err", err)
+		}
+	case cfg.Interface.TCPPort != 0:
+		res.Degraded = append(res.Degraded, StepTCP)
+		res.Errors = append(res.Errors, "tcp: this agent runs no TCP fallback; spokes reach the hub over UDP only")
+	}
 	return res, nil
 }
 
@@ -481,6 +565,9 @@ func forHost(cfg proto.NodeConfig, ipv6 bool) (proto.NodeConfig, error) {
 		})
 		if v6(p.Endpoint) {
 			p.Endpoint = p.Fallback // the IPv4 one, or none
+		}
+		if p.Endpoint == "" {
+			p.TCPPort = 0 // the TCP fallback dials the endpoint's address
 		}
 		p.Fallback = "" // the other family's: IPv6 now, or taken
 		peers = append(peers, p)
@@ -522,35 +609,45 @@ func proxied(cfg proto.NodeConfig, addrs []netip.Prefix, names6 []netip.Addr) []
 	return slices.Compact(out)
 }
 
-// keepEndpoints keeps each dialling peer on the endpoint Failover chose:
-// the device dials a peer's fallback while Failover has it there, until a
-// config gives the peer other endpoints. Only a peer the node keeps alive
-// (a spoke's hubs, a hub's other hubs: amendment A59) is followed: the
-// hub learns the node's new address from the node's own packets. The
-// caller holds mu.
+// keepEndpoints keeps each dialling peer on the way Failover chose: the
+// device dials a peer's fallback, or its TCP fallback's tunnel, while
+// Failover has it there, until a config gives the peer other ways. Only a
+// peer the node keeps alive (a spoke's hubs, a hub's other hubs: amendment
+// A59) is followed: the hub learns the node's new address from the node's
+// own packets. The caller holds mu.
 func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 	now, seen := e.d.Now(), map[wg.Key]bool{}
 	e.hubKeepalive = cfg.HubKeepalive
 	for _, p := range cfg.Peers {
 		k, err := wg.ParseKey(p.PublicKey)
 		primary, perr := netip.ParseAddrPort(p.Endpoint)
-		fallback, ferr := netip.ParseAddrPort(p.Fallback)
-		if err != nil || perr != nil || ferr != nil || p.Keepalive == 0 {
+		if err != nil || perr != nil || p.Keepalive == 0 {
 			continue
+		}
+		ways := []netip.AddrPort{primary}
+		if fallback, err := netip.ParseAddrPort(p.Fallback); err == nil {
+			ways = append(ways, fallback)
+		}
+		tcp := p.TCPPort != 0 && e.d.TCPClient != nil
+		if tcp {
+			ways = append(ways, netip.AddrPortFrom(primary.Addr(), uint16(p.TCPPort)))
+		}
+		if len(ways) == 1 {
+			continue // nothing to fail over to
 		}
 		seen[k] = true
 		d := e.dial[k]
-		if d == nil || d.primary != primary || d.fallback != fallback {
-			d = &dialing{name: p.Name, primary: primary, fallback: fallback, since: now}
+		if d == nil || d.tcp != tcp || !slices.Equal(d.ways, ways) {
+			d = &dialing{name: p.Name, ways: ways, tcp: tcp, since: now}
 			e.dial[k] = d
 		}
 		d.keepalive = p.Keepalive
-		if !d.onFallback {
+		if d.at == 0 {
 			continue
 		}
 		for i := range dev.Peers {
 			if dev.Peers[i].PublicKey == k {
-				dev.Peers[i].Endpoint = fallback
+				dev.Peers[i].Endpoint = d.endpoint()
 			}
 		}
 	}
@@ -561,54 +658,112 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 	}
 }
 
-// Failover moves each dialled hub that is dead on its endpoint (the
-// constants above) to its other endpoint (M8): a spoke whose IPv4 path to
-// a hub is broken tries the hub's IPv6 endpoint, and back. It samples the
-// peers' received bytes, so the agent calls it at every heartbeat, and it
-// returns what it moved, "<peer> to <endpoint>", sorted.
+// Failover moves each dialled hub that is dead on its way (the constants
+// above) to its next one (M8, amendment A57): a spoke whose IPv4 path to a
+// hub is broken tries the hub's IPv6 endpoint, then WireGuard over TLS,
+// and back. It samples the peers' received bytes and keeps the TCP
+// fallback's tunnels, so the agent calls it at every heartbeat. It returns
+// what it moved, "<peer> to <endpoint>" ("/tcp" after the TCP fallback's),
+// sorted, and with it what failed: a tunnel that did not open leaves its
+// peer on its endpoint.
 func (e *Engine) Failover() ([]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if len(e.dial) == 0 {
-		return nil, nil
+		_, err := e.carry(nil, 0) // closes the tunnels an earlier config had
+		return nil, err
 	}
-	_, stats, err := e.d.Host.Device(e.d.Iface)
+	dev, stats, err := e.d.Host.Device(e.d.Iface)
 	if err != nil {
 		return nil, err
 	}
 	now := e.d.Now()
 	e.sample(stats, now)
-	var (
-		c     wg.Change
-		moved []string
-		which []*dialing
-	)
+	lost := map[string]bool{}
+	if e.d.TCPClient != nil {
+		for _, t := range e.d.TCPClient.Tunnels() {
+			lost[t.Peer] = t.Lost > 0
+		}
+	}
+	next := make(map[wg.Key]int, len(e.dial))
 	for k, d := range e.dial {
 		last := e.rx[k].at
 		if last.Before(d.since) {
 			last = d.since
 		}
-		if now.Sub(last) < e.deadAfter(d) {
-			continue // it sends on this endpoint, or has not had the time to
+		switch {
+		case d.isTCP(d.at) && lost[k.String()]:
+			next[k] = 0
+		case now.Sub(last) >= e.deadAfter(d):
+			next[k] = (d.at + 1) % len(d.ways)
+		default:
+			next[k] = d.at // it sends on this way, or has not had the time to
 		}
-		ep := d.fallback
-		if d.onFallback {
-			ep = d.primary
+	}
+	local, err := e.carry(next, uint16(dev.ListenPort))
+	type move struct {
+		d  *dialing
+		at int
+		ep netip.AddrPort
+	}
+	var (
+		c       wg.Change
+		moves   []move
+		moved   []string
+		changed []string
+	)
+	for k, d := range e.dial {
+		at := next[k]
+		ep := d.ways[at]
+		if d.isTCP(at) {
+			if l, ok := local[k.String()]; ok {
+				ep = l
+			} else {
+				at, ep = 0, d.ways[0] // its tunnel did not open: err says why
+			}
+		}
+		if at == d.at && ep == d.endpoint() {
+			continue
 		}
 		c.Peers = append(c.Peers, wg.PeerChange{PublicKey: k, Endpoint: &ep})
-		moved, which = append(moved, d.name+" to "+ep.String()), append(which, d)
+		moves, changed = append(moves, move{d, at, ep}), append(changed, d.name+" to "+d.way(at))
+		if at != d.at {
+			moved = append(moved, d.name+" to "+d.way(at))
+		}
 	}
-	if len(moved) == 0 {
-		return nil, nil
+	if len(moves) == 0 {
+		return nil, err
 	}
 	slices.Sort(moved)
-	if err := e.d.Host.Configure(e.d.Iface, c); err != nil {
-		return nil, fmt.Errorf("dial %s: %w", strings.Join(moved, ", "), err)
+	slices.Sort(changed)
+	if cerr := e.d.Host.Configure(e.d.Iface, c); cerr != nil {
+		return nil, errors.Join(err, fmt.Errorf("dial %s: %w", strings.Join(changed, ", "), cerr))
 	}
-	for _, d := range which {
-		d.onFallback, d.since = !d.onFallback, now
+	for _, m := range moves {
+		m.d.at, m.d.since, m.d.local = m.at, now, netip.AddrPort{}
+		if m.d.isTCP(m.at) {
+			m.d.local = m.ep
+		}
 	}
-	return moved, nil
+	return moved, err
+}
+
+// carry keeps the TCP fallback's tunnel of each peer that is on it at
+// next, to WireGuard's listen port, and closes the others; it returns each
+// tunnel's socket by peer. The caller holds mu.
+func (e *Engine) carry(next map[wg.Key]int, port uint16) (map[string]netip.AddrPort, error) {
+	if e.d.TCPClient == nil {
+		return nil, nil
+	}
+	var routes []relay.Route
+	for k, d := range e.dial {
+		if at, ok := next[k]; ok && d.isTCP(at) {
+			routes = append(routes, relay.Route{Peer: k.String(), Name: d.name, Remote: d.ways[at], WGPort: port})
+		}
+	}
+	slices.SortFunc(routes, func(a, b relay.Route) int { return strings.Compare(a.Peer, b.Peer) })
+	local, _, err := e.d.TCPClient.Apply(routes)
+	return local, err
 }
 
 // deadAfter is how long d may send nothing before it is dead (the constants
@@ -716,23 +871,36 @@ func (e *Engine) dropPeers() (int, error) {
 	return len(c.Peers), e.d.Host.Configure(e.d.Iface, c)
 }
 
-// Close stops what the steps run beside the interface (the resolver), when
-// the agent stops.
+// Close stops what the steps run beside the interface (the resolver, the
+// TCP fallback), when the agent stops.
 func (e *Engine) Close(ctx context.Context) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.d.DNS != nil {
 		e.d.DNS.Close(ctx, e.d.Iface)
 	}
+	e.closeTCP()
+}
+
+// closeTCP closes the TCP fallback's listener and tunnels. The caller
+// holds mu.
+func (e *Engine) closeTCP() {
+	if e.d.TCPServer != nil {
+		e.d.TCPServer.Close()
+	}
+	if e.d.TCPClient != nil {
+		e.d.TCPClient.Close()
+	}
 }
 
 // Teardown takes off the host what the steps made for the slot (amendment
-// A50), in the reverse order of an apply: the DNS registration, the
-// container network, firewalld's zone, policies and rules, the mesh
-// firewall's table, exit mode, the routes and the interface. Sysctls stay,
-// as a stop leaves them. Every step is tried and the failures are joined;
-// a host the agent never applied to is left as it is, and so is an
-// interface of that name the agent did not make, with its DNS and routes.
+// A50), in the reverse order of an apply: the TCP fallback, the DNS
+// registration, the container network, firewalld's zone, policies and
+// rules, the mesh firewall's table, exit mode, the routes and the
+// interface. Sysctls stay, as a stop leaves them. Every step is tried and
+// the failures are joined; a host the agent never applied to is left as it
+// is, and so is an interface of that name the agent did not make, with its
+// DNS and routes.
 // cfg is the last config applied, if one is known: it says whether the
 // container network is the agent's own namespace and where its IPv6 drops
 // are. It returns how many changes it made.
@@ -747,6 +915,7 @@ func (e *Engine) Teardown(ctx context.Context, cfg *proto.NodeConfig) (int, erro
 			errs = append(errs, &StepError{Step: name, Err: err})
 		}
 	}
+	e.closeTCP()
 	l, err := e.d.Host.Link(e.d.Iface)
 	step(StepInterface, 0, err)
 	ours := err == nil && l.Exists && l.Ours
@@ -821,6 +990,10 @@ func (e *Engine) stats(cfg proto.NodeConfig) ([]proto.PeerStatus, error) {
 	}
 	now := e.d.Now()
 	e.sample(stats, now)
+	var spokes map[netip.AddrPort]netip.AddrPort
+	if e.d.TCPServer != nil {
+		spokes = e.d.TCPServer.Spokes()
+	}
 	names := map[wg.Key]string{}
 	for _, p := range cfg.Peers {
 		if k, err := wg.ParseKey(p.PublicKey); err == nil {
@@ -839,6 +1012,13 @@ func (e *Engine) stats(cfg proto.NodeConfig) ([]proto.PeerStatus, error) {
 		}
 		if s.Endpoint.IsValid() {
 			ps.Endpoint = s.Endpoint.String()
+		}
+		// On the TCP fallback, the far end's TCP address (amendment A57).
+		switch d, spoke := e.dial[s.PublicKey], spokes[netip.AddrPortFrom(s.Endpoint.Addr().Unmap(), s.Endpoint.Port())]; {
+		case d != nil && d.isTCP(d.at):
+			ps.Endpoint, ps.Transport = d.ways[d.at].String(), proto.TransportTCP
+		case spoke.IsValid():
+			ps.Endpoint, ps.Transport = spoke.String(), proto.TransportTCP
 		}
 		if at := e.rx[s.PublicKey].at; !at.IsZero() {
 			age := max(int64(now.Sub(at)/time.Second), 0)

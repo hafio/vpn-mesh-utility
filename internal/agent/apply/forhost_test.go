@@ -47,4 +47,11 @@ func TestForHostWithoutIPv6(t *testing.T) {
 	if cfg.Interface.Address6 == "" || cfg.Peers[0].Fallback == "" || len(cfg.Sysctl) != 2 || cfg.Firewall.Exit6 == "" || cfg.Containers.Subnet6 == "" {
 		t.Error("forHost changed the caller's config")
 	}
+	// The TCP fallback (amendment A57) dials the endpoint the host can use,
+	// and is gone with it.
+	cfg.Peers[0].TCPPort = 443
+	cfg.Peers[1].Endpoint, cfg.Peers[1].Fallback, cfg.Peers[1].TCPPort = "[2001:db8::12]:51820", "", 443
+	if got, _ := forHost(cfg, false); got.Peers[0].TCPPort != 443 || got.Peers[1].Endpoint != "" || got.Peers[1].TCPPort != 0 {
+		t.Errorf("the TCP fallback without IPv6: %+v", got.Peers)
+	}
 }

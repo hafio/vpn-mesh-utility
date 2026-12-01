@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
@@ -94,6 +95,20 @@ func TestLiveness(t *testing.T) {
 	}
 	if p := peers["vps-3"]; p.Alive || p.LastSeen != now-100 || len(d.Node.Reach) != 1 {
 		t.Errorf("vps-3 as vps-1 reports it: %+v; %+v", p, d.Node)
+	}
+
+	// The NAS reaches vps-3 and vps-1 through the TCP fallback (amendment
+	// A57); vps-1's report of a spoke on it is the same news.
+	tcp := func(name string) store.PeerStat {
+		return store.PeerStat{PeerID: id(name), LastRx: now, Endpoint: "203.0.113.12:443", Transport: proto.TransportTCP}
+	}
+	h.heartbeat(t, "nas", tcp("vps-3"), tcp("vps-1"), heard("vps-2", 0))
+	h.heartbeat(t, "vps-1", heard("vps-2", 0), heard("vps-3", 100), heard("phone", 10), tcp("nas"))
+	if got := list(); !slices.Equal(got["nas"].OverTCP, []string{"vps-1", "vps-3"}) || got["vps-1"].OverTCP != nil {
+		t.Errorf("over TCP: nas %q, vps-1 %q", got["nas"].OverTCP, got["vps-1"].OverTCP)
+	}
+	if d, err := h.nodes().Show(context.Background(), "nas"); err != nil || d.Peers[2].Where() != "203.0.113.12:443/tcp" {
+		t.Errorf("the NAS's peers: %+v, %v", d.Peers, err)
 	}
 
 	// An agent from before A59 reports handshakes alone: hearing no one, it

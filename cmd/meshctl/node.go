@@ -310,6 +310,7 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 		}
 		row("seen", api.SeenLabel(n.Alive, n.Seen(), e.now()))
 		row("reach", strings.Join(n.Reach, "; "))
+		row("over tcp", strings.Join(n.OverTCP, ", "))
 		if err := tw.Flush(); err != nil {
 			return err
 		}
@@ -321,7 +322,7 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 			tw = tabwriter.NewWriter(e.stdout, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(tw, "PEER\tENDPOINT\tSEEN\tRX\tTX")
 			for _, p := range d.Peers {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Endpoint, api.SeenLabel(p.Alive, p.LastSeen, e.now()), bytesize(p.RxBytes),
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Where(), api.SeenLabel(p.Alive, p.LastSeen, e.now()), bytesize(p.RxBytes),
 					bytesize(p.TxBytes))
 			}
 			if err := tw.Flush(); err != nil {

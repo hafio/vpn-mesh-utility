@@ -58,9 +58,9 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `GET /admin/v1/meshes/{name}` | one mesh (`meshctl mesh show`) |
 | `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub`, `keepalive` (1 to 3600 s, amendment A59) -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
-| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's; `alive`, a phone's `last_heard` and a hub's `reach` say what the reports say of it (amendment A59, below) |
+| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's; `alive`, a phone's `last_heard` and a hub's `reach` say what the reports say of it (amendment A59, below); a spoke's `over_tcp` names the hubs it reaches through the TCP fallback (A57) |
 | `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57; `keepalive` a spoke's or phone's own, a hub refusing one, A59); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
-| `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report, each peer with `alive` and `last_seen` (amendment A59, below) |
+| `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report, each peer with `alive` and `last_seen` (amendment A59, below) and `transport` (A57) |
 | `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive (a spoke's or phone's own; `keepalive_default: true` goes back to the mesh's, and a hub refuses either, amendment A59), MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a hub's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
 | `DELETE /admin/v1/nodes/{name}` | remove a node |
 | `POST /admin/v1/nodes/{name}/disable` | take a node out of every peer list; its stream is closed |
@@ -358,7 +358,10 @@ WireGuard backend in use (`kernel` or `userspace`), per-peer `last_handshake`, `
 `tx_bytes`, `endpoint` and `rx_age` (amendment A59: how many seconds ago the agent last received
 a packet from the peer, as its samples of `rx_bytes` at each heartbeat see it; absent until they
 have seen it change; at most ten years; an age, not a time, so the server stores it as a time on
-its own clock, `peer_status.last_rx`, whatever the node's clock says), the last errors, the degraded steps, any rollback and `dns`: `on` (the
+its own clock, `peer_status.last_rx`, whatever the node's clock says) and `transport` (amendment
+A57: `tcp` while the node reaches the peer through the TCP fallback, `endpoint` then being the far
+end's TCP address, a spoke's hub's or a hub's spoke's; absent over UDP), the last errors, the
+degraded steps, any rollback and `dns`: `on` (the
 host sends .mesh lookups to the node's resolver), `off` (`meshctl dns off` on the node) or
 `unavailable` (the resolver answers on the mesh IP, but there is no systemd-resolved to register
 with), and `families`, the address families the host can use (`ipv4`, `ipv6`; absent when the
@@ -484,6 +487,7 @@ The agent applies a config in fixed steps, each comparing desired with observed 
 | 9 | firewall (hubs, firewalld; an unzoned containers' bridge goes into the mesh zone) | degraded; the tunnel stays up |
 | 10 | containers (amendment A37, below) | degraded; the tunnel stays up |
 | 11 | DNS: the resolver on the mesh IP and the containers' gateway, then the host's registration (systemd-resolved; NRPT on Windows) | degraded; the tunnel stays up |
+| 12 | the TCP fallback (hubs with an `interface.tcp_port`, amendment A57): TLS on the port, each connection handed to WireGuard on 127.0.0.1 and its listen port; none without one | degraded `tcp` (the port taken by another program); spokes reach the hub over UDP |
 
 **A host that cannot use IPv6** (M8: `net.ipv6.conf.all` or `.default.disable_ipv6` is 1, or the
 kernel has no IPv6) applies a dual-stack config without its IPv6 side -- the IPv6 address, routes
@@ -605,6 +609,19 @@ re-apply keeps the choice until a config gives the peer other endpoints. A confi
 `hub_keepalive` comes from a control plane whose hubs send no keepalive and answer only at their
 handshakes, every two minutes: the agent then waits 3 minutes. A laptop on an IPv4-only network
 thus reaches a hub over IPv4, one behind IPv6-only access over IPv6, without a setting.
+
+A spoke's hub peer with a `tcp_port` (amendment A57) has one way more: its endpoint, its
+`fallback`, then WireGuard over TLS to the endpoint's address on the `tcp_port`, then the endpoint
+again, each tried for the same two keepalives. On the TCP fallback the peer's endpoint is a UDP
+socket on 127.0.0.1 that the agent opened for it; what WireGuard sends there goes over one TLS
+connection to the hub, dialled past the tunnel (the fwmark exit mode's rules let by on Linux, the
+default route's interface on Windows), so a spoke in exit mode keeps it. When that connection ends
+-- the network changed, the hub's agent restarted -- the peer goes back to its endpoint at once,
+so UDP is tried first again; a tunnel that cannot open leaves it there. The spoke reports the peer
+with `transport: tcp` and the hub's TCP address, the hub its spoke the same way with the spoke's
+address, and the control plane warns of the spoke: `reaches <hub> over TCP: WireGuard over UDP is
+blocked where it is` (its `over_tcp`). Traffic on it pays TCP's head-of-line blocking;
+WireGuard inside still authenticates and encrypts both ends (docs/security.md).
 
 **Safe apply** (hub nodes, spec S6.4, amendment A15): a config the server pushes over a
 previous one is applied at once and written to `config.pending.json`; `config.json` stays the last

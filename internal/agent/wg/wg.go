@@ -244,6 +244,13 @@ type ExitRouter interface {
 	SetExit(name string, on bool) (int, error)
 }
 
+// DefaultRouter is a host that knows the interface of its default route
+// past the tunnel, of IPv6 when v6 (Windows' userspace backend): the TCP
+// fallback's connections are bound to it (amendment A57).
+type DefaultRouter interface {
+	DefaultIfIndex(v6 bool) (uint32, error)
+}
+
 // ErrNotOurs means an interface of that name exists but the agent did not
 // create it.
 var ErrNotOurs = errors.New("interface exists but was not created by meshctl")

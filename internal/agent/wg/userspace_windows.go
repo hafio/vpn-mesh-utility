@@ -349,6 +349,19 @@ func (u *userspace) bindLocked(b conn.BindSocketToInterface) error {
 	return nil
 }
 
+// DefaultIfIndex is the interface of the host's default route, leaving out
+// the tunnel's adapter (DefaultRouter).
+func (u *userspace) DefaultIfIndex(v6 bool) (uint32, error) {
+	u.mu.Lock()
+	luid := u.luid
+	u.mu.Unlock()
+	family := winipcfg.AddressFamily(windows.AF_INET)
+	if v6 {
+		family = windows.AF_INET6
+	}
+	return defaultInterface(luid, family)
+}
+
 // rebind follows the default routes to their new interfaces.
 func (u *userspace) rebind() {
 	u.mu.Lock()

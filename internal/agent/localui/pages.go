@@ -122,7 +122,7 @@ func (u *UI) showDashboard(w http.ResponseWriter, r *http.Request, s *session, s
 		d.Config = "none applied yet"
 	}
 	for _, p := range st.Peers {
-		ep := p.Endpoint
+		ep := p.Where()
 		if ep == "" {
 			ep = "-"
 		}

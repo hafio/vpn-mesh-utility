@@ -263,6 +263,153 @@ func TestEndpointFailover(t *testing.T) {
 	failover(time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
 }
 
+// A hub silent on its endpoint and its fallback is dialled over the TCP
+// fallback, through a tunnel to its endpoint's address on its tcp_port;
+// silent there too, on its endpoint again. A connection that ends sends it
+// back to its endpoint at once, and a tunnel that does not open leaves it
+// there (amendment A57).
+func TestTCPFallback(t *testing.T) {
+	r := newRig(t)
+	now := testfix.Epoch
+	tcp := &agentfake.TCPClient{}
+	e := apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, TCPClient: tcp, Iface: "wg0", Key: r.key,
+		Now: func() time.Time { return now }})
+	ctx := context.Background()
+	cfg := testfix.DualSpokeConfig("")
+	cfg.HubKeepalive, cfg.Peers[1].TCPPort = proto.DefaultKeepalive, 443
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	vps2, _ := wg.ParseKey(testfix.WGKey(testfix.VPS2.Key))
+	const tls, onTCP = "203.0.113.11:443", "vps-2 to 203.0.113.11:443/tcp"
+	endpoint := func() string {
+		t.Helper()
+		dev, _ := r.h.DeviceOf("wg0")
+		for _, p := range dev.Peers {
+			if p.PublicKey == vps2 {
+				return p.Endpoint.String()
+			}
+		}
+		return ""
+	}
+	received := func(n int64) {
+		r.h.Stats = []wg.PeerStats{{PublicKey: vps2, Endpoint: netip.MustParseAddrPort(endpoint()), RxBytes: n}}
+	}
+	failover := func(after time.Duration, want ...string) {
+		t.Helper()
+		now = now.Add(after)
+		if moved, err := e.Failover(); err != nil || !slices.Equal(moved, want) {
+			t.Fatalf("%s later: Failover = %v, %v; want %v", after, moved, err, want)
+		}
+	}
+	failover(39*time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
+	failover(39*time.Second, onTCP)
+	if got := tcp.Routes()[vps2.String()]; endpoint() != "127.0.0.1:40001" || got.Remote.String() != tls || got.Name != "vps-2" {
+		t.Fatalf("on the TCP fallback: endpoint %s, route %+v", endpoint(), got)
+	}
+	if res, err := e.Apply(ctx, cfg); err != nil || res.Changes != 0 || endpoint() != "127.0.0.1:40001" {
+		t.Fatalf("a re-apply = %+v, %v, endpoint %s", res, err, endpoint())
+	}
+	// It answers over TLS, and its status names the hub's TCP address.
+	for i := range 3 {
+		received(int64(i+1) * 32)
+		failover(20 * time.Second)
+	}
+	if got, err := e.Stats(cfg); err != nil || !slices.ContainsFunc(got, func(p proto.PeerStatus) bool {
+		return p.Name == "vps-2" && p.Endpoint == tls && p.Transport == proto.TransportTCP
+	}) {
+		t.Fatalf("Stats on the TCP fallback = %+v, %v", got, err)
+	}
+	// The connection ends: its endpoint at once, and the tunnel closes.
+	tcp.Lose(vps2.String())
+	failover(0, "vps-2 to "+testfix.VPS2.Endpoint)
+	if endpoint() != testfix.VPS2.Endpoint || len(tcp.Tunnels()) != 0 {
+		t.Fatalf("after the connection ended: endpoint %s, tunnels %+v", endpoint(), tcp.Tunnels())
+	}
+	// Silent on every way: round again.
+	failover(39*time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
+	failover(39*time.Second, onTCP)
+	failover(39*time.Second, "vps-2 to "+testfix.VPS2.Endpoint)
+	// A tunnel that does not open leaves it on its endpoint.
+	tcp.Fail = "vps-2"
+	failover(39*time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
+	now = now.Add(39 * time.Second)
+	if moved, err := e.Failover(); err == nil || !strings.Contains(err.Error(), "refused") || !slices.Equal(moved, []string{"vps-2 to " + testfix.VPS2.Endpoint}) {
+		t.Fatalf("a tunnel that does not open: Failover = %v, %v", moved, err)
+	}
+	tcp.Fail = ""
+	// A config without hubs to fail over to closes the tunnels.
+	failover(39*time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
+	failover(39*time.Second, onTCP)
+	if _, err := e.Apply(ctx, testfix.SpokeConfig("")); err != nil {
+		t.Fatal(err)
+	}
+	failover(0)
+	if len(tcp.Tunnels()) != 0 {
+		t.Fatalf("tunnels without a hub on the TCP fallback: %+v", tcp.Tunnels())
+	}
+	// Without a TCP fallback in the agent, a hub's tcp_port is no way.
+	r = newRig(t)
+	e = apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, Iface: "wg0", Key: r.key, Now: func() time.Time { return now }})
+	cfg.Peers[1].Fallback = ""
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	failover(time.Hour)
+}
+
+// A hub's TCP fallback takes TLS on its tcp_port and hands what comes in to
+// WireGuard on 127.0.0.1; the status names a spoke on it at its TCP
+// address. A port it cannot take only degrades the apply (amendment A57).
+func TestTCPFallbackStep(t *testing.T) {
+	r := newRig(t)
+	srv, cl := &agentfake.TCPServer{}, &agentfake.TCPClient{}
+	e := apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, TCPServer: srv, TCPClient: cl, Iface: "wg0", Key: r.key})
+	ctx := context.Background()
+	cfg := testfix.ServerConfig()
+	cfg.Interface.TCPPort = 443
+	res, err := e.Apply(ctx, cfg)
+	if w, _ := srv.Want(); err != nil || len(res.Degraded) != 0 || w.Port != 443 || w.Target.String() != "127.0.0.1:51820" {
+		t.Fatalf("Apply = %+v, %v; the TCP fallback takes %+v", res, err, w)
+	}
+	if res, err := e.Apply(ctx, cfg); err != nil || res.Changes != 0 {
+		t.Fatalf("a re-apply = %+v, %v", res, err)
+	}
+	k3, _ := wg.ParseKey(testfix.WGKey(testfix.VPS3.Key))
+	via := netip.MustParseAddrPort("127.0.0.1:40000")
+	srv.At = map[netip.AddrPort]netip.AddrPort{via: netip.MustParseAddrPort("198.51.100.7:50000")}
+	r.h.Stats = []wg.PeerStats{{PublicKey: k3, Endpoint: via}}
+	if got, err := e.Stats(cfg); err != nil || len(got) != 1 || got[0].Endpoint != "198.51.100.7:50000" || got[0].Transport != proto.TransportTCP {
+		t.Fatalf("Stats of a spoke on the TCP fallback = %+v, %v", got, err)
+	}
+	srv.Err = errors.New("relay: take TLS on :8443: address already in use")
+	cfg.Interface.TCPPort = 8443
+	if res, err := e.Apply(ctx, cfg); err != nil || !slices.Equal(res.Degraded, []string{apply.StepTCP}) || !strings.Contains(res.Errors[0], "in use") {
+		t.Fatalf("a port taken = %+v, %v", res, err)
+	}
+	srv.Err = nil
+	cfg.Interface.TCPPort = 0
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := srv.Want(); w.Port != 0 {
+		t.Fatalf("without a tcp_port the TCP fallback takes %+v", w)
+	}
+	cfg.Interface.TCPPort = 443
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.Close(ctx)
+	if _, closed := srv.Want(); !closed {
+		t.Fatal("Close left the TCP fallback taking TLS")
+	}
+	// An agent without one degrades a config that opens it.
+	res, err = r.e.Apply(ctx, cfg)
+	if err != nil || !slices.Equal(res.Degraded, []string{apply.StepTCP}) || !slices.Contains(proto.DegradableSteps, apply.StepTCP) {
+		t.Fatalf("no TCP fallback = %+v, %v", res, err)
+	}
+}
+
 func TestDNSFailureOnlyDegrades(t *testing.T) {
 	r := newRig(t)
 	r.dns.Err = errors.New("dns: answer on 10.77.0.1:53: address already in use")
