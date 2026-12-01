@@ -152,7 +152,7 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 		"the local UI's loopback address, auto (127.0.0.1:7443, plus the mesh's slot) or off; meshctl ui prints a sign-in link")
 	runtime := fs.String("runtime-socket", agent.RuntimeAuto,
 		"the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path")
-	statusEvery := fs.Duration("status-every", 30*time.Second,
+	statusEvery := fs.Duration("status-every", 20*time.Second,
 		"how often the agent reports to the server; the server's --hub-down-after must be longer on a hub")
 	endpointRetry := fs.Duration("endpoint-retry", 45*time.Second,
 		"how long a spoke waits for a first handshake on a hub's endpoint before it dials the hub's other-family one")

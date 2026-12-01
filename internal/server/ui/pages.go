@@ -438,10 +438,13 @@ func (u *ui) editNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 			exit := r.PostFormValue("exit")
 			req.Exit = &exit
 		}
-		if err == nil {
-			var ka int
-			ka, err = atoi("keepalive", r.PostFormValue("keepalive"))
-			req.Keepalive = &ka
+		// An empty keepalive follows the mesh's (amendment A59).
+		if ka := strings.TrimSpace(r.PostFormValue("keepalive")); ka == "" {
+			req.KeepaliveDefault = true
+		} else if err == nil {
+			var own int
+			own, err = atoi("keepalive", ka)
+			req.Keepalive = &own
 		}
 	}
 	// A container-mode node's containers are always on the mesh.
@@ -731,6 +734,7 @@ type settingsData struct {
 	CIDRLocked  bool
 	DefaultMTU  string
 	DefaultHub  string
+	Keepalive   string
 	UpstreamDNS string
 	DNSZone     string
 	// ExtraDomains are the extra DNS domains, as the form shows them.
@@ -754,6 +758,7 @@ func (u *ui) settingsView(r *http.Request) (settingsData, error) {
 			return err
 		}
 		d.MeshCIDR, d.DefaultMTU, d.UpstreamDNS = all[store.SettingMeshCIDR], all[store.SettingDefaultMTU], all[store.SettingUpstreamDNS]
+		d.Keepalive = all[store.SettingKeepalive]
 		d.DNSZone = planner.Input{Zone: all[store.SettingDNSZone]}.ZoneName()
 		d.ExtraDomains = strings.Join(store.SplitDomains(all[store.SettingDNSExtraDomains]), ", ")
 		d.CIDRLocked = len(nodes) > 0
@@ -810,6 +815,15 @@ func (u *ui) saveSettings(w http.ResponseWriter, r *http.Request, s auth.Session
 	}
 	hub := r.PostFormValue("default_hub")
 	req := api.SettingsRequest{DefaultMTU: &mtu, Upstream: &upstream, DefaultHub: &hub}
+	if v := strings.TrimSpace(r.PostFormValue("keepalive")); v != "" {
+		ka, err := atoi("keepalive", v)
+		if err != nil {
+			status, msg := message(err)
+			u.renderSettings(w, r, s, status, page{Error: msg})
+			return
+		}
+		req.Keepalive = &ka
+	}
 	if cidr := strings.TrimSpace(r.PostFormValue("mesh_cidr")); cidr != "" {
 		req.MeshCIDR = &cidr
 	}

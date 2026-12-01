@@ -17,7 +17,8 @@
         "public_key": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
         "allowed_ips": [
           "10.77.1.1/32"
-        ]
+        ],
+        "keepalive": 20
       },
       {
         "name": "phone",
@@ -32,7 +33,8 @@
         "endpoint": "203.0.113.11:51820",
         "allowed_ips": [
           "10.77.0.2/32"
-        ]
+        ],
+        "keepalive": 20
       }
     ],
     "dns": {
@@ -246,7 +248,8 @@
         "public_key": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
         "allowed_ips": [
           "10.77.1.1/32"
-        ]
+        ],
+        "keepalive": 20
       },
       {
         "name": "phone",
@@ -261,7 +264,8 @@
         "endpoint": "203.0.113.10:51820",
         "allowed_ips": [
           "10.77.0.1/32"
-        ]
+        ],
+        "keepalive": 20
       }
     ],
     "dns": {
@@ -473,7 +477,8 @@
         "endpoint": "203.0.113.10:51820",
         "allowed_ips": [
           "10.77.0.1/32"
-        ]
+        ],
+        "keepalive": 20
       },
       {
         "name": "vps-2",
@@ -481,7 +486,8 @@
         "endpoint": "203.0.113.11:51820",
         "allowed_ips": [
           "10.77.0.2/32"
-        ]
+        ],
+        "keepalive": 20
       }
     ],
     "dns": {
@@ -689,7 +695,7 @@
           "10.77.0.1/32",
           "10.77.3.1/32"
         ],
-        "keepalive": 25
+        "keepalive": 20
       },
       {
         "name": "vps-2",
@@ -698,7 +704,7 @@
         "allowed_ips": [
           "10.77.0.2/32"
         ],
-        "keepalive": 25
+        "keepalive": 20
       }
     ],
     "exit": {
@@ -765,7 +771,7 @@
         "allowed_ips": [
           "10.77.0.0/16"
         ],
-        "keepalive": 25
+        "keepalive": 20
       },
       {
         "name": "vps-2",
@@ -774,7 +780,7 @@
         "allowed_ips": [
           "10.77.0.2/32"
         ],
-        "keepalive": 25
+        "keepalive": 20
       }
     ],
     "exit": {

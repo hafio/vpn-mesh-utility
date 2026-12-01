@@ -53,7 +53,7 @@ type Node struct {
 	Hub        string `yaml:"hub,omitempty"`
 	CanExit    bool   `yaml:"can_exit,omitempty"`
 	Exit       string `yaml:"exit,omitempty"`
-	Keepalive  int    `yaml:"keepalive"`
+	Keepalive  *int   `yaml:"keepalive,omitempty"`
 	MTU        int    `yaml:"mtu"`
 	Enrolled   bool   `yaml:"enrolled,omitempty"`
 	Disabled   bool   `yaml:"disabled,omitempty"`
@@ -158,6 +158,16 @@ func Read(r io.Reader) (Document, error) {
 	return d, nil
 }
 
+// settingInt checks a numeric setting: a whole number from lo to hi.
+func settingInt(field, v string, lo, hi int) error {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return fmt.Errorf("%s: %q is not a number", field, v)
+	}
+	_, err = validate.IntRange(field, n, lo, hi)
+	return err
+}
+
 // ToSnapshot checks an export field by field and converts it to the store's
 // snapshot, for `meshctl import`. Every value passes internal/validate,
 // references by name must resolve, and only the desired settings are taken.
@@ -217,8 +227,10 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 			_, err = validate.Port(f+".tcp_port", n.TCPPort)
 			bad(err)
 		}
-		_, err = validate.IntRange(f+".keepalive", n.Keepalive, 0, 3600)
-		bad(err)
+		if n.Keepalive != nil {
+			_, err = validate.IntRange(f+".keepalive", *n.Keepalive, 0, 3600)
+			bad(err)
+		}
 		_, err = validate.IntRange(f+".mtu", n.MTU, proto.MinMTU, proto.MaxMTU)
 		bad(err)
 		for _, k := range [][2]string{{".wg_public_key", n.WGPublicKey}, {".identity_public_key", n.IdentityPublicKey}} {
@@ -308,11 +320,9 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 			_, err := validate.Domains(f, "", store.SplitDomains(v))
 			bad(err)
 		case store.SettingDefaultMTU:
-			mtu, err := strconv.Atoi(v)
-			if err == nil {
-				_, err = validate.IntRange(f, mtu, proto.MinMTU, proto.MaxMTU)
-			}
-			bad(err)
+			bad(settingInt(f, v, proto.MinMTU, proto.MaxMTU))
+		case store.SettingKeepalive:
+			bad(settingInt(f, v, 1, 3600))
 		case store.SettingDefaultHub:
 			if v != "" {
 				if id, err := strconv.ParseInt(v, 10, 64); err != nil || !seen[id] {

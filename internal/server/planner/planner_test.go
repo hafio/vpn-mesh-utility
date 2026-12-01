@@ -197,13 +197,23 @@ func TestServerPeersForSpokesAreExactly32(t *testing.T) {
 		}
 		for _, p := range c.Peers {
 			if role[p.Name] == proto.RoleHub {
+				// Hubs keep each other alive (amendment A59).
+				if p.Keepalive != proto.DefaultKeepalive {
+					t.Errorf("%s: hub peer %s keepalive %d, want %d", c.Node.Name, p.Name, p.Keepalive, proto.DefaultKeepalive)
+				}
 				continue
 			}
 			if len(p.AllowedIPs) != 1 || p.AllowedIPs[0] != ips[p.Name] {
 				t.Errorf("%s: peer %s AllowedIPs = %v, want exactly [%s] (spec S9: a compromised spoke owns only its /32)", c.Node.Name, p.Name, p.AllowedIPs, ips[p.Name])
 			}
-			if p.Keepalive != 0 || p.Endpoint != "" {
-				t.Errorf("%s: spoke peer %s must have no endpoint or keepalive: %+v", c.Node.Name, p.Name, p)
+			// The hub keeps a spoke alive with its own keepalive, the mesh's,
+			// and leaves a phone alone (amendment A59).
+			want := proto.DefaultKeepalive
+			if role[p.Name] == proto.RolePhone {
+				want = 0
+			}
+			if p.Keepalive != want || p.Endpoint != "" {
+				t.Errorf("%s: peer %s must have no endpoint and keepalive %d: %+v", c.Node.Name, p.Name, want, p)
 			}
 		}
 	}

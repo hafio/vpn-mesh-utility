@@ -489,7 +489,7 @@ func TestAdminSetClearsReferences(t *testing.T) {
 	if ch.Node.Endpoint != "" || len(ch.Warnings) == 0 {
 		t.Fatalf("an endpointless server must warn: %+v %v", ch.Node, ch.Warnings)
 	}
-	if code, _ := adminCall(t, h, http.MethodPatch, AdminNodes+"/vps-3", NodeSetRequest{Endpoint: ptr("203.0.113.12:51820"), Keepalive: ptr(0)}, &ch); code != 200 || ch.Node.Endpoint != "203.0.113.12:51820" {
+	if code, _ := adminCall(t, h, http.MethodPatch, AdminNodes+"/vps-3", NodeSetRequest{Endpoint: ptr("203.0.113.12:51820")}, &ch); code != 200 || ch.Node.Endpoint != "203.0.113.12:51820" {
 		t.Fatalf("set endpoint back: %d %+v", code, ch.Node)
 	}
 }
@@ -566,4 +566,62 @@ func TestMoveMeshIP(t *testing.T) {
 	if ch, _, _ := move("phone", "10.77.3.9"); !strings.Contains(strings.Join(ch.Notes, "\n"), "meshctl node phone phone") {
 		t.Errorf("a phone's notes: %v", ch.Notes)
 	}
+}
+
+// The mesh's keepalive reaches every hub's peers but a phone's, and every
+// spoke without one of its own; a spoke's own wins until keepalive_default
+// drops it; a hub has none of its own (amendment A59).
+func TestAdminKeepalive(t *testing.T) {
+	h := meshHarness(t)
+	s, ctx := h.nodes(), context.Background()
+	keepalive := func(node, peer string) int {
+		t.Helper()
+		for _, p := range h.config(t, node).Peers {
+			if p.Name == peer {
+				return p.Keepalive
+			}
+		}
+		t.Fatalf("%s has no peer %s", node, peer)
+		return 0
+	}
+	meshWide := func(want int) {
+		t.Helper()
+		if a, b, c := keepalive("vps-1", "vps-2"), keepalive("vps-1", "nas"), keepalive("nas", "vps-1"); a != want || b != want || c != want {
+			t.Fatalf("hub to hub %d, hub to spoke %d, spoke to hub %d; want %d", a, b, c, want)
+		}
+	}
+	meshWide(proto.DefaultKeepalive)
+	if _, err := s.SetSettings(ctx, cli(), SettingsRequest{Keepalive: ptr(30)}); err != nil {
+		t.Fatal(err)
+	}
+	meshWide(30)
+	ch, err := s.Set(ctx, cli(), "nas", NodeSetRequest{Keepalive: ptr(15)})
+	if err != nil || ch.Node.Keepalive != 15 || !ch.Node.OwnKeepalive || keepalive("nas", "vps-1") != 15 || keepalive("vps-1", "nas") != 30 {
+		t.Fatalf("the nas's own keepalive: %+v, %v", ch.Node, err)
+	}
+	ch, err = s.Set(ctx, cli(), "nas", NodeSetRequest{KeepaliveDefault: true})
+	if err != nil || ch.Node.Keepalive != 30 || ch.Node.OwnKeepalive || keepalive("nas", "vps-1") != 30 {
+		t.Fatalf("the nas back on the mesh's: %+v, %v", ch.Node, err)
+	}
+	_, hubOwn := s.Set(ctx, cli(), "vps-1", NodeSetRequest{Keepalive: ptr(10)})
+	_, hubDefault := s.Set(ctx, cli(), "vps-1", NodeSetRequest{KeepaliveDefault: true})
+	_, hubAdded := s.Add(ctx, cli(), NodeAddRequest{Name: "vps-9", Role: "hub", Keepalive: 10})
+	_, twice := s.Set(ctx, cli(), "nas", NodeSetRequest{Keepalive: ptr(10), KeepaliveDefault: true})
+	_, none := s.SetSettings(ctx, cli(), SettingsRequest{Keepalive: ptr(0)})
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"a hub's own", hubOwn, "mesh set --keepalive"},
+		{"a hub's default", hubDefault, "mesh set --keepalive"},
+		{"a hub added with one", hubAdded, "mesh set --keepalive"},
+		{"both", twice, "give one"},
+		{"a mesh's of 0", none, "keepalive"},
+	} {
+		if got, text := ErrorMessage(c.err); c.err == nil || got != http.StatusBadRequest || !strings.Contains(text, c.want) {
+			t.Errorf("%s: %v, want 400 mentioning %q", c.name, c.err, c.want)
+		}
+	}
+	meshWide(30)
 }

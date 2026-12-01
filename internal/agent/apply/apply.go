@@ -512,8 +512,9 @@ func proxied(cfg proto.NodeConfig, addrs []netip.Prefix, names6 []netip.Addr) []
 // keepEndpoints keeps each dialling peer on the endpoint Failover chose:
 // the device dials a peer's fallback while Failover has it there, until a
 // config gives the peer other endpoints. Only a peer the node keeps alive
-// (a spoke's servers) is followed: an idle server-to-server tunnel has no
-// handshakes to judge it by. The caller holds mu.
+// (a spoke's hubs, a hub's other hubs: amendment A59) is followed: a
+// tunnel without keepalives has no handshakes to judge it by. The caller
+// holds mu.
 func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 	now, seen := e.d.Now(), map[wg.Key]bool{}
 	for _, p := range cfg.Peers {

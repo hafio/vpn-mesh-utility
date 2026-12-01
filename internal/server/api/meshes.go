@@ -50,6 +50,8 @@ type MeshInfo struct {
 	Upstream   []string `json:"upstream_dns"`
 	DefaultMTU int      `json:"default_mtu"`
 	DefaultHub string   `json:"default_hub,omitempty"`
+	// Keepalive is the mesh's keepalive in seconds (amendment A59).
+	Keepalive int `json:"keepalive"`
 }
 
 // MeshList is GET /admin/v1/meshes.
@@ -69,7 +71,7 @@ type MeshAddRequest struct {
 
 // SettingsRequest changes a mesh's settings (the web UI's Settings page,
 // `meshctl mesh set`); only non-nil fields change. The IPv4 network
-// changes only while the mesh has no nodes; DefaultHub names a server, ""
+// changes only while the mesh has no nodes; DefaultHub names a hub, ""
 // for none. The IPv6 prefix has its own request (IPv6Request).
 type SettingsRequest struct {
 	MeshCIDR   *string   `json:"mesh_cidr,omitempty"`
@@ -78,6 +80,9 @@ type SettingsRequest struct {
 	Upstream   *[]string `json:"upstream_dns,omitempty"`
 	DefaultMTU *int      `json:"default_mtu,omitempty"`
 	DefaultHub *string   `json:"default_hub,omitempty"`
+	// Keepalive is the mesh's keepalive, 1 to 3600 seconds (amendment
+	// A59).
+	Keepalive *int `json:"keepalive,omitempty"`
 }
 
 // MeshSetRequest is PATCH /admin/v1/meshes/{name}: a new name, the
@@ -220,7 +225,7 @@ func (s *Nodes) AddMesh(ctx context.Context, by Actor, req MeshAddRequest) (Mesh
 		tx := raw.In(m.ID)
 		values := map[string]string{store.SettingMeshCIDR: cidr.String(), store.SettingDNSZone: zone,
 			store.SettingUpstreamDNS: defaultUpstream, store.SettingDefaultMTU: defaultMeshMTU, store.SettingDefaultHub: "",
-			store.SettingMeshCIDR6: store.MeshCIDR6Off}
+			store.SettingMeshCIDR6: store.MeshCIDR6Off, store.SettingKeepalive: strconv.Itoa(proto.DefaultKeepalive)}
 		if cidr6.IsValid() {
 			values[store.SettingMeshCIDR6] = cidr6.String()
 		}
@@ -341,6 +346,12 @@ func (s *Nodes) RemoveMesh(ctx context.Context, by Actor, name string) error {
 // settings checks req and returns the mutation that writes it.
 func (s *Nodes) settings(req SettingsRequest) (func(*store.MeshTx, *Change) error, error) {
 	values := map[string]string{}
+	if req.Keepalive != nil {
+		if _, err := validate.IntRange("keepalive", *req.Keepalive, 1, 3600); err != nil {
+			return nil, invalid(err)
+		}
+		values[store.SettingKeepalive] = strconv.Itoa(*req.Keepalive)
+	}
 	if req.DefaultMTU != nil {
 		if _, err := validate.IntRange("default_mtu", *req.DefaultMTU, proto.MinMTU, proto.MaxMTU); err != nil {
 			return nil, invalid(err)
@@ -459,6 +470,7 @@ func meshInfo(tx *store.MeshTx, m store.Mesh) (MeshInfo, error) {
 		}
 	}
 	out.DefaultMTU, _ = strconv.Atoi(settings[store.SettingDefaultMTU]) // validated on the way in
+	out.Keepalive, _ = strconv.Atoi(settings[store.SettingKeepalive])
 	for _, n := range nodes {
 		if strconv.FormatInt(n.ID, 10) == settings[store.SettingDefaultHub] {
 			out.DefaultHub = n.Name

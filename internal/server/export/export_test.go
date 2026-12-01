@@ -16,10 +16,10 @@ func snapshot() store.Snapshot {
 		Format:   store.SnapshotFormat,
 		Settings: map[string]string{store.SettingMeshCIDR: testfix.MeshCIDR, store.SettingDefaultMTU: "1420", store.SettingDNSExtraDomains: "example.lan,home.arpa"},
 		Nodes: []store.SnapNode{
-			{ID: 4, Name: "nas", Role: "spoke", MeshIP: testfix.NAS.MeshIP, ListenPort: 51820, PrimaryHubID: 1, Keepalive: 25, MTU: 1420,
+			{ID: 4, Name: "nas", Role: "spoke", MeshIP: testfix.NAS.MeshIP, ListenPort: 51820, PrimaryHubID: 1, MTU: 1420,
 				Enrolled: true, WGPubKey: testfix.WGKey(4), Mode: "container", ContainerSubnet: testfix.ContainerSubnet},
 			{ID: 1, Name: "vps-1", Role: "hub", MeshIP: testfix.VPS1.MeshIP, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
-				CanExit: true, Keepalive: 25, MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(1), IdentityPubKey: testfix.IdentityKeyB64(1)},
+				CanExit: true, MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(1), IdentityPubKey: testfix.IdentityKeyB64(1)},
 		},
 		DNS: []store.DNSRecord{{ID: 1, Name: "files", NodeID: 4}},
 		Segmentation: &store.Segmentation{
@@ -123,6 +123,7 @@ func TestToSnapshotRefusesHostileDocuments(t *testing.T) {
 		"endpoint with a host":    func(d *Document) { d.Nodes[0].Endpoint = "vps.example:51820" },
 		"listen port 0":           func(d *Document) { d.Nodes[0].ListenPort = 0 },
 		"mtu out of range":        func(d *Document) { d.Nodes[0].MTU = 9000 },
+		"mtu setting text":        func(d *Document) { d.Settings[store.SettingDefaultMTU] = "big" },
 		"short key":               func(d *Document) { d.Nodes[0].WGPublicKey = "abc" },
 		"unknown os":              func(d *Document) { d.Nodes[0].OS = "plan9" },
 		"bad hostname":            func(d *Document) { d.Nodes[0].Hostname = "a b" },
@@ -164,7 +165,7 @@ func dualSnapshot() store.Snapshot {
 	s.Nodes[0].MeshIP6, s.Nodes[0].ContainerSubnet6 = testfix.NAS.MeshIP6, testfix.ContainerSubnet6
 	s.Nodes[1].MeshIP6, s.Nodes[1].Endpoint6 = testfix.VPS1.MeshIP6, "[2001:db8::10]:51820"
 	s.Nodes = append(s.Nodes, store.SnapNode{ID: 5, Name: "laptop", Role: "spoke", MeshIP6: testfix.Laptop.MeshIP6, Family: "ipv6",
-		ListenPort: 51820, Keepalive: 25, MTU: 1420})
+		ListenPort: 51820, MTU: 1420})
 	s.DNS = append(s.DNS, store.DNSRecord{ID: 2, Name: "printer", IP6: "fd10:77::1:200"})
 	return s
 }
@@ -204,6 +205,47 @@ func TestTCPPortExport(t *testing.T) {
 		d.Nodes[0].TCPPort = port
 		if _, err := ToSnapshot(d); err == nil || !strings.Contains(err.Error(), "tcp_port") {
 			t.Errorf("tcp port %d: ToSnapshot = %v", port, err)
+		}
+	}
+}
+
+// A spoke's own keepalive and the mesh's (amendment A59) survive the round
+// trip and are held to their ranges: a node's 0 to 3600 (0 sends none), the
+// mesh's 1 to 3600.
+func TestKeepaliveExport(t *testing.T) {
+	doc := func() Document {
+		s := snapshot()
+		own := 30
+		s.Nodes[0].Keepalive = &own
+		s.Settings[store.SettingKeepalive] = "20"
+		return FromSnapshot(s)
+	}
+	var b bytes.Buffer
+	if err := Write(&b, doc()); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Read(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ToSnapshot(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(got.Nodes, func(n store.SnapNode) bool { return n.Name == "nas" })
+	if i < 0 || got.Nodes[i].Keepalive == nil || *got.Nodes[i].Keepalive != 30 || got.Settings[store.SettingKeepalive] != "20" {
+		t.Fatalf("round trip lost a keepalive: %+v %v", got.Nodes, got.Settings)
+	}
+	for name, edit := range map[string]func(*Document){
+		"node keepalive -1":   func(d *Document) { bad := -1; d.Nodes[0].Keepalive = &bad },
+		"node keepalive 3601": func(d *Document) { bad := 3601; d.Nodes[0].Keepalive = &bad },
+		"mesh keepalive 0":    func(d *Document) { d.Settings[store.SettingKeepalive] = "0" },
+		"mesh keepalive text": func(d *Document) { d.Settings[store.SettingKeepalive] = "often" },
+	} {
+		d := doc()
+		edit(&d)
+		if _, err := ToSnapshot(d); err == nil || !strings.Contains(err.Error(), "keepalive") {
+			t.Errorf("%s: ToSnapshot = %v", name, err)
 		}
 	}
 }

@@ -57,6 +57,15 @@ func fingerprint(k string) string {
 	return k[:8] + "..."
 }
 
+// keepalive is a node's own keepalive, or "default" while it follows the
+// mesh's (amendment A59).
+func keepalive(own *int) string {
+	if own == nil {
+		return "default"
+	}
+	return strconv.Itoa(*own)
+}
+
 // fields is the display order of a node's desired fields.
 func fields(n store.SnapNode, names map[int64]string) [][2]string {
 	return [][2]string{
@@ -72,7 +81,7 @@ func fields(n store.SnapNode, names map[int64]string) [][2]string {
 		{"hub", names[n.PrimaryHubID]},
 		{"can_exit", strconv.FormatBool(n.CanExit)},
 		{"exit", names[n.ExitVia]},
-		{"keepalive", strconv.Itoa(n.Keepalive)},
+		{"keepalive", keepalive(n.Keepalive)},
 		{"mtu", strconv.Itoa(n.MTU)},
 		{"enrolled", strconv.FormatBool(n.Enrolled)},
 		{"disabled", strconv.FormatBool(n.Disabled)},

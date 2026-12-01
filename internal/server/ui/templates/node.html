@@ -116,7 +116,7 @@
 {{- end}}
 </select></label>
 {{- end}}
-<label>Keepalive (seconds) <input name="keepalive" value="{{.Node.Keepalive}}" inputmode="numeric" pattern="[0-9]{1,5}" title="seconds, 0 to 3600; 0 sends none"></label>
+<label>Keepalive (seconds) <input name="keepalive" value="{{if .Node.OwnKeepalive}}{{.Node.Keepalive}}{{end}}" inputmode="numeric" pattern="[0-9]{1,5}" title="seconds, 0 to 3600; 0 sends none; empty follows the mesh's" placeholder="{{if .Node.OwnKeepalive}}the mesh's{{else}}{{.Node.Keepalive}}, the mesh's{{end}}"></label>
 </fieldset>
 {{- end}}
 {{- if not .IsPhone}}

@@ -555,13 +555,13 @@ func (a *api) prefs(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, invalid(err))
 		return
 	}
-	if node.Role != string(proto.RoleSpoke) && (req.Exit != nil || req.Keepalive != nil) {
+	if node.Role != string(proto.RoleSpoke) && (req.Exit != nil || req.Keepalive != nil || req.KeepaliveDefault) {
 		a.fail(w, r, errorf(http.StatusBadRequest, proto.CodeBadRequest,
 			"node %q is a %s; only spokes choose an exit or a keepalive", node.Name, node.Role))
 		return
 	}
 	ch, err := a.nodes.In(node.MeshID).Set(r.Context(), Actor{Name: "node:" + strconv.FormatInt(node.ID, 10)}, node.Name,
-		NodeSetRequest{Exit: req.Exit, Keepalive: req.Keepalive, MTU: req.MTU})
+		NodeSetRequest{Exit: req.Exit, Keepalive: req.Keepalive, KeepaliveDefault: req.KeepaliveDefault, MTU: req.MTU})
 	if err != nil {
 		a.fail(w, r, err)
 		return

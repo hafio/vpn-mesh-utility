@@ -901,6 +901,13 @@ func TestEditSpoke(t *testing.T) {
 	if n := r.nodes(); len(n) != 3 || n[2].Keepalive != 15 || n[2].PrimaryHubID != byName["vps-1"].ID {
 		t.Fatalf("a refused edit changed the spoke: %+v", n)
 	}
+	// An empty keepalive follows the mesh's again (amendment A59).
+	if w := post("/m/default/nodes/laptop", url.Values{"hub": {"vps-1"}, "keepalive": {" "}, "mtu": {"1380"}}); w.Code != http.StatusOK {
+		t.Fatalf("a keepalive left empty = %d\n%s", w.Code, w.Body)
+	}
+	if n := r.nodes(); n[2].OwnKeepalive || n[2].Keepalive != proto.DefaultKeepalive {
+		t.Fatalf("a spoke following the mesh's keepalive: %+v", n[2])
+	}
 	// A new mesh IP from the form (amendment A41), and what it does not reach.
 	if w := post("/m/default/nodes/laptop", url.Values{"mesh_ip": {"10.77.2.9"}, "hub": {"vps-1"}, "keepalive": {"15"}, "mtu": {"1380"}}); w.Code != http.StatusOK ||
 		!strings.Contains(w.Body.String(), "laptop moves from 10.77.2.1 to 10.77.2.9") || !strings.Contains(w.Body.String(), `name="mesh_ip" value="10.77.2.9"`) {
@@ -969,7 +976,7 @@ func (r *rig) seedServers() {
 	r.t.Helper()
 	err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
 		for _, f := range []testfix.Node{testfix.VPS1, testfix.VPS2} {
-			n := store.Node{Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, Keepalive: 25,
+			n := store.Node{Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820,
 				MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key), IdentityPubKey: testfix.IdentityKeyB64(f.Key)}
 			if err := tx.InsertNode(&n); err != nil {
 				return err
@@ -1038,6 +1045,8 @@ func TestSettings(t *testing.T) {
 		"zone":              form("dns_zone", "office.local"),
 		"extra domain":      form("dns_extra_domains", "lan, 10.in-addr.arpa"),
 		"server's domain":   form("dns_extra_domains", "example.com"),
+		"keepalive text":    form("keepalive", "often"),
+		"keepalive 0":       form("keepalive", "0"),
 	} {
 		if w := r.do(http.MethodPost, "/m/default/settings", cookie, f); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d\n%s", name, w.Code, w.Body)
@@ -1059,6 +1068,10 @@ func TestSettings(t *testing.T) {
 	}
 	if w := r.do(http.MethodPost, "/m/default/settings", cookie, form("default_hub", "vps-2")); w.Code != http.StatusOK {
 		t.Fatalf("default hub = %d", w.Code)
+	}
+	if w := r.do(http.MethodPost, "/m/default/settings", cookie, form("keepalive", "30")); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `name="keepalive" value="30"`) {
+		t.Fatalf("keepalive = %d\n%s", w.Code, w.Body)
 	}
 	// The zone renames every node's name; the DNS page shows the new one.
 	if !strings.Contains(r.do(http.MethodGet, "/m/default/settings", cookie, nil).Body.String(), `name="dns_zone" value="mesh"`) {

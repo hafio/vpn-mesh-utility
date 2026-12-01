@@ -57,8 +57,9 @@ const (
 const SessionWindow = 90
 
 // Heartbeat is the status interval a hello answers, in seconds; an agent
-// may send more often, never less.
-const Heartbeat = 30
+// may send more often, never less. Two missed make a node dead (amendment
+// A59).
+const Heartbeat = 20
 
 // WaitRetry is how many seconds a hello answered CodeWait waits before it
 // asks again.

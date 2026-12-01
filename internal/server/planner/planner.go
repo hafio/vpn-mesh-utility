@@ -6,7 +6,9 @@
 // Topology rules:
 //
 //   - Servers form a full mesh: each server's AllowedIPs for another server is
-//     that server's /32, no keepalive.
+//     that server's /32. A hub keeps the other hubs and its spokes alive
+//     with the mesh's keepalive, its own Keepalive; phones it leaves alone,
+//     for their batteries (amendment A59).
 //   - Every spoke and phone peers with every server. On a server, a spoke's or
 //     phone's AllowedIPs is its own /32 only.
 //   - Traffic between two non-server nodes A and B relays through one server,
@@ -499,7 +501,7 @@ func (p *plan) server(n Node) proto.NodeConfig {
 		}
 		c.Peers = append(c.Peers, proto.Peer{
 			Name: s.Name, PublicKey: s.WGPubKey, Endpoint: primary, Fallback: fallback,
-			AllowedIPs: sortPrefixes(s.allowed(common)),
+			AllowedIPs: sortPrefixes(s.allowed(common)), Keepalive: n.Keepalive,
 		})
 	}
 	// Spokes and phones are planned only into servers others can reach: an
@@ -511,7 +513,11 @@ func (p *plan) server(n Node) proto.NodeConfig {
 			if dial, _ := endpoints(o, n); common == 0 || dial == "" {
 				continue
 			}
-			c.Peers = append(c.Peers, proto.Peer{Name: o.Name, PublicKey: o.WGPubKey, AllowedIPs: sortPrefixes(o.allowed(common))})
+			peer := proto.Peer{Name: o.Name, PublicKey: o.WGPubKey, AllowedIPs: sortPrefixes(o.allowed(common))}
+			if o.Role != proto.RolePhone {
+				peer.Keepalive = n.Keepalive
+			}
+			c.Peers = append(c.Peers, peer)
 		}
 	}
 	sortPeers(c.Peers)

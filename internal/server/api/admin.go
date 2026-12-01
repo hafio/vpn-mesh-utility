@@ -566,9 +566,16 @@ func (s *Nodes) Set(ctx context.Context, by Actor, name string, req NodeSetReque
 			}
 			detail["exit"] = *req.Exit
 		}
+		if (req.Keepalive != nil || req.KeepaliveDefault) && n.Role == string(proto.RoleHub) {
+			return invalid(errors.New(hubKeepalive))
+		}
 		if req.Keepalive != nil {
-			n.Keepalive = *req.Keepalive
+			n.Keepalive, n.OwnKeepalive = *req.Keepalive, true
 			detail["keepalive"] = n.Keepalive
+		}
+		if req.KeepaliveDefault {
+			n.OwnKeepalive = false
+			detail["keepalive"] = "default"
 		}
 		if req.MTU != nil {
 			n.MTU = *req.MTU
@@ -1012,10 +1019,13 @@ func newNode(req NodeAddRequest) (store.Node, netip.Addr, netip.Addr, error) {
 		n.ListenPort, err = validate.Port("listen_port", req.ListenPort)
 		keep(err)
 	}
-	n.Keepalive = proto.DefaultKeepalive
 	if req.Keepalive != 0 {
 		n.Keepalive, err = validate.IntRange("keepalive", req.Keepalive, 1, 3600)
 		keep(err)
+		n.OwnKeepalive = true
+		if n.Role == string(proto.RoleHub) {
+			keep(errors.New(hubKeepalive))
+		}
 	}
 	if req.MTU != 0 {
 		n.MTU, err = validate.IntRange("mtu", req.MTU, proto.MinMTU, proto.MaxMTU)
@@ -1133,6 +1143,9 @@ func setContainers(tx *store.MeshTx, n *store.Node, on bool) error {
 	return err
 }
 
+// hubKeepalive refuses a keepalive of a hub's own (amendment A59).
+const hubKeepalive = "a hub keeps the other hubs and its spokes alive with the mesh's keepalive; change that with `meshctl mesh set --keepalive`"
+
 func defaultMTU(tx *store.MeshTx) (int, error) {
 	s, err := tx.Setting(store.SettingDefaultMTU)
 	if err != nil {
@@ -1175,6 +1188,9 @@ func validateSet(req NodeSetRequest) error {
 	if req.Keepalive != nil {
 		_, err := validate.IntRange("keepalive", *req.Keepalive, 0, 3600)
 		check(err)
+		if req.KeepaliveDefault {
+			check(errors.New("keepalive and keepalive_default: give one"))
+		}
 	}
 	if req.MTU != nil {
 		_, err := validate.IntRange("mtu", *req.MTU, proto.MinMTU, proto.MaxMTU)
@@ -1307,7 +1323,7 @@ func nodeInfo(n store.Node, all []store.Node) NodeInfo {
 		ID: n.ID, Name: n.Name, Role: n.Role, MeshIP: n.MeshIP, Endpoint: n.Endpoint, ListenPort: n.ListenPort,
 		Hub: nameOf(n.PrimaryHubID), CanExit: n.CanExit, Exit: nameOf(n.ExitVia), Keepalive: n.Keepalive, MTU: n.MTU,
 		Enrolled: n.Enrolled, Disabled: n.Disabled, OS: n.OS, Arch: n.Arch, Hostname: n.Hostname,
-		WGBackend: n.WGBackend, AgentVersion: n.AgentVersion, ConfigVersion: n.ConfigVersion,
+		WGBackend: n.WGBackend, AgentVersion: n.AgentVersion, ConfigVersion: n.ConfigVersion, OwnKeepalive: n.OwnKeepalive,
 		AppliedVersion: n.AppliedVersion, InSync: n.ConfigHash != "" && n.AppliedHash == n.ConfigHash, LastSeen: n.LastSeen,
 		Mode: n.Mode, ContainerSubnet: n.ContainerSubnet, DownSince: n.DownSince,
 		MeshIP6: n.MeshIP6, Family: n.Family, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6,

@@ -318,20 +318,25 @@ func (r *StatusReport) Validate() error {
 
 // PrefsRequest changes a node's own settings (amendment A10): the exit and
 // keepalive of a spoke, the MTU of any node. A nil field is left alone; an
-// Exit of "" turns exit mode off. The server applies it like an operator's
-// `meshctl node set`, so it is versioned and audited.
+// Exit of "" turns exit mode off; KeepaliveDefault drops the spoke's own
+// keepalive for the mesh's (amendment A59). The server applies it like an
+// operator's `meshctl node set`, so it is versioned and audited.
 type PrefsRequest struct {
-	Exit      *string `json:"exit,omitempty"`
-	Keepalive *int    `json:"keepalive,omitempty"`
-	MTU       *int    `json:"mtu,omitempty"`
+	Exit             *string `json:"exit,omitempty"`
+	Keepalive        *int    `json:"keepalive,omitempty"`
+	KeepaliveDefault bool    `json:"keepalive_default,omitempty"`
+	MTU              *int    `json:"mtu,omitempty"`
 }
 
 // Validate reports every bad field, and a request that changes nothing.
 func (r *PrefsRequest) Validate() error {
-	if r.Exit == nil && r.Keepalive == nil && r.MTU == nil {
-		return errors.New("prefs: nothing to change; set exit, keepalive or mtu")
+	if r.Exit == nil && r.Keepalive == nil && !r.KeepaliveDefault && r.MTU == nil {
+		return errors.New("prefs: nothing to change; set exit, keepalive, keepalive_default or mtu")
 	}
 	var errs []error
+	if r.Keepalive != nil && r.KeepaliveDefault {
+		errs = append(errs, errors.New("prefs: keepalive and keepalive_default: give one"))
+	}
 	if r.Exit != nil && *r.Exit != "" {
 		if _, err := validate.Name("exit", *r.Exit); err != nil {
 			errs = append(errs, err)

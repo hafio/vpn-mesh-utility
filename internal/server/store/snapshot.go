@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 
@@ -54,7 +55,7 @@ type SnapNode struct {
 	PrimaryHubID   int64  `json:"primary_hub_id,omitempty"`
 	CanExit        bool   `json:"can_exit,omitempty"`
 	ExitVia        int64  `json:"exit_via,omitempty"`
-	Keepalive      int    `json:"keepalive"`
+	Keepalive      *int   `json:"keepalive,omitempty"`
 	MTU            int    `json:"mtu"`
 	Enrolled       bool   `json:"enrolled,omitempty"`
 	Disabled       bool   `json:"disabled,omitempty"`
@@ -82,7 +83,7 @@ func snapNode(n Node) SnapNode {
 	s := SnapNode{
 		ID: n.ID, Name: n.Name, Role: n.Role, MeshIP: n.MeshIP, WGPubKey: n.WGPubKey,
 		IdentityPubKey: n.IdentityPubKey, Endpoint: n.Endpoint, ListenPort: n.ListenPort,
-		PrimaryHubID: n.PrimaryHubID, CanExit: n.CanExit, ExitVia: n.ExitVia, Keepalive: n.Keepalive,
+		PrimaryHubID: n.PrimaryHubID, CanExit: n.CanExit, ExitVia: n.ExitVia,
 		MTU: n.MTU, Enrolled: n.Enrolled, Disabled: n.Disabled, OS: n.OS, Arch: n.Arch,
 		Hostname: n.Hostname, WGBackend: n.WGBackend, CreatedAt: n.CreatedAt, ContainerSubnet: n.ContainerSubnet,
 		MeshIP6: n.MeshIP6, Endpoint6: n.Endpoint6, ContainerSubnet6: n.ContainerSubnet6, TCPPort: n.TCPPort,
@@ -93,7 +94,30 @@ func snapNode(n Node) SnapNode {
 	if n.Family != proto.FamilyDual {
 		s.Family = n.Family
 	}
+	// Only a keepalive of the node's own; nil follows the mesh's (amendment
+	// A59).
+	if n.OwnKeepalive {
+		ka := n.Keepalive
+		s.Keepalive = &ka
+	}
 	return s
+}
+
+// oldDefaultKeepalive is the keepalive every node was given before the
+// mesh had one (amendment A59).
+const oldDefaultKeepalive = 25
+
+// restoredKeepalive is the keepalive column of a restored node: none for a
+// hub, which has the mesh's; in a snapshot from before the mesh had one,
+// where every node carried a keepalive, none for the old default either,
+// so that node follows the mesh like the rest.
+func restoredKeepalive(n SnapNode, s Snapshot) sql.NullInt64 {
+	_, meshWide := s.Settings[SettingKeepalive]
+	switch {
+	case n.Keepalive == nil, proto.Role(n.Role).Norm() == proto.RoleHub, !meshWide && *n.Keepalive == oldDefaultKeepalive:
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*n.Keepalive), Valid: true}
 }
 
 // Snapshot reads the mesh's current desired state.
@@ -194,6 +218,7 @@ func (t *MeshTx) Restore(s Snapshot) error {
 		}
 		// A snapshot from before amendment A58 has the hub role's old name.
 		role := string(proto.Role(n.Role).Norm())
+		ka := restoredKeepalive(n, s)
 		if exists[n.ID] {
 			// What the node itself brought at its join -- its keys, whether
 			// it is enrolled, its platform -- stays as it is now: a rollback
@@ -204,7 +229,7 @@ func (t *MeshTx) Restore(s Snapshot) error {
 					mesh_ip6 = ?, ip_family = ?, endpoint6 = ?, container_subnet6 = ?, tcp_port = ?,
 					primary_hub_id = NULL, exit_via = NULL
 				WHERE id = ?`, n.Name, role, nullStr(n.MeshIP), n.Endpoint, n.ListenPort, boolInt(n.CanExit),
-				n.Keepalive, n.MTU, boolInt(n.Disabled), mode, n.ContainerSubnet,
+				ka, n.MTU, boolInt(n.Disabled), mode, n.ContainerSubnet,
 				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID)
 		} else {
 			_, err = t.exec(`INSERT INTO nodes (name, role, mesh_ip, wg_pubkey, identity_pubkey, endpoint,
@@ -212,7 +237,7 @@ func (t *MeshTx) Restore(s Snapshot) error {
 					mode, container_subnet, mesh_ip6, ip_family, endpoint6, container_subnet6, tcp_port, id, created_at, mesh_id)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				n.Name, role, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey), n.Endpoint,
-				n.ListenPort, boolInt(n.CanExit), n.Keepalive, n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled),
+				n.ListenPort, boolInt(n.CanExit), ka, n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled),
 				n.OS, n.Arch, n.Hostname, n.WGBackend, mode, n.ContainerSubnet,
 				nullStr(n.MeshIP6), family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID, n.CreatedAt, t.mesh)
 		}

@@ -81,7 +81,7 @@ func setupNodeAdd(fs *flag.FlagSet, e *env) action {
 	hub := fs.String("hub", "", "spokes and phones: the hub that relays for it (default: the default hub)")
 	canExit := fs.Bool("can-exit", false, "hubs: may be chosen as an internet exit")
 	alwaysOn := fs.Bool("always-on", false, "spokes: allocate from the always-on block (NAS)")
-	keepalive := fs.Int("keepalive", 0, "spokes and phones: PersistentKeepalive seconds (default 25)")
+	keepalive := fs.Int("keepalive", 0, "spokes and phones: PersistentKeepalive seconds (default: the mesh's)")
 	mtu := fs.Int("mtu", 0, "interface MTU (default: the mesh default, 1420)")
 	mode := fs.String("mode", "host", "host (WireGuard on the host) or container (in the agent's container: only its containers are on the mesh)")
 	containers := fs.Bool("containers", false, "host mode: put the node's containers on the mesh too (container mode always does)")
@@ -299,7 +299,7 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 		}
 		row("hub", n.Hub)
 		row("exit", n.Exit)
-		row("keepalive", strconv.Itoa(n.Keepalive))
+		row("keepalive", keepaliveRow(n))
 		row("mtu", strconv.Itoa(n.MTU))
 		row("host", n.Hostname)
 		if n.Copy != nil {
@@ -399,10 +399,20 @@ func joinNonEmpty(sep string, parts ...string) string {
 
 // Keywords that clear a reference in `node set`.
 const (
-	clearEndpoint = "none"
-	clearHub      = "default"
-	clearExit     = "off"
+	clearEndpoint  = "none"
+	clearHub       = "default"
+	clearExit      = "off"
+	clearKeepalive = "default"
 )
+
+// keepaliveRow is a node's keepalive as `node show` prints it: its own, or
+// its mesh's (amendment A59).
+func keepaliveRow(n api.NodeInfo) string {
+	if n.OwnKeepalive {
+		return strconv.Itoa(n.Keepalive)
+	}
+	return strconv.Itoa(n.Keepalive) + " (the mesh's)"
+}
 
 func setupNodeSet(fs *flag.FlagSet, e *env) action {
 	client, asJSON := adminFlags(fs)
@@ -411,7 +421,7 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 	hub := fs.String("hub", "", "spokes and phones: relay hub, or "+clearHub+" for the default hub")
 	canExit := fs.Bool("can-exit", false, "hubs: may be chosen as an internet exit (--can-exit=false to revoke)")
 	exit := fs.String("exit", "", "spokes: exit hub, or "+clearExit)
-	keepalive := fs.Int("keepalive", 0, "PersistentKeepalive seconds (0 turns it off)")
+	keepalive := fs.String("keepalive", "", "spokes and phones: PersistentKeepalive seconds (0 turns it off), or "+clearKeepalive+" for the mesh's")
 	mtu := fs.Int("mtu", 0, "interface MTU")
 	containers := fs.Bool("containers", false, "host mode: put the node's containers on the mesh (--containers=false takes them off)")
 	meshIP := fs.String("mesh-ip", "", "move the node to another mesh IP in the mesh (its peers, DNS name and agent follow)")
@@ -428,7 +438,7 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 		}
 		// Only flags given on the command line change anything.
 		var req api.NodeSetRequest
-		set := 0
+		set, badKeepalive := 0, false
 		fs.Visit(func(f *flag.Flag) {
 			set++
 			switch f.Name {
@@ -443,7 +453,13 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 			case "exit":
 				req.Exit = cleared(*exit, clearExit)
 			case "keepalive":
-				req.Keepalive = keepalive
+				if *keepalive == clearKeepalive {
+					req.KeepaliveDefault = true
+				} else if ka, err := strconv.Atoi(*keepalive); err == nil {
+					req.Keepalive = &ka
+				} else {
+					badKeepalive = true
+				}
 			case "mtu":
 				req.MTU = mtu
 			case "containers":
@@ -467,6 +483,9 @@ func setupNodeSet(fs *flag.FlagSet, e *env) action {
 				set-- // --data, --json, --mesh
 			}
 		})
+		if badKeepalive {
+			return usagef("--keepalive %q: give seconds, or %s to follow the mesh's", *keepalive, clearKeepalive)
+		}
 		if set == 0 {
 			return usagef("nothing to change; give at least one of --endpoint, --listen-port, --hub, --can-exit, --exit, --keepalive, --mtu, --containers, --mesh-ip, --groups, --family, --mesh-ip6, --endpoint6, --containers6, --tcp-port")
 		}

@@ -74,7 +74,7 @@ const UIAuto = "auto"
 // Timing defaults (spec S6.3, amendment A16).
 const (
 	defaultPoll       = 60 * time.Second
-	defaultStatus     = 30 * time.Second
+	defaultStatus     = 20 * time.Second
 	defaultBackoffMin = time.Second
 	defaultBackoffMax = 60 * time.Second
 	// retryFailed is how long a config that failed to apply is left alone

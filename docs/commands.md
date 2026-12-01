@@ -99,7 +99,7 @@ meshctl agent run [flags]
 | `--no-firewall` | `false` | leave the host firewall alone (you open the WireGuard port and the Swarm ports yourself) |
 | `--runtime-socket` | `auto` | the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path |
 | `--socket` |  | local API socket (default: /run/meshctl/&lt;mesh&gt;.sock for a mesh installed on this host, else &lt;data&gt;/agent.sock; on Windows \\.\pipe\meshctl-agent, with -&lt;slot&gt; for a mesh in another slot) |
-| `--status-every` | `30s` | how often the agent reports to the server; the server's --hub-down-after must be longer on a hub |
+| `--status-every` | `20s` | how often the agent reports to the server; the server's --hub-down-after must be longer on a hub |
 | `--ui-listen` | `auto` | the local UI's loopback address, auto (127.0.0.1:7443, plus the mesh's slot) or off; meshctl ui prints a sign-in link |
 | `--wg-backend` | `auto` | WireGuard backend: auto (kernel when the module is there), kernel or userspace (wireguard-go on /dev/net/tun) |
 
@@ -342,6 +342,7 @@ meshctl mesh set <name> [flags]
 | `--dns-extra-domains` |  | extra DNS domains every node resolves through the mesh, comma separated ("" for none) |
 | `--dns-zone` |  | the mesh's DNS zone |
 | `--json` | `false` | print the server's answer as JSON |
+| `--keepalive` | `0` | seconds, 1 to 3600: hubs keep each other and their spokes alive with it, and it is the keepalive of every spoke and phone without one of its own |
 | `--mesh-cidr` |  | the mesh's IPv4 network, a /16 to /22; only while the mesh has no nodes |
 | `--name` |  | a new name for the mesh (its uuid and slot stay) |
 | `--upstream-dns` |  | the resolvers the mesh's resolvers forward to, one to four IPv4 or IPv6 addresses, comma separated |
@@ -382,7 +383,7 @@ meshctl node add <name> [flags]
 | `--ip` |  | fixed mesh IP (default: the lowest free one in the role's block) |
 | `--ip6` |  | fixed IPv6 mesh address (default: the lowest free one in the role's block, when the mesh has an IPv6 prefix) |
 | `--json` | `false` | print the server's answer as JSON |
-| `--keepalive` | `0` | spokes and phones: PersistentKeepalive seconds (default 25) |
+| `--keepalive` | `0` | spokes and phones: PersistentKeepalive seconds (default: the mesh's) |
 | `--listen-port` | `0` | hubs: WireGuard UDP port (default 51820, plus the mesh's slot) |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 | `--mode` | `host` | host (WireGuard on the host) or container (in the agent's container: only its containers are on the mesh) |
@@ -482,7 +483,7 @@ meshctl node set <name> [flags]
 | `--groups` |  | the node's firewall groups, comma separated, replacing the ones it is in ("" takes it out of all) |
 | `--hub` |  | spokes and phones: relay hub, or default for the default hub |
 | `--json` | `false` | print the server's answer as JSON |
-| `--keepalive` | `0` | PersistentKeepalive seconds (0 turns it off) |
+| `--keepalive` |  | spokes and phones: PersistentKeepalive seconds (0 turns it off), or default for the mesh's |
 | `--listen-port` | `0` | hubs: WireGuard UDP port |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 | `--mesh-ip` |  | move the node to another mesh IP in the mesh (its peers, DNS name and agent follow) |

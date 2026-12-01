@@ -185,7 +185,7 @@ func TestHelpShowsFlagsAsTheDocsDo(t *testing.T) {
 		{join, "  --token string\n"},
 		{run, `(default "auto")`},
 		{run, "  --status-every duration\n"},
-		{run, "(default 30s)"},
+		{run, "(default 20s)"},
 		{logs, "  -f\n    \tkeep printing new lines until interrupted\n"},
 	} {
 		if !strings.Contains(c.out, c.want) {

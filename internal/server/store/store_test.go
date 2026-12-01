@@ -39,7 +39,7 @@ func node(f testfix.Node) Node {
 	return Node{
 		Name: f.Name, Role: string(f.Role), MeshIP: f.MeshIP, Endpoint: f.Endpoint,
 		WGPubKey: testfix.WGKey(f.Key), IdentityPubKey: testfix.IdentityKeyB64(f.Key),
-		ListenPort: 51820, Keepalive: 25, MTU: 1420, Enrolled: true,
+		ListenPort: 51820, MTU: 1420, Enrolled: true,
 	}
 }
 
@@ -77,8 +77,8 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if v != 14 {
-			t.Errorf("schema version = %d, want 14", v)
+		if v != 15 {
+			t.Errorf("schema version = %d, want 15", v)
 		}
 		cidr, err := t2.Setting(SettingMeshCIDR)
 		if err != nil {
@@ -143,6 +143,57 @@ func TestNodeContainerColumns(t *testing.T) {
 			!strings.Contains(string(b), `"container_subnet":"`+testfix.ContainerSubnet+`"`) {
 			t.Errorf("snapshot: %d mode keys, want only box's:\n%s", n, b)
 		}
+		return nil
+	})
+}
+
+// A node's keepalive is its own or, without one, its mesh's, which a hub
+// always has; a snapshot keeps only a node's own, and one from before the
+// mesh had a keepalive restores the old default as following it
+// (amendment A59).
+func TestNodeKeepalive(t *testing.T) {
+	s, _, _ := openTest(t)
+	insertTopology(t, s)
+	tx(t, s, func(t2 *MeshTx) error {
+		if err := t2.SetSetting(SettingKeepalive, "30"); err != nil {
+			return err
+		}
+		laptop := mustNode(t, t2, "laptop")
+		laptop.Keepalive, laptop.OwnKeepalive = 15, true
+		if err := t2.UpdateNode(laptop); err != nil {
+			return err
+		}
+		check := func(when string, want map[string]int, own string) {
+			for name, ka := range want {
+				if n := mustNode(t, t2, name); n.Keepalive != ka || n.OwnKeepalive != (name == own) {
+					t.Errorf("%s: %s keepalive %d own %v, want %d", when, name, n.Keepalive, n.OwnKeepalive, ka)
+				}
+			}
+		}
+		check("set", map[string]int{"vps-1": 30, "nas": 30, "laptop": 15}, "laptop")
+		snap, err := t2.Snapshot()
+		if err != nil {
+			return err
+		}
+		for _, n := range snap.Nodes {
+			if (n.Keepalive != nil) != (n.Name == "laptop") || n.Name == "laptop" && *n.Keepalive != 15 {
+				t.Errorf("snapshot of %s: keepalive %v", n.Name, n.Keepalive)
+			}
+		}
+		// What one looked like before: no mesh keepalive, and every node
+		// with one of its own, 25 unless set.
+		delete(snap.Settings, SettingKeepalive)
+		for i := range snap.Nodes {
+			ka := 25
+			if snap.Nodes[i].Name == "laptop" {
+				ka = 15
+			}
+			snap.Nodes[i].Keepalive = &ka
+		}
+		if err := t2.Restore(snap); err != nil {
+			return err
+		}
+		check("restored", map[string]int{"vps-1": 20, "nas": 20, "laptop": 15}, "laptop")
 		return nil
 	})
 }
@@ -319,8 +370,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	defer s2.Close()
 	tx(t, s2, func(t2 *MeshTx) error {
 		v, err := t2.SchemaVersion()
-		if v != 14 {
-			t.Errorf("schema version after reopen = %d, want 14", v)
+		if v != 15 {
+			t.Errorf("schema version after reopen = %d, want 15", v)
 		}
 		return err
 	})

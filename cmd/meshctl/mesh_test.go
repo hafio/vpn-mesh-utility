@@ -75,7 +75,8 @@ func TestMeshCommands(t *testing.T) {
 
 	out = run(exitOK, "mesh", "show", "lab")
 	for _, want := range []string{"uuid", "slot           1", "nodes          1", "ipv4 network   10.78.0.0/16", "dns zone       lab",
-		"extra domains  none", "upstream dns   1.1.1.1, 9.9.9.9", "default mtu    1420", "default hub    none"} {
+		"extra domains  none", "upstream dns   1.1.1.1, 9.9.9.9", "default mtu    1420", "default hub    none",
+		"keepalive      20"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("mesh show lacks %q:\n%s", want, out)
 		}
@@ -85,12 +86,12 @@ func TestMeshCommands(t *testing.T) {
 		t.Fatalf("mesh show --json: %+v, %v", m, err)
 	}
 	if out := run(exitOK, "mesh", "set", "home", "--name", "house", "--dns-zone", "house", "--mesh-cidr", "10.91.0.0/20",
-		"--dns-extra-domains", "files.home", "--upstream-dns", "9.9.9.9", "--default-mtu", "1380", "--default-hub", ""); !strings.Contains(out,
+		"--dns-extra-domains", "files.home", "--upstream-dns", "9.9.9.9", "--default-mtu", "1380", "--default-hub", "", "--keepalive", "30"); !strings.Contains(out,
 		"updated mesh house; no node's config changed") {
 		t.Fatalf("mesh set:\n%s", out)
 	}
 	out = run(exitOK, "mesh", "show", "house")
-	for _, want := range []string{"10.91.0.0/20", "dns zone       house", "files.home", "upstream dns   9.9.9.9", "1380"} {
+	for _, want := range []string{"10.91.0.0/20", "dns zone       house", "files.home", "upstream dns   9.9.9.9", "1380", "keepalive      30"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("mesh show after set lacks %q:\n%s", want, out)
 		}
@@ -131,7 +132,7 @@ func TestImportIntoAMesh(t *testing.T) {
 		t.Helper()
 		doc := export.Document{Format: export.Format, Settings: map[string]string{"mesh_cidr": cidr, "dns_zone": zone},
 			Nodes: []export.Node{{ID: id, Name: name, Role: "hub", MeshIP: ip, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
-				Keepalive: 25, MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(key), IdentityPublicKey: testfix.IdentityKeyB64(key)}}}
+				MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(key), IdentityPublicKey: testfix.IdentityKeyB64(key)}}}
 		var b bytes.Buffer
 		if err := export.Write(&b, doc); err != nil {
 			t.Fatal(err)

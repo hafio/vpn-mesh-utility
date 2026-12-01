@@ -150,6 +150,7 @@ func TestPrefsRequestValidate(t *testing.T) {
 	num := func(n int) *int { return &n }
 	for _, ok := range []proto.PrefsRequest{
 		{Exit: str("vps-2")}, {Exit: str("")}, {Keepalive: num(0)}, {Keepalive: num(25), MTU: num(1380)},
+		{KeepaliveDefault: true},
 	} {
 		if err := ok.Validate(); err != nil {
 			t.Errorf("Validate(%+v) = %v", ok, err)
@@ -163,6 +164,7 @@ func TestPrefsRequestValidate(t *testing.T) {
 		{"nothing to change", proto.PrefsRequest{}, "nothing to change"},
 		{"exit with a shell metacharacter", proto.PrefsRequest{Exit: str("vps-2;reboot")}, "exit"},
 		{"keepalive too long", proto.PrefsRequest{Keepalive: num(3601)}, "keepalive"},
+		{"keepalive and its default", proto.PrefsRequest{Keepalive: num(15), KeepaliveDefault: true}, "give one"},
 		{"mtu too small", proto.PrefsRequest{MTU: num(1000)}, "mtu"},
 	}
 	for _, c := range cases {

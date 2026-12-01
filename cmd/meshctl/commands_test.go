@@ -116,6 +116,23 @@ func TestNodeLifecycle(t *testing.T) {
 	if code, out, _ = runArgs("node", "set", "laptop", "--hub", "default", "--data", data, "--json"); code != exitOK || !strings.Contains(out, `"name": "laptop"`) || strings.Contains(out, `"hub"`) {
 		t.Fatalf("set --hub default must clear the hub: %d\n%s", code, out)
 	}
+	// A spoke's own keepalive, back to the mesh's, and neither (amendment A59).
+	if code, out, _ = runArgs("node", "set", "laptop", "--keepalive", "15", "--data", data, "--json"); code != exitOK ||
+		!strings.Contains(out, `"keepalive": 15`) || !strings.Contains(out, `"own_keepalive": true`) {
+		t.Fatalf("set --keepalive 15: %d\n%s", code, out)
+	}
+	if code, out, _ = runArgs("node", "show", "laptop", "--data", data); code != exitOK || !strings.Contains(out, "keepalive") || strings.Contains(out, "the mesh's") {
+		t.Fatalf("show with an own keepalive: %d\n%s", code, out)
+	}
+	if code, out, _ = runArgs("node", "set", "laptop", "--keepalive", "default", "--data", data); code != exitOK || !strings.Contains(out, "updated laptop") {
+		t.Fatalf("set --keepalive default: %d\n%s", code, out)
+	}
+	if code, out, _ = runArgs("node", "show", "laptop", "--data", data); code != exitOK || !strings.Contains(out, "20 (the mesh's)") {
+		t.Fatalf("show with the mesh's keepalive: %d\n%s", code, out)
+	}
+	if code, _, errOut = runArgs("node", "set", "laptop", "--keepalive", "often", "--data", data); code != exitUsage || !strings.Contains(errOut, `--keepalive "often"`) {
+		t.Fatalf("set --keepalive often: %d %s", code, errOut)
+	}
 	if code, out, _ = runArgs("node", "set", "laptop", "--mesh-ip", "10.77.2.9", "--data", data); code != exitOK ||
 		!strings.Contains(out, "laptop moves from 10.77.2.1 to 10.77.2.9") {
 		t.Fatalf("set --mesh-ip: %d\n%s", code, out)
@@ -702,7 +719,7 @@ func TestNodeShowAnEnrolledServer(t *testing.T) {
 	err := st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
 		ids := map[string]int64{}
 		for _, f := range []testfix.Node{testfix.VPS1, testfix.VPS2} {
-			n := store.Node{Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, Keepalive: 25,
+			n := store.Node{Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820,
 				MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key), IdentityPubKey: testfix.IdentityKeyB64(f.Key)}
 			if err := tx.InsertNode(&n); err != nil {
 				return err
@@ -877,7 +894,7 @@ func TestImportCommand(t *testing.T) {
 	}
 	doc := export.Document{Format: export.Format, Settings: map[string]string{}, Nodes: []export.Node{{
 		ID: 1, Name: "vps-1", Role: "hub", MeshIP: testfix.VPS1.MeshIP, Endpoint: testfix.VPS1.Endpoint, ListenPort: 51820,
-		Keepalive: 25, MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(1), IdentityPublicKey: testfix.IdentityKeyB64(1)}}}
+		MTU: 1420, Enrolled: true, WGPublicKey: testfix.WGKey(1), IdentityPublicKey: testfix.IdentityKeyB64(1)}}}
 	var b bytes.Buffer
 	if err := export.Write(&b, doc); err != nil {
 		t.Fatal(err)

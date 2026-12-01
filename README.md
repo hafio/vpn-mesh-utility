@@ -91,7 +91,7 @@ $env:MESHCTL_MESH = 'default'; irm https://mesh.example.com/uninstall.ps1 | iex
   agents over server-sent events.
 - `meshctl agent` runs on every node, including the hub VPS. It generates its keys locally
   (private keys never leave the node), applies the config it is given idempotently, caches it
-  on disk so the mesh survives a server outage, and reports status every 30 s.
+  on disk so the mesh survives a server outage, and reports status every 20 s.
 - Every agent request is signed with the node's Ed25519 identity key; joining uses a one-time
   token that expires after an hour.
 

@@ -43,7 +43,7 @@
 <option value="{{.}}"{{if eq . $.Data.Form.Hub}} selected{{end}}>{{.}}</option>
 {{- end}}
 </select></label>
-<label>Keepalive (seconds) <input name="keepalive" value="{{.Keepalive}}" inputmode="numeric" pattern="[0-9]{1,5}" title="seconds, 1 to 3600; empty for 25" placeholder="25"></label>
+<label>Keepalive (seconds) <input name="keepalive" value="{{.Keepalive}}" inputmode="numeric" pattern="[0-9]{1,5}" title="seconds, 1 to 3600; empty follows the mesh's" placeholder="the mesh's"></label>
 <label data-show="role=spoke"><input type="checkbox" name="always_on"{{if .AlwaysOn}} checked{{end}}> Always on (a NAS: an address from the always-on range)</label>
 </fieldset>
 <fieldset class="section"><legend>Addresses</legend>

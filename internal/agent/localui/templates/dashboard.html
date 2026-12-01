@@ -48,7 +48,7 @@
 <form method="post" action="/settings">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 {{- if .IsSpoke}}
-<label>Keepalive (s) <input name="keepalive" inputmode="numeric"{{with .Status.Keepalive}} value="{{.}}"{{end}}></label>
+<label>Keepalive (s) <input name="keepalive"{{with .Status.Keepalive}} value="{{.}}"{{end}} title="seconds (0 sends none), or default for the mesh's"></label>
 {{- end}}
 <label>MTU <input name="mtu" inputmode="numeric"{{with .Status.MTU}} value="{{.}}"{{end}}></label>
 <button>Ask the server</button>

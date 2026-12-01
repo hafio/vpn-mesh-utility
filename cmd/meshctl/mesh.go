@@ -108,6 +108,7 @@ func printMesh(w io.Writer, loc *time.Location, m api.MeshInfo) error {
 	row("upstream dns", strings.Join(m.Upstream, ", "))
 	row("default mtu", strconv.Itoa(m.DefaultMTU))
 	row("default hub", cmp.Or(m.DefaultHub, "none"))
+	row("keepalive", strconv.Itoa(m.Keepalive))
 	return tw.Flush()
 }
 
@@ -120,6 +121,7 @@ func setupMeshSet(fs *flag.FlagSet, e *env) action {
 	upstream := fs.String("upstream-dns", "", "the resolvers the mesh's resolvers forward to, one to four IPv4 or IPv6 addresses, comma separated")
 	mtu := fs.Int("default-mtu", 0, "the MTU of nodes that set none")
 	hub := fs.String("default-hub", "", "the hub spokes and phones without a hub relay through (\"\" for none)")
+	keepalive := fs.Int("keepalive", 0, "seconds, 1 to 3600: hubs keep each other and their spokes alive with it, and it is the keepalive of every spoke and phone without one of its own")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -147,12 +149,14 @@ func setupMeshSet(fs *flag.FlagSet, e *env) action {
 				req.DefaultMTU = mtu
 			case "default-hub":
 				req.DefaultHub = hub
+			case "keepalive":
+				req.Keepalive = keepalive
 			default:
 				set-- // --data, --json
 			}
 		})
 		if set == 0 {
-			return usagef("nothing to change; give at least one of --name, --mesh-cidr, --dns-zone, --dns-extra-domains, --upstream-dns, --default-mtu, --default-hub")
+			return usagef("nothing to change; give at least one of --name, --mesh-cidr, --dns-zone, --dns-extra-domains, --upstream-dns, --default-mtu, --default-hub, --keepalive")
 		}
 		u, err := client().SetMesh(ctx, name, req)
 		if err != nil {

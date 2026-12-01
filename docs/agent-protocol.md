@@ -33,7 +33,7 @@ Public listener (`--listen`, behind the reverse proxy):
 | `POST /api/v1/agent/bye` | signature | end the session at a clean stop, so the next start is let in at once |
 | `GET /api/v1/agent/config` | signature | the node's full desired config; `If-None-Match` answers 304 |
 | `GET /api/v1/agent/events` | signature | server-sent events: one `config` event per change, a `mesh` event when the mesh view changed |
-| `POST /api/v1/agent/status` | signature | heartbeat every 30 s and after each apply |
+| `POST /api/v1/agent/status` | signature | heartbeat every 20 s and after each apply |
 | `POST /api/v1/agent/prefs` | signature | the node changes its own exit, keepalive or MTU (amendment A10) |
 | `GET /api/v1/agent/mesh` | signature | every node as the dashboard shows it, for the node's local view: no keys, endpoints, hostnames or errors (amendment A31), and the containers' published names (A38) |
 | `PUT /api/v1/agent/names` | signature | the names the node's container runtime gives the containers on its mesh network (amendment A38) |
@@ -56,12 +56,12 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `GET /admin/v1/meshes` | every mesh: name, uuid, slot, node count, networks, zone, extra domains, upstream resolvers, default MTU and hub (`meshctl mesh list`) |
 | `POST /admin/v1/meshes` | add a mesh: `{"name", "mesh_cidr", "dns_zone", "ipv6"}`, all but the name optional -- the first free 10.x.0.0/16 from 10.77.0.0/16 up, the name as the zone, `auto` (a random unique local /64; `off` for none); the lowest free slot, the first mesh's upstream resolvers and MTU, the allow-all policy; audited `mesh.add` in the new mesh (`meshctl mesh add`) |
 | `GET /admin/v1/meshes/{name}` | one mesh (`meshctl mesh show`) |
-| `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub` -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
+| `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub`, `keepalive` (1 to 3600 s, amendment A59) -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
-| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings |
-| `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
+| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's (amendment A59) |
+| `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57; `keepalive` a spoke's or phone's own, a hub refusing one, A59); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
 | `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report |
-| `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive, MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a hub's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
+| `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive (a spoke's or phone's own; `keepalive_default: true` goes back to the mesh's, and a hub refuses either, amendment A59), MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a hub's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
 | `DELETE /admin/v1/nodes/{name}` | remove a node |
 | `POST /admin/v1/nodes/{name}/disable` | take a node out of every peer list; its stream is closed |
 | `POST /admin/v1/nodes/{name}/enable` | put it back |
@@ -210,7 +210,7 @@ decides, in order:
 | a live holder (its session not ended, seen less than 90 s ago) and no challenge open | the holder is challenged, on its event stream (event `challenge`, `{"nonce"}`) and in the answer to its next request (`X-Mesh-Challenge`); 409 `wait`, `Retry-After: 5` |
 | a challenge open less than 90 s and the holder answered (`POST /alive {"nonce"}`) | 403 `duplicate`, signed; recorded and audited `node.duplicate` |
 | a challenge open less than 90 s, not answered | 409 `wait`; the challenge is sent again, its deadline stays |
-| a challenge not answered for 90 s, no live holder, an ended session, or none | granted: `{"session", "ticket", "heartbeat": 30, "server_time"}`; the machine is re-pinned; audited `node.session` (`lapsed` when it took the session over) |
+| a challenge not answered for 90 s, no live holder, an ended session, or none | granted: `{"session", "ticket", "heartbeat": 20, "server_time"}`; the machine is re-pinned; audited `node.session` (`lapsed` when it took the session over) |
 
 The challenge's nonce is derived from the control plane's key, the session and when the challenge
 opened, so it is the same at every delivery, also after a restart. A copy that waits holds no
@@ -231,7 +231,7 @@ that one answers. Nothing on this table is definitive. The agent sends these req
 advances its ticket only on an answer that carries the next one, and answers a challenge before its
 next request. The event stream presents the session and the current or previous ticket without
 moving it, so it waits for no other request; it opens with a challenge that is already open. A
-heartbeat (`status`) is the holder's sign of life; `--status-every` may only shorten the 30 s the
+heartbeat (`status`) is the holder's sign of life; `--status-every` may only shorten the 20 s the
 hello answered, and a heartbeat built while an apply runs goes without the peers rather than late.
 `POST /api/v1/agent/bye` at a clean stop ends the session (204), and the agent marks
 `session.json` released.
@@ -367,7 +367,8 @@ node it is also what confirms a safe apply (below).
 ## Prefs
 
 `POST /api/v1/agent/prefs` takes `{"exit": "vps-2"}` (`""` turns exit off), `{"keepalive": 15}`
-or `{"mtu": 1380}`, any combination, and nothing else. The server applies it through the same
+(`{"keepalive_default": true}` goes back to the mesh's, amendment A59) or `{"mtu": 1380}`, any
+combination, and nothing else. The server applies it through the same
 write path as `meshctl node set`, audited as `node.set` with actor `node:<id>`, so it is a new
 config version pushed to every node it changes. Only a spoke chooses an exit or a keepalive (400
 otherwise); an exit that is not exit-capable is a plan error (409); an unknown one is 404. The

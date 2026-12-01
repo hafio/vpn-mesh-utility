@@ -189,6 +189,12 @@ func (u *UI) settings(w http.ResponseWriter, r *http.Request, s *session) {
 		if v == "" {
 			continue
 		}
+		// "default" drops the spoke's own keepalive for the mesh's (amendment
+		// A59).
+		if f.name == "keepalive" && v == "default" {
+			req.KeepaliveDefault = true
+			continue
+		}
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			u.showDashboard(w, r, s, http.StatusBadRequest, "", f.name+": must be a whole number")

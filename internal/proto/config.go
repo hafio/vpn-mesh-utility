@@ -42,7 +42,10 @@ func (r Role) Norm() Role {
 const (
 	DefaultListenPort = 51820
 	DefaultMTU        = 1420
-	DefaultKeepalive  = 25
+	// DefaultKeepalive is a new mesh's keepalive (amendment A59): what its
+	// hubs keep each other and their spokes alive with, and every spoke's
+	// and phone's that has none of its own.
+	DefaultKeepalive = 20
 	// FwMark marks the agent's own WireGuard UDP so exit-mode policy routing
 	// never sends the tunnel's outer packets into the tunnel.
 	FwMark = 51820

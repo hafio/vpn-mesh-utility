@@ -72,6 +72,9 @@ type NodeInfo struct {
 	// SharesMachine are the other nodes of the mesh on this node's machine
 	// (amendment A53).
 	SharesMachine []string `json:"shares_machine,omitempty"`
+	// OwnKeepalive says Keepalive is the node's own; without it the node
+	// has its mesh's, as a hub always does (amendment A59).
+	OwnKeepalive bool `json:"own_keepalive,omitempty"`
 }
 
 // CopyInfo is a second copy of a node: Waiting since At while the holder
@@ -105,9 +108,11 @@ type NodeAddRequest struct {
 	Hub        string `json:"hub,omitempty"`
 	CanExit    bool   `json:"can_exit,omitempty"`
 	// AlwaysOn places a spoke in the always-on block (the NAS).
-	AlwaysOn  bool `json:"always_on,omitempty"`
-	Keepalive int  `json:"keepalive,omitempty"`
-	MTU       int  `json:"mtu,omitempty"`
+	AlwaysOn bool `json:"always_on,omitempty"`
+	// Keepalive is a spoke's or phone's own; 0 follows the mesh's
+	// (amendment A59).
+	Keepalive int `json:"keepalive,omitempty"`
+	MTU       int `json:"mtu,omitempty"`
 	// Mode is proto.ModeHost (the default) or proto.ModeContainer; a
 	// container-mode node always has a container subnet, a host-mode one
 	// when Containers is set (amendment A37).
@@ -139,6 +144,9 @@ type NodeSetRequest struct {
 	Exit       *string `json:"exit,omitempty"`
 	Keepalive  *int    `json:"keepalive,omitempty"`
 	MTU        *int    `json:"mtu,omitempty"`
+	// KeepaliveDefault drops a spoke's or phone's own keepalive: it follows
+	// the mesh's again (amendment A59).
+	KeepaliveDefault bool `json:"keepalive_default,omitempty"`
 	// Containers gives a host-mode node a container subnet, or takes it
 	// away; a node's mode is chosen when it is added.
 	Containers *bool `json:"containers,omitempty"`

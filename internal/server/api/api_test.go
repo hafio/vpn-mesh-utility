@@ -70,8 +70,7 @@ func newHarness(t *testing.T) *harness {
 }
 
 func storeNode(f testfix.Node, enrolled bool) store.Node {
-	n := store.Node{Name: f.Name, Role: string(f.Role), MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820,
-		Keepalive: 25, MTU: 1420}
+	n := store.Node{Name: f.Name, Role: string(f.Role), MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820, MTU: 1420}
 	if enrolled {
 		n.WGPubKey, n.IdentityPubKey, n.Enrolled = testfix.WGKey(f.Key), testfix.IdentityKeyB64(f.Key), true
 	}

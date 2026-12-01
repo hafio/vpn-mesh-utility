@@ -159,7 +159,9 @@ may be a Swarm service, and one global service can make every labelled Swarm nod
 ## 4. Spokes and exits
 
 A spoke is a node without a public address: a laptop, the NAS. It dials every hub and keeps
-the tunnel open with a 25 s keepalive. Traffic between two spokes goes through one hub, the
+the tunnel open with the mesh's keepalive, 20 s unless `meshctl mesh set <mesh> --keepalive N`
+changes it; the hubs keep it alive from their side too. `node set <spoke> --keepalive N` gives
+one spoke its own and `--keepalive default` takes it back to the mesh's (amendment A59). Traffic between two spokes goes through one hub, the
 same one in both directions (amendment A3): the hub of the spoke that was added first.
 
 **A Linux laptop.** On the server host:
@@ -462,7 +464,7 @@ an agent belongs to one (a host in two meshes runs two agents).
 | see the meshes | `mesh list`, `mesh show lab` |
 | add one | `mesh add lab` -- the first free 10.x.0.0/16 from 10.77.0.0/16 up, zone `lab`, a random unique local /64; or `--mesh-cidr 10.90.0.0/20 --dns-zone lab.example --ipv6 off` |
 | work in it | `--mesh lab` on every `node`, `firewall` and `ipv6` command, and on `export` and `import`: `node add --mesh lab nas --role spoke` |
-| rename it, change its settings | `mesh set lab --name office`, `mesh set lab --dns-zone office --default-mtu 1380 --upstream-dns 9.9.9.9` |
+| rename it, change its settings | `mesh set lab --name office`, `mesh set lab --dns-zone office --default-mtu 1380 --upstream-dns 9.9.9.9 --keepalive 25` |
 | remove it | `node rm --mesh lab <name>` for each node, then `mesh rm lab` |
 
 With more than one mesh, a command without `--mesh` says which there are. Meshes share no network
@@ -506,7 +508,7 @@ agent that merely stopped, or a hub that cannot reach the hub, moves nothing whi
 work. It comes back (`relay.restore`) once its agent has reported steadily for 5 minutes, so a
 flapping hub does not bounce the pairs. `meshctl control --hub-down-after 2m` (`MESHCTL_HUB_DOWN_AFTER`) sets the first
 threshold (the others follow it; `0` turns failover off) and must stay above the agents'
-heartbeat (`agent run --status-every`, 30 s). The down hub stays every node's peer, so traffic to
+heartbeat (`agent run --status-every`, 20 s). The down hub stays every node's peer, so traffic to
 the hub itself resumes on its own. Failover needs the server: run it on a host other than the
 hubs it protects, or accept that losing that host stops failover too. Phones do not move: their
 profile names one hub.

@@ -338,6 +338,44 @@ func TestMigrationRenamesServerToHub(t *testing.T) {
 	})
 }
 
+// Migration 0015 gives every mesh the keepalive 20 and keeps a node's own
+// only where it was not the old default 25 and the node is no hub
+// (amendment A59).
+func TestMigrationGivesTheMeshAKeepalive(t *testing.T) {
+	s := openAt(t, 14)
+	tx(t, s, func(t2 *MeshTx) error {
+		for _, n := range []struct {
+			name, role, ip string
+			keepalive      int
+		}{{"vps-1", "hub", "10.77.0.1", 40}, {"nas", "spoke", "10.77.1.1", 25}, {"laptop", "spoke", "10.77.2.1", 40}} {
+			if _, err := t2.exec(`INSERT INTO nodes (name, role, mesh_ip, keepalive, created_at) VALUES (?, ?, ?, ?, 1)`,
+				n.name, n.role, n.ip, n.keepalive); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err := s.migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	tx(t, s, func(t2 *MeshTx) error {
+		if v, err := t2.Setting(SettingKeepalive); err != nil || v != "20" {
+			t.Errorf("the mesh's keepalive: %q, %v", v, err)
+		}
+		for name, own := range map[string]bool{"vps-1": false, "nas": false, "laptop": true} {
+			n := mustNode(t, t2, name)
+			want := 20
+			if own {
+				want = 40
+			}
+			if n.Keepalive != want || n.OwnKeepalive != own {
+				t.Errorf("%s: keepalive %d own %v, want %d own %v", name, n.Keepalive, n.OwnKeepalive, want, own)
+			}
+		}
+		return nil
+	})
+}
+
 // A snapshot made before amendment A58 names the hubs' role server; they
 // are restored as hubs.
 func TestRestoreOfASnapshotWithTheOldRoleName(t *testing.T) {

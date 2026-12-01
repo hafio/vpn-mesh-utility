@@ -14,7 +14,7 @@ func snap(nodes ...store.SnapNode) store.Snapshot {
 
 func server(f testfix.Node) store.SnapNode {
 	return store.SnapNode{ID: f.ID, Name: f.Name, Role: "hub", MeshIP: f.MeshIP, Endpoint: f.Endpoint, ListenPort: 51820,
-		Keepalive: 25, MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key)}
+		MTU: 1420, Enrolled: true, WGPubKey: testfix.WGKey(f.Key)}
 }
 
 func TestCompareEqualSnapshotsIsEmpty(t *testing.T) {
@@ -50,7 +50,7 @@ func TestCompareListsEveryKindOfChange(t *testing.T) {
 
 	moved := server(testfix.VPS2)
 	moved.Endpoint, moved.MTU, moved.WGPubKey = "198.51.100.4:51820", 1380, testfix.WGKey(9)
-	nas := store.SnapNode{ID: testfix.NAS.ID, Name: "nas", Role: "spoke", MeshIP: testfix.NAS.MeshIP, PrimaryHubID: testfix.VPS1.ID, Keepalive: 25, MTU: 1420}
+	nas := store.SnapNode{ID: testfix.NAS.ID, Name: "nas", Role: "spoke", MeshIP: testfix.NAS.MeshIP, PrimaryHubID: testfix.VPS1.ID, MTU: 1420}
 	to := snap(server(testfix.VPS1), moved, nas)
 	to.Settings[store.SettingDefaultMTU] = "1400"
 	to.DNS = []store.DNSRecord{{Name: "files", NodeID: testfix.VPS2.ID}}
@@ -77,6 +77,20 @@ func TestCompareListsEveryKindOfChange(t *testing.T) {
 	}
 	if !d.ChangesMembership() || d.Empty() {
 		t.Fatal("membership change not reported")
+	}
+}
+
+// A node's keepalive reads as its own number, or "default" while it follows
+// the mesh's (amendment A59).
+func TestCompareShowsAKeepalive(t *testing.T) {
+	nas := store.SnapNode{ID: testfix.NAS.ID, Name: "nas", Role: "spoke", MeshIP: testfix.NAS.MeshIP, PrimaryHubID: testfix.VPS1.ID, MTU: 1420}
+	own := nas
+	ka := 30
+	own.Keepalive = &ka
+	d := Compare(snap(server(testfix.VPS1), nas), snap(server(testfix.VPS1), own))
+	want := []NodeDiff{{Name: "nas", Fields: []FieldChange{{Field: "keepalive", From: "default", To: "30"}}}}
+	if !reflect.DeepEqual(d.ChangedNodes, want) {
+		t.Fatalf("Compare = %+v, want %+v", d.ChangedNodes, want)
 	}
 }
 

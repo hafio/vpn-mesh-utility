@@ -364,7 +364,7 @@ func TestMigrationMakesMeshOne(t *testing.T) {
 		if len(log) != 2 || log[0].MeshID != 0 || log[1].MeshID != FirstMesh {
 			t.Errorf("audit = %+v", log)
 		}
-		n := Node{Name: "pc", Role: "spoke", MeshIP: "10.77.2.20", ListenPort: 51820, Keepalive: 25, MTU: 1420}
+		n := Node{Name: "pc", Role: "spoke", MeshIP: "10.77.2.20", ListenPort: 51820, MTU: 1420}
 		if err := t2.InsertNode(&n); err != nil {
 			return err
 		}

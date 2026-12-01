@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 )
@@ -32,10 +33,14 @@ type Node struct {
 	PrimaryHubID   int64
 	CanExit        bool
 	ExitVia        int64
-	Keepalive      int
-	MTU            int
-	Enrolled       bool
-	Disabled       bool
+	// Keepalive is the node's PersistentKeepalive in seconds: its own while
+	// OwnKeepalive, else its mesh's (SettingKeepalive), which a hub always
+	// has (amendment A59). A write stores it only while OwnKeepalive.
+	Keepalive    int
+	OwnKeepalive bool
+	MTU          int
+	Enrolled     bool
+	Disabled     bool
 	// Mode is proto.ModeHost or proto.ModeContainer; ContainerSubnet is the
 	// node's /24 for containers, empty while they are not on the mesh
 	// (amendment A37).
@@ -77,12 +82,26 @@ type Node struct {
 	CreatedAt int64
 }
 
-const nodeCols = `id, name, role, os, arch, hostname, wg_backend, agent_version,
+// nodeCols are what scanNode reads. A node without a keepalive of its own
+// reads its mesh's (amendment A59).
+var nodeCols = `id, name, role, os, arch, hostname, wg_backend, agent_version,
 	mesh_ip, wg_pubkey, identity_pubkey, endpoint, listen_port, primary_hub_id,
-	can_exit, exit_via, keepalive, mtu, enrolled, disabled, config_hash,
+	can_exit, exit_via, ` + keepaliveCol + `, keepalive IS NOT NULL, mtu, enrolled, disabled, config_hash,
 	config_version, applied_version, applied_hash, last_seen, observed_ip,
 	status_json, created_at, mode, container_subnet, down_since, healthy_since,
 	mesh_ip6, ip_family, endpoint6, container_subnet6, host_families, mesh_id, tcp_port`
+
+// keepaliveCol is a node's keepalive: its own, else its mesh's setting,
+// else the default a mesh starts with.
+var keepaliveCol = `COALESCE(keepalive, (SELECT CAST(value AS INTEGER) FROM mesh_settings
+	WHERE mesh_settings.mesh_id = nodes.mesh_id AND mesh_settings.key = '` + SettingKeepalive + `'), ` +
+	strconv.Itoa(proto.DefaultKeepalive) + `)`
+
+// ownKeepalive is what the keepalive column holds: the node's own, NULL to
+// follow its mesh's.
+func ownKeepalive(n Node) sql.NullInt64 {
+	return sql.NullInt64{Int64: int64(n.Keepalive), Valid: n.OwnKeepalive}
+}
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -95,10 +114,11 @@ func scanNode(r scanner) (Node, error) {
 		meshIP, meshIP6         sql.NullString
 		hub, exitVia, lastSeen  sql.NullInt64
 		canExit, enrolled, disb int
+		ownKA                   int
 	)
 	err := r.Scan(&n.ID, &n.Name, &n.Role, &n.OS, &n.Arch, &n.Hostname, &n.WGBackend, &n.AgentVersion,
 		&meshIP, &wgKey, &idKey, &n.Endpoint, &n.ListenPort, &hub,
-		&canExit, &exitVia, &n.Keepalive, &n.MTU, &enrolled, &disb, &n.ConfigHash,
+		&canExit, &exitVia, &n.Keepalive, &ownKA, &n.MTU, &enrolled, &disb, &n.ConfigHash,
 		&n.ConfigVersion, &n.AppliedVersion, &n.AppliedHash, &lastSeen, &n.ObservedIP,
 		&n.StatusJSON, &n.CreatedAt, &n.Mode, &n.ContainerSubnet, &n.DownSince, &n.HealthySince,
 		&meshIP6, &n.Family, &n.Endpoint6, &n.ContainerSubnet6, &n.HostFamilies, &n.MeshID, &n.TCPPort)
@@ -108,7 +128,7 @@ func scanNode(r scanner) (Node, error) {
 	n.MeshIP, n.MeshIP6 = meshIP.String, meshIP6.String
 	n.WGPubKey, n.IdentityPubKey = wgKey.String, idKey.String
 	n.PrimaryHubID, n.ExitVia, n.LastSeen = hub.Int64, exitVia.Int64, lastSeen.Int64
-	n.CanExit, n.Enrolled, n.Disabled = canExit == 1, enrolled == 1, disb == 1
+	n.CanExit, n.Enrolled, n.Disabled, n.OwnKeepalive = canExit == 1, enrolled == 1, disb == 1, ownKA == 1
 	return n, nil
 }
 
@@ -178,7 +198,7 @@ func (t *MeshTx) InsertNode(n *Node) error {
 			mesh_ip6, ip_family, endpoint6, container_subnet6, tcp_port)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.ID, n.MeshID, n.Name, n.Role, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey), n.Endpoint,
-		n.ListenPort, nullInt(n.PrimaryHubID), boolInt(n.CanExit), nullInt(n.ExitVia), n.Keepalive, n.MTU,
+		n.ListenPort, nullInt(n.PrimaryHubID), boolInt(n.CanExit), nullInt(n.ExitVia), ownKeepalive(*n), n.MTU,
 		boolInt(n.Enrolled), boolInt(n.Disabled),
 		n.OS, n.Arch, n.Hostname, n.WGBackend, n.AgentVersion, n.CreatedAt, n.Mode, n.ContainerSubnet,
 		nullStr(n.MeshIP6), n.Family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort)
@@ -214,7 +234,7 @@ func (t *Tx) UpdateNode(n Node) error {
 		WHERE id = ?`,
 		n.Name, nullStr(n.MeshIP), nullStr(n.WGPubKey), nullStr(n.IdentityPubKey),
 		n.Endpoint, n.ListenPort, nullInt(n.PrimaryHubID), boolInt(n.CanExit), nullInt(n.ExitVia),
-		n.Keepalive, n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled), n.OS, n.Arch, n.Hostname,
+		ownKeepalive(n), n.MTU, boolInt(n.Enrolled), boolInt(n.Disabled), n.OS, n.Arch, n.Hostname,
 		n.WGBackend, n.AgentVersion, n.ContainerSubnet,
 		nullStr(n.MeshIP6), n.Family, n.Endpoint6, n.ContainerSubnet6, n.TCPPort, n.ID)
 	if err != nil {

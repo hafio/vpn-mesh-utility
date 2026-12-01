@@ -470,6 +470,13 @@ func TestForms(t *testing.T) {
 	if got := r.agent.prefs[2]; *got.Keepalive != 15 || *got.MTU != 1380 || got.Exit != nil {
 		t.Fatalf("settings sent %+v", got)
 	}
+	// "default" goes back to the mesh's keepalive (amendment A59).
+	if code, body := post("/settings", url.Values{"keepalive": {"default"}}); code != http.StatusOK {
+		t.Fatalf("keepalive default = %d\n%s", code, body)
+	}
+	if got := r.agent.prefs[3]; !got.KeepaliveDefault || got.Keepalive != nil || got.MTU != nil {
+		t.Fatalf("keepalive default sent %+v", got)
+	}
 	for _, c := range []struct {
 		path string
 		form url.Values
@@ -485,7 +492,7 @@ func TestForms(t *testing.T) {
 			t.Errorf("%s %v = %d, want 400 naming %q", c.path, c.form, code, c.want)
 		}
 	}
-	if len(r.agent.prefs) != 3 || len(r.agent.dns) != 0 {
+	if len(r.agent.prefs) != 4 || len(r.agent.dns) != 0 {
 		t.Fatalf("a refused value reached the agent: %+v %v", r.agent.prefs, r.agent.dns)
 	}
 	if code, body := post("/dns", url.Values{"dns": {"off"}}); code != http.StatusOK || !strings.Contains(body, "Split DNS off on this node (now off)") ||

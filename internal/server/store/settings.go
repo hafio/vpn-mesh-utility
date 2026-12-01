@@ -4,7 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
 )
 
 // Setting keys (spec S8.2). Each mesh has its own settings (amendment
@@ -35,17 +38,22 @@ const (
 	// SettingServerTZ is the server's own time zone, written at every
 	// start: a deployment setting, never in a snapshot.
 	SettingServerTZ = "server_tz"
+	// SettingKeepalive is the mesh's keepalive in seconds (amendment A59):
+	// its hubs keep each other and their spokes alive with it, and it is
+	// the keepalive of every spoke and phone without one of its own.
+	SettingKeepalive = "keepalive"
 )
 
 // DesiredSettings are the settings that shape computed configs. They are
 // part of every snapshot; deployment settings such as server_url are not, so
 // a rollback never moves the server.
 var DesiredSettings = []string{SettingMeshCIDR, SettingUpstreamDNS, SettingDefaultMTU, SettingDefaultHub, SettingDNSZone,
-	SettingDNSExtraDomains, SettingMeshCIDR6}
+	SettingDNSExtraDomains, SettingMeshCIDR6, SettingKeepalive}
 
 // settingDefaults are what a setting held before it existed: restoring a
 // snapshot taken then puts the default back. "mesh" is proto.DefaultZone.
-var settingDefaults = map[string]string{SettingDNSZone: "mesh", SettingDNSExtraDomains: "", SettingMeshCIDR6: ""}
+var settingDefaults = map[string]string{SettingDNSZone: "mesh", SettingDNSExtraDomains: "", SettingMeshCIDR6: "",
+	SettingKeepalive: strconv.Itoa(proto.DefaultKeepalive)}
 
 // SplitDomains reads SettingDNSExtraDomains: the comma-separated domains,
 // none when it is empty.
