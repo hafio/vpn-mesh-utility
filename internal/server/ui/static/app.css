@@ -44,6 +44,8 @@
   --bad-bg: rgba(196, 49, 75, 0.1);
   --off: #5a6f84;
   --off-bg: rgba(90, 111, 132, 0.12);
+  --info: #0b5cad;
+  --info-bg: rgba(11, 92, 173, 0.12);
   --flash: #c7ffcb;
   --warning: #fff7c2;
   --error: #ffe5e9;
@@ -75,6 +77,8 @@
     --bad-bg: rgba(255, 107, 129, 0.16);
     --off: #b9ccdb;
     --off-bg: rgba(185, 204, 219, 0.12);
+    --info: #8cc8ff;
+    --info-bg: rgba(140, 200, 255, 0.16);
     --flash: rgba(0, 200, 149, 0.16);
     --warning: rgba(252, 168, 41, 0.16);
     --error: rgba(255, 107, 129, 0.16);
@@ -195,6 +199,7 @@ main img { background: #fff; padding: 0.75rem; border: 1px solid var(--line-stro
 .state.warn { color: var(--warn); background: var(--warn-bg); }
 .state.bad { color: var(--bad); background: var(--bad-bg); }
 .state.off { color: var(--off); background: var(--off-bg); }
+.via { display: inline-block; padding: 0 0.35rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; color: var(--info); background: var(--info-bg); }
 .peer { display: inline-block; margin: 0.1rem 0.35rem 0.1rem 0; padding: 0.05rem 0.5rem; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 0.85rem; white-space: nowrap; }
 
 .flash, .error, .warning { padding: 0.75rem 1rem; color: var(--text); border-left: 4px solid; border-radius: 8px; }

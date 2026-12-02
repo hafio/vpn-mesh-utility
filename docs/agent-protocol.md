@@ -56,7 +56,7 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `GET /admin/v1/meshes` | every mesh: name, uuid, slot, node count, networks, zone, extra domains, upstream resolvers, default MTU and hub (`meshctl mesh list`) |
 | `POST /admin/v1/meshes` | add a mesh: `{"name", "mesh_cidr", "dns_zone", "ipv6"}`, all but the name optional -- the first free 10.x.0.0/16 from 10.77.0.0/16 up, the name as the zone, `auto` (a random unique local /64; `off` for none); the lowest free slot, the first mesh's upstream resolvers and MTU, the allow-all policy; audited `mesh.add` in the new mesh (`meshctl mesh add`) |
 | `GET /admin/v1/meshes/{name}` | one mesh (`meshctl mesh show`) |
-| `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub`, `keepalive` (1 to 3600 s, amendment A59) -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
+| `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub`, `keepalive` (1 to 3600 s, amendment A59), `udp_retry` (0 to 1440 min, 0 for never, A60) -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
 | `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's; `alive`, a phone's `last_heard` and a hub's `reach` say what the reports say of it (amendment A59, below); a spoke's `over_tcp` names the hubs it reaches through the TCP fallback (A57) |
 | `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57; `keepalive` a spoke's or phone's own, a hub refusing one, A59); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
@@ -295,6 +295,11 @@ mesh's keepalive in seconds: every hub sends each of its peers but phones a pack
 often (their peers carry it as `keepalive`), so a hub the agent hears nothing from for two of them
 is dead (endpoint failover, below). A phone's profile has none, and a control plane before A59
 sends none.
+
+**UDP retry** (amendment A60). A spoke's config one of whose hubs has a `tcp_port` ends with
+`udp_retry`, the mesh's UDP retry in minutes (30 by default; 0 leaves it out): how long the agent
+reaches a hub over its TCP fallback before it tries the hub's endpoint again (endpoint failover,
+below). Every other config leaves it out, so it hashes as before.
 
 Its `dns` section (hubs and spokes; spec S7.4, amendment A12) is the whole mesh zone: `records`
 holds one name per enrolled, enabled node and the custom records (an alias of a node that is not
@@ -623,10 +628,16 @@ socket on 127.0.0.1 that the agent opened for it; what WireGuard sends there goe
 connection to the hub, dialled past the tunnel (the fwmark exit mode's rules let by on Linux, the
 default route's interface on Windows), so a spoke in exit mode keeps it. When that connection ends
 -- the network changed, the hub's agent restarted -- the peer goes back to its endpoint at once,
-so UDP is tried first again; a tunnel that cannot open leaves it there. The spoke reports the peer
+so UDP is tried first again; a tunnel that cannot open leaves it there. A hub the spoke has
+reached over TCP for the config's `udp_retry` is dialled on its endpoint again (amendment A60);
+when that hears nothing for two keepalives the hub is back on TCP at once, not on its `fallback`,
+and the next try comes `udp_retry` later; when it hears the hub, the peer stays on UDP, and goes
+straight back to TCP should it fall silent. The agent logs such a move as `<hub> to <endpoint>
+(UDP retry)`. The spoke reports the peer
 with `transport: tcp` and the hub's TCP address, the hub its spoke the same way with the spoke's
-address, and the control plane warns of the spoke: `reaches <hub> over TCP: WireGuard over UDP is
-blocked where it is` (its `over_tcp`). Traffic on it pays TCP's head-of-line blocking;
+address; the admin API names those hubs in the spoke's `over_tcp`, and the web UI tags the link
+`TCP` on both ends (dashboard peer chips, the node page's Connection row and Via column) without
+changing either node's state. Traffic on it pays TCP's head-of-line blocking;
 WireGuard inside still authenticates and encrypts both ends (docs/security.md).
 
 **Safe apply** (hub nodes, spec S6.4, amendment A15): a config the server pushes over a

@@ -339,10 +339,22 @@ for that hub then carries the port.
 Nothing changes for a spoke whose UDP passes. One that receives nothing from the hub for two
 keepalives tries the hub's other endpoint, then the TCP fallback, each for two keepalives (about
 80 s from the first silence at the default 20 s); `meshctl status` then shows the hub at
-`<its address>:8443/tcp`, the hub's page shows the spoke at its address with `/tcp`, and the
-dashboard warns of the spoke: `reaches vps-1 over TCP: WireGuard over UDP is blocked where it is`.
-When the TLS connection ends (the spoke moved to another network, the hub's agent restarted) the
-spoke goes back to UDP at once, and the warning clears with its next heartbeat.
+`<its address>:8443/tcp` (`meshctl node show` says `over tcp`); on the dashboard the link's peer
+chip carries a `TCP` tag on both ends, and each end's node page says so in its Connection row
+(`TCP fallback to vps-1: WireGuard over UDP is blocked on its network` on the spoke's) and its
+peers' Via column. The node's state stays `in sync`: the fallback works, nothing is wrong with
+the node. When the TLS connection ends (the spoke moved to another network, the hub's agent
+restarted) the spoke goes back to UDP at once, and the tag clears with its next heartbeat. The spoke's
+journal says `TCP fallback: dialling the hub over TLS` when it turns to the fallback and
+`TCP fallback: connected to the hub` once TLS is up; `cannot reach the hub` instead means the
+port is closed on the way (the hub's firewall, or a cloud firewall in front of it).
+
+A spoke on the TCP fallback tries UDP again by itself (amendment A60): after 30 minutes on TCP it
+dials the hub's endpoint, and if nothing comes back within two keepalives it is on TCP again at
+once and waits another 30 minutes; if the hub answers, it stays on UDP. Its journal says
+`endpoint failover: dialling hubs on another way` with `vps-1 to <endpoint> (UDP retry)`.
+`meshctl mesh set <mesh> --udp-retry N` (minutes, or the Settings page) changes the wait, 0 turns
+the retry off; the setting reaches only spokes with a hub that offers the fallback.
 
 ### Container mode
 
@@ -472,7 +484,7 @@ an agent belongs to one (a host in two meshes runs two agents).
 | see the meshes | `mesh list`, `mesh show lab` |
 | add one | `mesh add lab` -- the first free 10.x.0.0/16 from 10.77.0.0/16 up, zone `lab`, a random unique local /64; or `--mesh-cidr 10.90.0.0/20 --dns-zone lab.example --ipv6 off` |
 | work in it | `--mesh lab` on every `node`, `firewall` and `ipv6` command, and on `export` and `import`: `node add --mesh lab nas --role spoke` |
-| rename it, change its settings | `mesh set lab --name office`, `mesh set lab --dns-zone office --default-mtu 1380 --upstream-dns 9.9.9.9 --keepalive 25` |
+| rename it, change its settings | `mesh set lab --name office`, `mesh set lab --dns-zone office --default-mtu 1380 --upstream-dns 9.9.9.9 --keepalive 25 --udp-retry 60` |
 | remove it | `node rm --mesh lab <name>` for each node, then `mesh rm lab` |
 
 With more than one mesh, a command without `--mesh` says which there are. Meshes share no network
@@ -698,7 +710,7 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Page | What it does |
 | --- | --- |
 | Meshes | (admins) every mesh (open it, rename it, remove one without nodes); add one with its name and, optionally, its IPv4 network, DNS zone and IPv6 prefix (`auto`, `off` or a prefix) |
-| Dashboard | every node with its state (green in sync, amber applying / degraded / two hubs that do not hear each other / a spoke on the TCP fallback, red dead or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, `alive` or when it was last seen (a node with an agent is dead after 40 s without a heartbeat), each peer `alive` or last seen as the node reports it, and exit; refreshes every 10 s |
+| Dashboard | every node with its state (green in sync, amber applying / degraded / two hubs that do not hear each other, red dead or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, `alive` or when it was last seen (a node with an agent is dead after 40 s without a heartbeat), each peer `alive` or last seen as the node reports it, tagged `TCP` when the TCP fallback carries the link (amendment A57), and exit; refreshes every 10 s |
 | Nodes | add a node (the join command is shown once), open one to see its computed config, peers and DNS state, edit it, disable / enable, issue a new token, make a phone's profile (a QR code, shown once), remove it |
 | DNS | the mesh zone: one name per node and the custom records (add, remove); the upstream resolvers |
 | Firewall | the mesh firewall (below): policies in order (add, edit, move, remove; each optionally scheduled) and the time zone of the schedules, zones with their inbound and outbound rules, objects (groups, addresses, services), and Reachability: check one flow, now or at a time, see how every zone reaches every other |
@@ -896,6 +908,7 @@ server is back. When it is, agents reconnect within a minute.
 | `the agent could not take everything it made off this host` | a refused agent's teardown failed at the step the error names (firewalld stopped, say): fix that, then `meshctl agent reset` |
 | `another meshctl process uses this data dir ... stop the agent first` | `agent reset` and `agent join` need the agent stopped: `systemctl stop meshctl-agent@<mesh>` (Windows: `Stop-Service meshctl-agent-<mesh>`) |
 | `no node has joined a mesh on this host` / `this host runs the agents of several meshes` | the host's commands find the agent by its mesh: pass `--mesh <mesh>` (or `--data`) |
+| `cannot look into the agent's data dir <dir>: ... permission denied` | the agent keeps its data dir to root: run the command as root (`sudo meshctl status`), or in an elevated PowerShell on Windows |
 | `this token belongs to a node of the mesh "lab", not "default"` | the install command names the token's mesh: run the one `node add` or `node token` printed (`--mesh lab`, `MESHCTL_MESH=lab`) |
 | `this host has no machine id` | a container without the host's `/etc/machine-id` mounted (`/etc/machine-id:/etc/machine-id:ro`), or a host without one (`systemd-machine-id-setup`); `--machine-id-file` (`MESHCTL_MACHINE_ID_FILE`) names another file |
 | `another copy of this node holds its session; waiting` | another agent of this node runs on this machine: stop one of them. Within 90 s this one is refused (`duplicate`) if the other answers, or takes over if it is gone |
@@ -925,7 +938,7 @@ server is back. When it is, agents reconnect within a minute.
 | a node flips between `alive` and `dead`, and its agent logs `status report failed` with `Client.Timeout exceeded while awaiting headers` | its connection to the control plane stopped delivering while staying open (a NAT on the way lost track of it). The agent pings that connection and replaces it within 15 s; an agent built before that keeps it until restarted: `systemctl restart meshctl-agent@<mesh>` |
 | `vps-1 and vps-2 do not reach each other` (or `vps-1 hears nothing from vps-2`) | both hubs report and hear other nodes, but not each other (amendment A59): something between them drops WireGuard -- a firewall without the other's udp port, a wrong endpoint, a NAT. `meshctl node show vps-1` lists each peer `alive` or when it was last seen |
 | a peer shows `last seen ...` on a node's page | the node has received nothing from it for two of its keepalives (39 s at the default): that peer is down, or the path between them is; a spoke with keepalive 0 sends nothing while idle |
-| `reaches vps-1 over TCP: WireGuard over UDP is blocked where it is` | the spoke's network drops WireGuard over UDP, and it reaches the hub through the TCP fallback (amendment A57, "Networks that block WireGuard" above). It works; it clears once the spoke is back on a network that passes UDP. Degraded `tcp` on the hub instead means its agent cannot take TLS on the port: another program listens there |
+| a peer chip tagged `TCP`, or `Connection: TCP fallback to vps-1` on a node's page | the spoke's network drops WireGuard over UDP, and it reaches the hub through the TCP fallback (amendment A57, "Networks that block WireGuard" above). It works; it clears once the spoke is back on a network that passes UDP. Degraded `tcp` on the hub instead means its agent cannot take TLS on the port: another program listens there |
 | `exit "vps-3" is not exit-capable` | allow it first: `node set vps-3 --can-exit` |
 | `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a hub; exits are for spokes |
 | `apply step exit: ... operation not permitted` | the agent lacks root or CAP_NET_ADMIN; run it as the installed service |

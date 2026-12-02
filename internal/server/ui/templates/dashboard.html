@@ -16,7 +16,7 @@
 <td>{{.Versions}}</td>
 <td>{{.Agent}}</td>
 <td>{{.Seen}}</td>
-<td>{{range .Peers}}<span class="peer">{{.Name}} {{.Seen}}</span>{{else}}-{{end}}</td>
+<td>{{range .Peers}}<span class="peer">{{.Name}} {{.Seen}}{{if .TCP}} <span class="via" title="WireGuard over TLS: the TCP fallback">TCP</span>{{end}}</span>{{else}}-{{end}}</td>
 <td>{{if .Exit}}{{.Exit}}{{else}}-{{end}}</td>
 </tr>
 {{- else}}

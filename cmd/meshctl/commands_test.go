@@ -526,6 +526,38 @@ func TestDataDirRecords(t *testing.T) {
 	}
 }
 
+// A data dir this user may not look into (the agent keeps its own to root)
+// is not "no node has joined": the error names the dir and says to run the
+// command as root, for a dir under the agent root and for a recorded one.
+func TestAnUnreadableDataDirSaysRunAsRoot(t *testing.T) {
+	if w := asAdmin(&env{goos: "windows"}); !strings.Contains(w, "elevated PowerShell") {
+		t.Errorf("windows = %q", w)
+	}
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a dir whose mode keeps this user out: Linux, not as root")
+	}
+	e, _, _ := testEnv(nil)
+	e.goos = "linux"
+	root := t.TempDir()
+	hidden := filepath.Join(root, "hafio")
+	enroll(t, hidden, "hafio")
+	if err := os.Chmod(hidden, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(hidden, 0o700) })
+	if _, _, err := onlyMesh(e, root); err == nil || !strings.Contains(err.Error(), hidden) || !strings.Contains(err.Error(), "sudo meshctl") {
+		t.Errorf("under the agent root = %v", err)
+	}
+
+	e.records = t.TempDir()
+	if err := os.WriteFile(filepath.Join(e.records, "hafio.env"), []byte("MESHCTL_DATA="+hidden+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := onlyMesh(e, t.TempDir()); err == nil || !strings.Contains(err.Error(), hidden) || !strings.Contains(err.Error(), "sudo meshctl") {
+		t.Errorf("recorded = %v", err)
+	}
+}
+
 // MESHCTL_DATA names the data dir when --data does not (amendment A56). A
 // dir given either way whose node joined another mesh than --mesh is
 // refused, by local commands and by join, before anything is dialled or

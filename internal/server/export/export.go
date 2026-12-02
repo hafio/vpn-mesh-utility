@@ -323,6 +323,8 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 			bad(settingInt(f, v, proto.MinMTU, proto.MaxMTU))
 		case store.SettingKeepalive:
 			bad(settingInt(f, v, 1, 3600))
+		case store.SettingUDPRetry:
+			bad(settingInt(f, v, 0, proto.MaxUDPRetry))
 		case store.SettingDefaultHub:
 			if v != "" {
 				if id, err := strconv.ParseInt(v, 10, 64); err != nil || !seen[id] {

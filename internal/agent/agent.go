@@ -1277,7 +1277,7 @@ func (r *runner) statusLoop(ctx context.Context) {
 			r.log.Warn("endpoint failover", "err", err)
 		}
 		if len(moved) > 0 {
-			r.log.Info("a hub sent nothing on its endpoint; dialling it on its next one", "peers", moved)
+			r.log.Info("endpoint failover: dialling hubs on another way", "peers", moved)
 		}
 		sentAt := r.d.Now()
 		rep := r.report()

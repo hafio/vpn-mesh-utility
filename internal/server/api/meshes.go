@@ -52,6 +52,9 @@ type MeshInfo struct {
 	DefaultHub string   `json:"default_hub,omitempty"`
 	// Keepalive is the mesh's keepalive in seconds (amendment A59).
 	Keepalive int `json:"keepalive"`
+	// UDPRetry is the mesh's UDP retry in minutes, 0 for never (amendment
+	// A60).
+	UDPRetry int `json:"udp_retry"`
 }
 
 // MeshList is GET /admin/v1/meshes.
@@ -83,6 +86,9 @@ type SettingsRequest struct {
 	// Keepalive is the mesh's keepalive, 1 to 3600 seconds (amendment
 	// A59).
 	Keepalive *int `json:"keepalive,omitempty"`
+	// UDPRetry is the mesh's UDP retry, 0 (never) to proto.MaxUDPRetry
+	// minutes (amendment A60).
+	UDPRetry *int `json:"udp_retry,omitempty"`
 }
 
 // MeshSetRequest is PATCH /admin/v1/meshes/{name}: a new name, the
@@ -225,7 +231,8 @@ func (s *Nodes) AddMesh(ctx context.Context, by Actor, req MeshAddRequest) (Mesh
 		tx := raw.In(m.ID)
 		values := map[string]string{store.SettingMeshCIDR: cidr.String(), store.SettingDNSZone: zone,
 			store.SettingUpstreamDNS: defaultUpstream, store.SettingDefaultMTU: defaultMeshMTU, store.SettingDefaultHub: "",
-			store.SettingMeshCIDR6: store.MeshCIDR6Off, store.SettingKeepalive: strconv.Itoa(proto.DefaultKeepalive)}
+			store.SettingMeshCIDR6: store.MeshCIDR6Off, store.SettingKeepalive: strconv.Itoa(proto.DefaultKeepalive),
+			store.SettingUDPRetry: strconv.Itoa(proto.DefaultUDPRetry)}
 		if cidr6.IsValid() {
 			values[store.SettingMeshCIDR6] = cidr6.String()
 		}
@@ -352,6 +359,12 @@ func (s *Nodes) settings(req SettingsRequest) (func(*store.MeshTx, *Change) erro
 		}
 		values[store.SettingKeepalive] = strconv.Itoa(*req.Keepalive)
 	}
+	if req.UDPRetry != nil {
+		if _, err := validate.IntRange("udp_retry", *req.UDPRetry, 0, proto.MaxUDPRetry); err != nil {
+			return nil, invalid(err)
+		}
+		values[store.SettingUDPRetry] = strconv.Itoa(*req.UDPRetry)
+	}
 	if req.DefaultMTU != nil {
 		if _, err := validate.IntRange("default_mtu", *req.DefaultMTU, proto.MinMTU, proto.MaxMTU); err != nil {
 			return nil, invalid(err)
@@ -471,6 +484,7 @@ func meshInfo(tx *store.MeshTx, m store.Mesh) (MeshInfo, error) {
 	}
 	out.DefaultMTU, _ = strconv.Atoi(settings[store.SettingDefaultMTU]) // validated on the way in
 	out.Keepalive, _ = strconv.Atoi(settings[store.SettingKeepalive])
+	out.UDPRetry, _ = strconv.Atoi(settings[store.SettingUDPRetry])
 	for _, n := range nodes {
 		if strconv.FormatInt(n.ID, 10) == settings[store.SettingDefaultHub] {
 			out.DefaultHub = n.Name

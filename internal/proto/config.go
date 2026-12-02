@@ -46,6 +46,11 @@ const (
 	// hubs keep each other and their spokes alive with, and every spoke's
 	// and phone's that has none of its own.
 	DefaultKeepalive = 20
+	// DefaultUDPRetry is a new mesh's UDP retry in minutes (amendment A60):
+	// how long a spoke reaches a hub over its TCP fallback before it tries
+	// the hub's endpoint again. MaxUDPRetry, a day, caps it.
+	DefaultUDPRetry = 30
+	MaxUDPRetry     = 1440
 	// FwMark marks the agent's own WireGuard UDP so exit-mode policy routing
 	// never sends the tunnel's outer packets into the tunnel.
 	FwMark = 51820
@@ -87,6 +92,13 @@ type NodeConfig struct {
 	// two of them is dead. It is last and omitted by a control plane from
 	// before A59, whose hubs send none.
 	HubKeepalive int `json:"hub_keepalive,omitempty"`
+	// UDPRetry is the mesh's UDP retry in minutes (amendment A60), on the
+	// config of a spoke one of whose hubs offers a TCP fallback: a hub the
+	// spoke has reached over TCP for this long is dialled on its endpoint
+	// again, and over TCP again once that hears nothing for two keepalives;
+	// 0 never. It is last and omitted on every other config, which hashes
+	// as before.
+	UDPRetry int `json:"udp_retry,omitempty"`
 }
 
 // Self identifies the node the config is for.

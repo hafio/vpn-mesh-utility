@@ -203,7 +203,9 @@ func (e *StepError) Unwrap() error { return e.Err }
 // endpoint's address on its tcp_port), then its endpoint again. A hub on
 // the TCP fallback whose connection ends (the network changed, or the
 // hub's agent restarted) is dialled on its endpoint at once, so UDP is
-// tried first again.
+// tried first again. One the node has reached over TCP for the config's
+// UDPRetry is dialled on its endpoint too (amendment A60), and, once dead
+// there, on its TCP fallback again, not on its fallback.
 const (
 	heartbeatSlack  = time.Second
 	legacyDeadAfter = 3 * time.Minute
@@ -223,6 +225,8 @@ type Engine struct {
 	dial map[wg.Key]*dialing
 	// hubKeepalive is the applied config's HubKeepalive (amendment A59).
 	hubKeepalive int
+	// udpRetry is the applied config's UDPRetry (amendment A60); 0 never.
+	udpRetry time.Duration
 	// rx is each peer's received bytes at the last sample, by key.
 	rx map[wg.Key]rxSeen
 	// names6 are the mesh's containers' IPv6 addresses (the mesh view's
@@ -245,6 +249,9 @@ type dialing struct {
 	local netip.AddrPort
 	// keepalive is the node's own toward the peer, in seconds.
 	keepalive int
+	// retry is whether it left the TCP fallback for its endpoint to try
+	// UDP again (amendment A60): dead there, it goes back to TCP.
+	retry bool
 }
 
 // isTCP reports whether way at is the TCP fallback.
@@ -617,7 +624,7 @@ func proxied(cfg proto.NodeConfig, addrs []netip.Prefix, names6 []netip.Addr) []
 // own packets. The caller holds mu.
 func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 	now, seen := e.d.Now(), map[wg.Key]bool{}
-	e.hubKeepalive = cfg.HubKeepalive
+	e.hubKeepalive, e.udpRetry = cfg.HubKeepalive, time.Duration(cfg.UDPRetry)*time.Minute
 	for _, p := range cfg.Peers {
 		k, err := wg.ParseKey(p.PublicKey)
 		primary, perr := netip.ParseAddrPort(p.Endpoint)
@@ -663,9 +670,9 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 // hub is broken tries the hub's IPv6 endpoint, then WireGuard over TLS,
 // and back. It samples the peers' received bytes and keeps the TCP
 // fallback's tunnels, so the agent calls it at every heartbeat. It returns
-// what it moved, "<peer> to <endpoint>" ("/tcp" after the TCP fallback's),
-// sorted, and with it what failed: a tunnel that did not open leaves its
-// peer on its endpoint.
+// what it moved, "<peer> to <endpoint>" ("/tcp" after the TCP fallback's,
+// " (UDP retry)" after an endpoint tried again), sorted, and with it what
+// failed: a tunnel that did not open leaves its peer on its endpoint.
 func (e *Engine) Failover() ([]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -685,26 +692,32 @@ func (e *Engine) Failover() ([]string, error) {
 			lost[t.Peer] = t.Lost > 0
 		}
 	}
-	next := make(map[wg.Key]int, len(e.dial))
+	next, retry := make(map[wg.Key]int, len(e.dial)), map[wg.Key]bool{}
 	for k, d := range e.dial {
 		last := e.rx[k].at
 		if last.Before(d.since) {
 			last = d.since
 		}
+		dead := now.Sub(last) >= e.deadAfter(d)
 		switch {
 		case d.isTCP(d.at) && lost[k.String()]:
 			next[k] = 0
-		case now.Sub(last) >= e.deadAfter(d):
+		case dead && d.retry && d.at == 0:
+			next[k] = len(d.ways) - 1 // UDP is still blocked: TCP again
+		case dead:
 			next[k] = (d.at + 1) % len(d.ways)
+		case d.isTCP(d.at) && e.udpRetry > 0 && now.Sub(d.since) >= e.udpRetry:
+			next[k], retry[k] = 0, true
 		default:
 			next[k] = d.at // it sends on this way, or has not had the time to
 		}
 	}
 	local, err := e.carry(next, uint16(dev.ListenPort))
 	type move struct {
-		d  *dialing
-		at int
-		ep netip.AddrPort
+		d     *dialing
+		at    int
+		ep    netip.AddrPort
+		retry bool
 	}
 	var (
 		c       wg.Change
@@ -726,8 +739,11 @@ func (e *Engine) Failover() ([]string, error) {
 			continue
 		}
 		c.Peers = append(c.Peers, wg.PeerChange{PublicKey: k, Endpoint: &ep})
-		moves, changed = append(moves, move{d, at, ep}), append(changed, d.name+" to "+d.way(at))
-		if at != d.at {
+		moves, changed = append(moves, move{d, at, ep, retry[k]}), append(changed, d.name+" to "+d.way(at))
+		switch {
+		case retry[k]:
+			moved = append(moved, d.name+" to "+d.way(at)+" (UDP retry)")
+		case at != d.at:
 			moved = append(moved, d.name+" to "+d.way(at))
 		}
 	}
@@ -740,7 +756,7 @@ func (e *Engine) Failover() ([]string, error) {
 		return nil, errors.Join(err, fmt.Errorf("dial %s: %w", strings.Join(changed, ", "), cerr))
 	}
 	for _, m := range moves {
-		m.d.at, m.d.since, m.d.local = m.at, now, netip.AddrPort{}
+		m.d.at, m.d.since, m.d.local, m.d.retry = m.at, now, netip.AddrPort{}, m.retry
 		if m.d.isTCP(m.at) {
 			m.d.local = m.ep
 		}

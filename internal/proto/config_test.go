@@ -173,6 +173,8 @@ func TestValidateRejects(t *testing.T) {
 		{"bad key", func(c *proto.NodeConfig) { c.Peers[0].PublicKey = "not-a-key" }, "public_key"},
 		{"keepalive too long", func(c *proto.NodeConfig) { c.Peers[0].Keepalive = 86400 }, "keepalive"},
 		{"hub keepalive too long", func(c *proto.NodeConfig) { c.HubKeepalive = 3601 }, "hub_keepalive"},
+		{"udp retry too long", func(c *proto.NodeConfig) { c.UDPRetry = proto.MaxUDPRetry + 1 }, "udp_retry"},
+		{"negative udp retry", func(c *proto.NodeConfig) { c.UDPRetry = -1 }, "udp_retry"},
 		{"exit via stranger", func(c *proto.NodeConfig) { c.Exit = &proto.Exit{Via: "vps-9"} }, "not a peer"},
 		{"exit via peer without default", func(c *proto.NodeConfig) { c.Exit = &proto.Exit{Via: c.Peers[0].Name} }, "neither 0.0.0.0/0 nor ::/0"},
 		{"no address", func(c *proto.NodeConfig) { c.Interface.Address = "" }, "neither an IPv4 nor an IPv6 mesh address"},

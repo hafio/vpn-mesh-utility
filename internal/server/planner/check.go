@@ -52,6 +52,9 @@ func Check(in Input) []Problem {
 	if in.Keepalive < 0 || in.Keepalive > 3600 {
 		errf("", "the mesh's keepalive %d is outside 1-3600 seconds; set one with meshctl mesh set --keepalive", in.Keepalive)
 	}
+	if in.UDPRetry < 0 || in.UDPRetry > proto.MaxUDPRetry {
+		errf("", "the mesh's UDP retry %d is outside 0-%d minutes; set one with meshctl mesh set --udp-retry", in.UDPRetry, proto.MaxUDPRetry)
+	}
 	byID := map[int64]Node{}
 	names := map[string]bool{}
 	ips := map[string]string{}

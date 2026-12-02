@@ -45,18 +45,20 @@
 <tr><th>Role</th><td>hub</td></tr>
 <tr><th>Mesh IP</th><td><span class="copy">10.77.0.1</span></td></tr>
 <tr><th>Endpoint</th><td><span class="copy">203.0.113.10:51820</span></td></tr>
-<tr><th>TCP fallback</th><td>off</td></tr>
+<tr><th>TCP fallback</th><td>port 18443: spokes whose UDP is blocked reach it with WireGuard over TLS</td></tr>
 <tr><th>Host</th><td>vps-1.example.com (linux/amd64)</td></tr>
 <tr><th>Agent</th><td>v1.0.0, kernel WireGuard</td></tr>
 <tr><th>Config version</th><td>applied v4, current v5</td></tr>
+<tr><th>Connection</th><td>UDP; over its TCP fallback: laptop</td></tr>
 <tr><th>DNS</th><td>unavailable: the node answers .mesh on its mesh IP, but its host has no systemd-resolved to send its own lookups there</td></tr>
 </table>
 
 <h2>Peers as last reported</h2>
 <table>
-<thead><tr><th>Peer</th><th>Endpoint</th><th>Seen</th><th>Received</th><th>Sent</th></tr></thead>
+<thead><tr><th>Peer</th><th>Via</th><th>Endpoint</th><th>Seen</th><th>Received</th><th>Sent</th></tr></thead>
 <tbody>
-<tr><td>vps-2</td><td>203.0.113.11:51820</td><td>alive</td><td>1.0 KiB</td><td>2.0 KiB</td></tr>
+<tr><td>laptop</td><td><span class="via">TCP</span> fallback</td><td>198.51.100.7:40312</td><td>alive</td><td>512 B</td><td>640 B</td></tr>
+<tr><td>vps-2</td><td>UDP</td><td>203.0.113.11:51820</td><td>alive</td><td>1.0 KiB</td><td>2.0 KiB</td></tr>
 </tbody>
 </table>
 
@@ -71,7 +73,7 @@
 <label data-show="ip_family!=ipv6">Endpoint <input name="endpoint" value="203.0.113.10:51820" placeholder="203.0.113.10:51820"></label>
 <label data-show="ip_family!=ipv4">Endpoint (IPv6) <input name="endpoint6" value="" placeholder="optional: [2001:db8::10]:51820"></label>
 <label>Listen port <input name="listen_port" value="51820" required inputmode="numeric" pattern="[0-9]{1,5}" title="a port number, 1 to 65535"></label>
-<label>TCP fallback port <input name="tcp_port" value="" inputmode="numeric" pattern="[0-9]{1,5}" title="a TCP port number, 1 to 65535; empty for off" placeholder="off"></label>
+<label>TCP fallback port <input name="tcp_port" value="18443" inputmode="numeric" pattern="[0-9]{1,5}" title="a TCP port number, 1 to 65535; empty for off" placeholder="off"></label>
 <label><input type="checkbox" name="can_exit"> Can be an internet exit</label>
 </fieldset>
 <fieldset class="section"><legend>Containers</legend>

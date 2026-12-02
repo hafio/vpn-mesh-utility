@@ -625,3 +625,32 @@ func TestAdminKeepalive(t *testing.T) {
 	}
 	meshWide(30)
 }
+
+// The mesh's UDP retry reaches the config of a spoke one of whose hubs
+// offers a TCP fallback, and no other; 0 leaves it out; a value outside 0
+// to a day is refused (amendment A60).
+func TestAdminUDPRetry(t *testing.T) {
+	h := meshHarness(t)
+	s, ctx := h.nodes(), context.Background()
+	if c := h.config(t, "nas"); c.UDPRetry != 0 {
+		t.Fatalf("no hub offers a TCP fallback, yet the nas has a UDP retry of %d", c.UDPRetry)
+	}
+	if _, err := s.Set(ctx, cli(), "vps-1", NodeSetRequest{TCPPort: ptr(8443)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []int{proto.DefaultUDPRetry, 5, 0} {
+		if v != proto.DefaultUDPRetry {
+			if _, err := s.SetSettings(ctx, cli(), SettingsRequest{UDPRetry: ptr(v)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m, err := s.ShowMesh(ctx, "default")
+		if nas, hub := h.config(t, "nas"), h.config(t, "vps-2"); err != nil || m.UDPRetry != v || nas.UDPRetry != v || hub.UDPRetry != 0 {
+			t.Fatalf("UDP retry %d: the mesh's %d (%v), the nas's %d, vps-2's %d", v, m.UDPRetry, err, nas.UDPRetry, hub.UDPRetry)
+		}
+	}
+	for _, v := range []int{-1, proto.MaxUDPRetry + 1} {
+		_, err := s.SetSettings(ctx, cli(), SettingsRequest{UDPRetry: ptr(v)})
+		refused(t, err, http.StatusBadRequest, "udp_retry")
+	}
+}

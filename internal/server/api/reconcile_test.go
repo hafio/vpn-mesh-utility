@@ -108,7 +108,8 @@ func TestPlanErrorListsTheProblems(t *testing.T) {
 
 func TestLoadInputRefusesBrokenSettings(t *testing.T) {
 	h := newHarness(t)
-	for key, value := range map[string]string{store.SettingMeshCIDR: "not-a-cidr", store.SettingDefaultHub: "vps-1", store.SettingKeepalive: "often"} {
+	for key, value := range map[string]string{store.SettingMeshCIDR: "not-a-cidr", store.SettingDefaultHub: "vps-1", store.SettingKeepalive: "often",
+		store.SettingUDPRetry: "soon"} {
 		err := h.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
 			if err := tx.SetSetting(key, value); err != nil {
 				return err

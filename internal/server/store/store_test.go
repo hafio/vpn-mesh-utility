@@ -77,8 +77,8 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if v != 16 {
-			t.Errorf("schema version = %d, want 16", v)
+		if v != 17 {
+			t.Errorf("schema version = %d, want 17", v)
 		}
 		cidr, err := t2.Setting(SettingMeshCIDR)
 		if err != nil {
@@ -150,12 +150,15 @@ func TestNodeContainerColumns(t *testing.T) {
 // A node's keepalive is its own or, without one, its mesh's, which a hub
 // always has; a snapshot keeps only a node's own, and one from before the
 // mesh had a keepalive restores the old default as following it
-// (amendment A59).
+// (amendment A59), and the mesh's UDP retry as the default (A60).
 func TestNodeKeepalive(t *testing.T) {
 	s, _, _ := openTest(t)
 	insertTopology(t, s)
 	tx(t, s, func(t2 *MeshTx) error {
 		if err := t2.SetSetting(SettingKeepalive, "30"); err != nil {
+			return err
+		}
+		if err := t2.SetSetting(SettingUDPRetry, "5"); err != nil {
 			return err
 		}
 		laptop := mustNode(t, t2, "laptop")
@@ -183,6 +186,7 @@ func TestNodeKeepalive(t *testing.T) {
 		// What one looked like before: no mesh keepalive, and every node
 		// with one of its own, 25 unless set.
 		delete(snap.Settings, SettingKeepalive)
+		delete(snap.Settings, SettingUDPRetry)
 		for i := range snap.Nodes {
 			ka := 25
 			if snap.Nodes[i].Name == "laptop" {
@@ -194,6 +198,9 @@ func TestNodeKeepalive(t *testing.T) {
 			return err
 		}
 		check("restored", map[string]int{"vps-1": 20, "nas": 20, "laptop": 15}, "laptop")
+		if v, err := t2.Setting(SettingUDPRetry); err != nil || v != "30" {
+			t.Errorf("restored UDP retry %q, %v", v, err)
+		}
 		return nil
 	})
 }
@@ -370,8 +377,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	defer s2.Close()
 	tx(t, s2, func(t2 *MeshTx) error {
 		v, err := t2.SchemaVersion()
-		if v != 16 {
-			t.Errorf("schema version after reopen = %d, want 16", v)
+		if v != 17 {
+			t.Errorf("schema version after reopen = %d, want 17", v)
 		}
 		return err
 	})

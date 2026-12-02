@@ -376,6 +376,20 @@ func TestMigrationGivesTheMeshAKeepalive(t *testing.T) {
 	})
 }
 
+// Migration 0017 gives every mesh the UDP retry 30 (amendment A60).
+func TestMigrationGivesTheMeshAUDPRetry(t *testing.T) {
+	s := openAt(t, 16)
+	if err := s.migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	tx(t, s, func(t2 *MeshTx) error {
+		if v, err := t2.Setting(SettingUDPRetry); err != nil || v != "30" {
+			t.Errorf("the mesh's UDP retry: %q, %v", v, err)
+		}
+		return nil
+	})
+}
+
 // A snapshot made before amendment A58 names the hubs' role server; they
 // are restored as hubs.
 func TestRestoreOfASnapshotWithTheOldRoleName(t *testing.T) {

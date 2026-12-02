@@ -13,6 +13,8 @@
 </select></label>
 <label>Keepalive (seconds) <input name="keepalive" value="{{.Keepalive}}" inputmode="numeric" pattern="[0-9]{1,4}" title="1 to 3600"></label>
 <p class="hint">Hubs keep each other and their spokes alive with it, and it is the keepalive of every spoke and phone without one of its own.</p>
+<label>UDP retry (minutes) <input name="udp_retry" value="{{.UDPRetry}}" inputmode="numeric" pattern="[0-9]{1,4}" title="0 (never) to 1440"></label>
+<p class="hint">A spoke that has reached a hub over its TCP fallback for this long tries the hub's UDP endpoint again, and goes back to TCP if nothing comes within two keepalives. 0 never tries.</p>
 {{- if .CIDRLocked}}
 <p class="hint">The mesh CIDR is fixed once the mesh has nodes.</p>
 {{- end}}

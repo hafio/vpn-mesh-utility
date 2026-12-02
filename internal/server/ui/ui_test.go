@@ -444,6 +444,99 @@ func TestTokenForARunningNode(t *testing.T) {
 	}
 }
 
+// A link the TCP fallback carries (amendment A57) shows as a TCP tag on the
+// dashboard's peer chips at both ends and in the node page's Via column,
+// with the endpoint as reported; the Connection row says which hubs the
+// spoke reaches that way and which spokes come in through the hub's; State
+// says nothing of it.
+func TestTCPFallbackShowsOnThePeers(t *testing.T) {
+	r := newRig(t)
+	cookie, csrf := r.signIn()
+	for _, form := range []url.Values{
+		{"name": {"vps-1"}, "role": {"hub"}, "endpoint": {"203.0.113.10:51820"}},
+		{"name": {"nas"}, "role": {"spoke"}},
+	} {
+		form.Set("csrf", csrf)
+		if w := r.do(http.MethodPost, "/m/default/nodes", cookie, form); w.Code != http.StatusOK {
+			t.Fatalf("add %s = %d", form.Get("name"), w.Code)
+		}
+	}
+	if err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+		ns, err := tx.Nodes()
+		if err != nil {
+			return err
+		}
+		ids := map[string]int64{}
+		for i, n := range ns {
+			k := byte(i + 1)
+			n.Enrolled, n.WGPubKey, n.IdentityPubKey = true, testfix.WGKey(k), testfix.IdentityKeyB64(k)
+			if err := tx.UpdateNode(n); err != nil {
+				return err
+			}
+			ids[n.Name] = n.ID
+		}
+		at := testfix.Epoch.Unix()
+		if err := tx.RecordStatus(ids["vps-1"], store.StatusUpdate{AgentVersion: "v1.0.0", WGBackend: "kernel", StatusJSON: "{}",
+			Peers: []store.PeerStat{{PeerID: ids["nas"], LastRx: at, Endpoint: "198.51.100.7:40312", Transport: proto.TransportTCP}}}); err != nil {
+			return err
+		}
+		return tx.RecordStatus(ids["nas"], store.StatusUpdate{AgentVersion: "v1.0.0", WGBackend: "kernel", StatusJSON: "{}",
+			Peers: []store.PeerStat{{PeerID: ids["vps-1"], LastRx: at, Endpoint: "203.0.113.10:18443", Transport: proto.TransportTCP}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dash := r.do(http.MethodGet, "/m/default/fragments/nodes", cookie, nil).Body.String()
+	for _, peer := range []string{"nas", "vps-1"} {
+		if !regexp.MustCompile(`<span class="peer">` + peer + ` [^<]*<span class="via"[^>]*>TCP</span></span>`).MatchString(dash) {
+			t.Errorf("no TCP tag on the chip of %s:\n%s", peer, dash)
+		}
+	}
+	if strings.Contains(dash, "over TCP") {
+		t.Errorf("State speaks of the TCP fallback:\n%s", dash)
+	}
+	for name, want := range map[string][]string{
+		"nas": {"<tr><th>Connection</th><td>TCP fallback to vps-1: WireGuard over UDP is blocked on its network</td></tr>",
+			`<td>vps-1</td><td><span class="via">TCP</span> fallback</td><td>203.0.113.10:18443</td>`},
+		"vps-1": {"<tr><th>Connection</th><td>UDP; over its TCP fallback: nas</td></tr>",
+			`<td>nas</td><td><span class="via">TCP</span> fallback</td><td>198.51.100.7:40312</td>`},
+	} {
+		body := r.do(http.MethodGet, "/m/default/nodes/"+name, cookie, nil).Body.String()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("the page of %s lacks %s", name, w)
+			}
+		}
+		if strings.Contains(body, "/tcp") || strings.Contains(body, "over TCP") {
+			t.Errorf("the page of %s still marks the endpoint or the state:\n%s", name, body)
+		}
+	}
+}
+
+// connection and andList word the node page's Connection row (amendment
+// A57): nothing without a report, UDP, the hubs a spoke reaches through
+// their TCP fallback, the spokes that come in through a hub's.
+func TestConnection(t *testing.T) {
+	tcp := func(name string) peerRow { return peerRow{Name: name, TCP: true} }
+	for _, c := range []struct {
+		spoke bool
+		peers []peerRow
+		want  string
+	}{
+		{false, nil, ""},
+		{true, []peerRow{{Name: "vps-1"}}, "UDP"},
+		{true, []peerRow{tcp("vps-1"), {Name: "vps-2"}}, "TCP fallback to vps-1: WireGuard over UDP is blocked on its network"},
+		{false, []peerRow{{Name: "vps-2"}, tcp("a"), tcp("b"), tcp("c")}, "UDP; over its TCP fallback: a, b and c"},
+	} {
+		if got := connection(c.spoke, c.peers); got != c.want {
+			t.Errorf("connection(%v, %v) = %q, want %q", c.spoke, c.peers, got, c.want)
+		}
+	}
+	if got := andList([]string{"a", "b"}); got != "a and b" {
+		t.Errorf("two = %q", got)
+	}
+}
+
 // The page after a node is added, or given a new token, shows the ways to
 // run it in a container, filled with its values and its token (amendment
 // A53): compose and Swarm on the host network for a client node, the mesh
@@ -1047,6 +1140,8 @@ func TestSettings(t *testing.T) {
 		"server's domain":   form("dns_extra_domains", "example.com"),
 		"keepalive text":    form("keepalive", "often"),
 		"keepalive 0":       form("keepalive", "0"),
+		"udp retry text":    form("udp_retry", "soon"),
+		"udp retry 1441":    form("udp_retry", "1441"),
 	} {
 		if w := r.do(http.MethodPost, "/m/default/settings", cookie, f); w.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d\n%s", name, w.Code, w.Body)
@@ -1072,6 +1167,13 @@ func TestSettings(t *testing.T) {
 	if w := r.do(http.MethodPost, "/m/default/settings", cookie, form("keepalive", "30")); w.Code != http.StatusOK ||
 		!strings.Contains(w.Body.String(), `name="keepalive" value="30"`) {
 		t.Fatalf("keepalive = %d\n%s", w.Code, w.Body)
+	}
+	if !strings.Contains(r.do(http.MethodGet, "/m/default/settings", cookie, nil).Body.String(), `name="udp_retry" value="30"`) {
+		t.Fatal("the settings page does not show the default UDP retry")
+	}
+	if w := r.do(http.MethodPost, "/m/default/settings", cookie, form("udp_retry", "0")); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `name="udp_retry" value="0"`) {
+		t.Fatalf("udp retry = %d\n%s", w.Code, w.Body)
 	}
 	// The zone renames every node's name; the DNS page shows the new one.
 	if !strings.Contains(r.do(http.MethodGet, "/m/default/settings", cookie, nil).Body.String(), `name="dns_zone" value="mesh"`) {
@@ -1333,7 +1435,7 @@ func TestPageGoldens(t *testing.T) {
 		Admin: true}
 	rows := []nodeRow{
 		{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", Class: "ok", State: "in sync",
-			Versions: "v4 / v4", Agent: "v1.0.0", Seen: "alive", Peers: []peerSeen{{Name: "vps-2", Seen: "alive"}, {Name: "vps-3", Seen: "last seen 2m0s ago"}}},
+			Versions: "v4 / v4", Agent: "v1.0.0", Seen: "alive", Peers: []peerSeen{{Name: "laptop", Seen: "alive", TCP: true}, {Name: "vps-2", Seen: "alive"}, {Name: "vps-3", Seen: "last seen 2m0s ago"}}},
 		{Name: "nas", Role: "spoke", MeshIP: "10.77.1.1", Class: "off", State: "not joined", Versions: "v0 / v0", Seen: "never"},
 	}
 	cases := map[string]page{
@@ -1348,10 +1450,11 @@ func TestPageGoldens(t *testing.T) {
 			p := base
 			p.Title, p.Nav, p.Flash = "vps-1", "nodes", "Saved; config v5 is on its way to the agents"
 			p.Data = nodeData{
-				Node:  api.NodeInfo{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, MTU: 1420, Enrolled: true, AgentVersion: "v1.0.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5},
+				Node:  api.NodeInfo{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, TCPPort: 18443, MTU: 1420, Enrolled: true, AgentVersion: "v1.0.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5},
 				Class: "warn", State: "applying v5", Seen: "alive", Config: "{\n  \"version\": 5\n}",
-				Peers: []peerRow{{Name: "vps-2", Endpoint: "203.0.113.11:51820", Seen: "alive", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
-				DNS: dnsState(proto.DNSUnavailable),
+				Peers: []peerRow{{Name: "laptop", Endpoint: "198.51.100.7:40312", Seen: "alive", Rx: "512 B", Tx: "640 B", TCP: true},
+					{Name: "vps-2", Endpoint: "203.0.113.11:51820", Seen: "alive", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
+				DNS: dnsState(proto.DNSUnavailable), Connection: "UDP; over its TCP fallback: laptop",
 			}
 			return p
 		}(),

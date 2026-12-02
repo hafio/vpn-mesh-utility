@@ -185,7 +185,7 @@ func (c *Client) open(r Route) (*tunnel, error) {
 		done:   make(chan struct{}),
 	}
 	go t.run()
-	t.log.Info("TCP fallback: WireGuard reaches the hub over TLS", "via", t.local.String())
+	t.log.Info("TCP fallback: dialling the hub over TLS", "via", t.local.String())
 	return t, nil
 }
 
@@ -265,7 +265,7 @@ func (t *tunnel) connect() net.Conn {
 	t.conn, t.failed = conn, time.Time{}
 	t.pumps.Add(1)
 	go t.fromHub(conn)
-	t.log.Debug("TCP fallback: connected to the hub")
+	t.log.Info("TCP fallback: connected to the hub")
 	return conn
 }
 

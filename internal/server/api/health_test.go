@@ -50,10 +50,10 @@ func TestDashboardHealth(t *testing.T) {
 	if _, label := Health(pair, now); !strings.HasPrefix(label, "applying") {
 		t.Errorf("a hub applying a config = %q", label)
 	}
-	// A spoke that reaches hubs through the TCP fallback (amendment A57)
-	// warns: UDP is blocked where it is.
+	// A spoke that reaches hubs through the TCP fallback (amendment A57) is
+	// in sync: the pages show the fallback on its peers, not in its state.
 	tcp := NodeInfo{Role: "spoke", Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true, OverTCP: []string{"vps-1", "vps-2"}}
-	if got, label := Health(tcp, now); got != proto.HealthWarn || label != "reaches vps-1, vps-2 over TCP: WireGuard over UDP is blocked where it is" {
+	if got, label := Health(tcp, now); got != proto.HealthOK || label != "in sync" {
 		t.Errorf("a spoke over TCP = %s %q", got, label)
 	}
 	// A hub relay failover judged down (amendment A40) says so, and since

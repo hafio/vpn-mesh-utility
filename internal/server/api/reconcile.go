@@ -249,6 +249,11 @@ func LoadInput(tx *store.MeshTx) (planner.Input, []store.Node, error) {
 			return planner.Input{}, nil, fmt.Errorf("setting %s = %q is not a number of seconds: %w", store.SettingKeepalive, s, err)
 		}
 	}
+	if s := settings[store.SettingUDPRetry]; s != "" {
+		if in.UDPRetry, err = strconv.Atoi(s); err != nil {
+			return planner.Input{}, nil, fmt.Errorf("setting %s = %q is not a number of minutes: %w", store.SettingUDPRetry, s, err)
+		}
+	}
 	for _, f := range strings.Split(settings[store.SettingUpstreamDNS], ",") {
 		if f = strings.TrimSpace(f); f != "" {
 			a, _ := netip.ParseAddr(f) // the zero value is reported by Check

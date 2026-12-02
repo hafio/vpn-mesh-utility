@@ -42,18 +42,22 @@ const (
 	// its hubs keep each other and their spokes alive with it, and it is
 	// the keepalive of every spoke and phone without one of its own.
 	SettingKeepalive = "keepalive"
+	// SettingUDPRetry is the mesh's UDP retry in minutes (amendment A60):
+	// how long a spoke reaches a hub over its TCP fallback before it tries
+	// the hub's endpoint again; 0 never.
+	SettingUDPRetry = "udp_retry"
 )
 
 // DesiredSettings are the settings that shape computed configs. They are
 // part of every snapshot; deployment settings such as server_url are not, so
 // a rollback never moves the server.
 var DesiredSettings = []string{SettingMeshCIDR, SettingUpstreamDNS, SettingDefaultMTU, SettingDefaultHub, SettingDNSZone,
-	SettingDNSExtraDomains, SettingMeshCIDR6, SettingKeepalive}
+	SettingDNSExtraDomains, SettingMeshCIDR6, SettingKeepalive, SettingUDPRetry}
 
 // settingDefaults are what a setting held before it existed: restoring a
 // snapshot taken then puts the default back. "mesh" is proto.DefaultZone.
 var settingDefaults = map[string]string{SettingDNSZone: "mesh", SettingDNSExtraDomains: "", SettingMeshCIDR6: "",
-	SettingKeepalive: strconv.Itoa(proto.DefaultKeepalive)}
+	SettingKeepalive: strconv.Itoa(proto.DefaultKeepalive), SettingUDPRetry: strconv.Itoa(proto.DefaultUDPRetry)}
 
 // SplitDomains reads SettingDNSExtraDomains: the comma-separated domains,
 // none when it is empty.

@@ -415,7 +415,14 @@ func onlyMesh(e *env, root string) (string, string, error) {
 		return "", "", fmt.Errorf("list the meshes under %s: %w", root, err)
 	}
 	for _, en := range entries {
-		if _, err := validate.Name("mesh", en.Name()); err == nil && joinedAt(e, meshDir(e, root, en.Name())) {
+		if _, err := validate.Name("mesh", en.Name()); err != nil {
+			continue
+		}
+		ok, err := joinedAt(e, meshDir(e, root, en.Name()))
+		if err != nil {
+			return "", "", err
+		}
+		if ok {
 			found[en.Name()] = meshDir(e, root, en.Name())
 		}
 	}
@@ -434,7 +441,11 @@ func onlyMesh(e *env, root string) (string, string, error) {
 				return "", "", err
 			}
 			delete(found, m)
-			if joinedAt(e, dir) {
+			joined, err := joinedAt(e, dir)
+			if err != nil {
+				return "", "", err
+			}
+			if joined {
 				found[m] = dir
 			}
 		}
@@ -454,10 +465,24 @@ func onlyMesh(e *env, root string) (string, string, error) {
 	return "", "", usagef("this host runs the agents of several meshes (%s): pass --mesh", strings.Join(meshes, ", "))
 }
 
-// joinedAt is true when the data dir holds an enrollment.
-func joinedAt(e *env, dir string) bool {
+// joinedAt is true when the data dir holds an enrollment. A data dir this
+// user may not look into (the agent keeps it to root) is the error: "not
+// joined" would send the user to join a mesh the host is in.
+func joinedAt(e *env, dir string) (bool, error) {
 	_, err := os.Stat(dir + sep(e) + state.EnrollmentFile)
-	return err == nil
+	if errors.Is(err, os.ErrPermission) {
+		return false, fmt.Errorf("cannot look into the agent's data dir %s: %w: %s", dir, err, asAdmin(e))
+	}
+	return err == nil, nil
+}
+
+// asAdmin says how to run a command with the rights the agent's data needs
+// on e's platform.
+func asAdmin(e *env) string {
+	if e.goos == "windows" {
+		return "run it in an elevated PowerShell"
+	}
+	return "run it as root (sudo meshctl ...)"
 }
 
 // sep is the path separator of e's platform.

@@ -34,10 +34,12 @@ func (u *ui) stamp(unix int64) string {
 }
 
 // peerSeen is a peer in a node's last report: "alive", or when the node
-// last heard from it (amendment A59).
+// last heard from it (amendment A59), and whether the TCP fallback carries
+// the link (A57).
 type peerSeen struct {
 	Name string
 	Seen string
+	TCP  bool
 }
 
 type nodeRow struct {
@@ -85,7 +87,8 @@ func (u *ui) dashboardData(r *http.Request) (dashboardData, error) {
 		row.Class, row.State = api.Health(n, now)
 		for _, p := range peers[n.ID] {
 			peer := byID[p.PeerID]
-			row.Peers = append(row.Peers, peerSeen{Name: peer.Name, Seen: api.SeenLabel(api.PeerAlive(p, peer.Keepalive, n.Alive), api.PeerSeen(p), now)})
+			row.Peers = append(row.Peers, peerSeen{Name: peer.Name, Seen: api.SeenLabel(api.PeerAlive(p, peer.Keepalive, n.Alive), api.PeerSeen(p), now),
+				TCP: p.Transport == proto.TransportTCP})
 		}
 		sort.Slice(row.Peers, func(i, j int) bool { return row.Peers[i].Name < row.Peers[j].Name })
 		d.Rows = append(d.Rows, row)
@@ -291,10 +294,14 @@ type nodeData struct {
 	// Shares says which other nodes of the mesh run on its machine
 	// (amendment A53).
 	Shares string
+	// Connection says how its WireGuard reaches its peers (amendment A57).
+	Connection string
 }
 
 type peerRow struct {
 	Name, Endpoint, Seen, Rx, Tx string
+	// TCP is a link the TCP fallback carries (amendment A57).
+	TCP bool
 }
 
 func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
@@ -332,9 +339,10 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		out.Config = string(b)
 	}
 	for _, p := range d.Peers {
-		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Where(), Seen: api.SeenLabel(p.Alive, p.LastSeen, now),
-			Rx: bytesize(p.RxBytes), Tx: bytesize(p.TxBytes)})
+		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Endpoint, Seen: api.SeenLabel(p.Alive, p.LastSeen, now),
+			Rx: bytesize(p.RxBytes), Tx: bytesize(p.TxBytes), TCP: p.Transport == proto.TransportTCP})
 	}
+	out.Connection = connection(out.IsSpoke, out.Peers)
 	for _, n := range list.Nodes {
 		if n.Role == string(proto.RoleHub) && n.Name != d.Node.Name {
 			out.Servers = append(out.Servers, n.Name)
@@ -344,6 +352,36 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		}
 	}
 	return out, nil
+}
+
+// connection says how a node's WireGuard reaches its peers as it last
+// reported them (amendment A57): over UDP, or, for a spoke, which hubs it
+// reaches through their TCP fallback, or, for a hub, which spokes come in
+// through its own; "" without a report.
+func connection(spoke bool, peers []peerRow) string {
+	var tcp []string
+	for _, p := range peers {
+		if p.TCP {
+			tcp = append(tcp, p.Name)
+		}
+	}
+	switch {
+	case len(peers) == 0:
+		return ""
+	case len(tcp) == 0:
+		return "UDP"
+	case spoke:
+		return "TCP fallback to " + andList(tcp) + ": WireGuard over UDP is blocked on its network"
+	}
+	return "UDP; over its TCP fallback: " + andList(tcp)
+}
+
+// andList joins names as prose: "a", "a and b", "a, b and c".
+func andList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // dnsState says what a node's reported split DNS means for it.
@@ -736,6 +774,8 @@ type settingsData struct {
 	// how many nodes have an IPv6 mesh address (M8).
 	IPv6Prefix    string
 	IPv6Addressed int
+	// UDPRetry is the mesh's UDP retry in minutes (amendment A60).
+	UDPRetry string
 }
 
 func (u *ui) settingsView(r *http.Request) (settingsData, error) {
@@ -750,7 +790,7 @@ func (u *ui) settingsView(r *http.Request) (settingsData, error) {
 			return err
 		}
 		d.MeshCIDR, d.DefaultMTU, d.UpstreamDNS = all[store.SettingMeshCIDR], all[store.SettingDefaultMTU], all[store.SettingUpstreamDNS]
-		d.Keepalive = all[store.SettingKeepalive]
+		d.Keepalive, d.UDPRetry = all[store.SettingKeepalive], all[store.SettingUDPRetry]
 		d.DNSZone = planner.Input{Zone: all[store.SettingDNSZone]}.ZoneName()
 		d.ExtraDomains = strings.Join(store.SplitDomains(all[store.SettingDNSExtraDomains]), ", ")
 		d.CIDRLocked = len(nodes) > 0
@@ -815,6 +855,15 @@ func (u *ui) saveSettings(w http.ResponseWriter, r *http.Request, s auth.Session
 			return
 		}
 		req.Keepalive = &ka
+	}
+	if v := strings.TrimSpace(r.PostFormValue("udp_retry")); v != "" {
+		retry, err := atoi("udp_retry", v)
+		if err != nil {
+			status, msg := message(err)
+			u.renderSettings(w, r, s, status, page{Error: msg})
+			return
+		}
+		req.UDPRetry = &retry
 	}
 	if cidr := strings.TrimSpace(r.PostFormValue("mesh_cidr")); cidr != "" {
 		req.MeshCIDR = &cidr

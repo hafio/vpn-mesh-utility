@@ -250,6 +250,22 @@ func TestKeepaliveExport(t *testing.T) {
 	}
 }
 
+// The mesh's UDP retry (amendment A60) makes the round trip from 0 to a
+// day's minutes; anything else is refused with its name.
+func TestUDPRetryExport(t *testing.T) {
+	for v, ok := range map[string]bool{"0": true, "30": true, "1440": true, "1441": false, "-1": false, "soon": false} {
+		s := snapshot()
+		s.Settings[store.SettingUDPRetry] = v
+		got, err := ToSnapshot(FromSnapshot(s))
+		switch {
+		case ok && (err != nil || got.Settings[store.SettingUDPRetry] != v):
+			t.Errorf("%s: %v, %v", v, got.Settings, err)
+		case !ok && (err == nil || !strings.Contains(err.Error(), "udp_retry")):
+			t.Errorf("%s: ToSnapshot = %v", v, err)
+		}
+	}
+}
+
 func TestDualStackExport(t *testing.T) {
 	in := dualSnapshot()
 	var b bytes.Buffer

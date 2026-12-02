@@ -358,6 +358,71 @@ func TestTCPFallback(t *testing.T) {
 	failover(time.Hour)
 }
 
+// A hub reached over TCP for the config's UDP retry is dialled on its
+// endpoint again; silent there for two keepalives, it goes straight back to
+// TCP, not to its fallback; one that answers there stays, and goes back to
+// TCP once silent; a config without a UDP retry never leaves TCP while it
+// hears the hub (amendment A60).
+func TestUDPRetry(t *testing.T) {
+	r := newRig(t)
+	now := testfix.Epoch
+	tcp := &agentfake.TCPClient{}
+	e := apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, TCPClient: tcp, Iface: "wg0", Key: r.key,
+		Now: func() time.Time { return now }})
+	ctx := context.Background()
+	cfg := testfix.DualSpokeConfig("")
+	cfg.HubKeepalive, cfg.UDPRetry, cfg.Peers[1].TCPPort = proto.DefaultKeepalive, 30, 443
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	vps2, _ := wg.ParseKey(testfix.WGKey(testfix.VPS2.Key))
+	onTCP, retried := "vps-2 to 203.0.113.11:443/tcp", "vps-2 to "+testfix.VPS2.Endpoint+" (UDP retry)"
+	var rx int64
+	answer := func() {
+		rx += 32
+		r.h.Stats = []wg.PeerStats{{PublicKey: vps2, RxBytes: rx}}
+	}
+	failover := func(after time.Duration, want ...string) {
+		t.Helper()
+		now = now.Add(after)
+		if moved, err := e.Failover(); err != nil || !slices.Equal(moved, want) {
+			t.Fatalf("%s later: Failover = %v, %v; want %v", after, moved, err, want)
+		}
+	}
+	// heard has the hub answer at every heartbeat for d.
+	heard := func(d time.Duration) {
+		t.Helper()
+		for range int(d / (20 * time.Second)) {
+			answer()
+			failover(20 * time.Second)
+		}
+	}
+	failover(39*time.Second, "vps-2 to "+testfix.VPS2.Endpoint6)
+	failover(39*time.Second, onTCP)
+	heard(29*time.Minute + 40*time.Second)
+	answer()
+	failover(20*time.Second, retried)
+	if dev, _ := r.h.DeviceOf("wg0"); len(tcp.Tunnels()) != 0 || !slices.ContainsFunc(dev.Peers, func(p wg.Peer) bool {
+		return p.PublicKey == vps2 && p.Endpoint.String() == testfix.VPS2.Endpoint
+	}) {
+		t.Fatalf("on the UDP retry: tunnels %+v, peers %+v", tcp.Tunnels(), dev.Peers)
+	}
+	// Nothing on the endpoint: TCP again at once, not the other family.
+	failover(39*time.Second, onTCP)
+	// The next retry hears the hub: it stays on UDP, until it goes silent.
+	heard(29*time.Minute + 40*time.Second)
+	answer()
+	failover(20*time.Second, retried)
+	heard(10 * time.Minute)
+	failover(39*time.Second, onTCP)
+	// Without a UDP retry it stays on TCP while it hears the hub.
+	cfg.UDPRetry = 0
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	heard(2 * time.Hour)
+}
+
 // A hub's TCP fallback takes TLS on its tcp_port and hands what comes in to
 // WireGuard on 127.0.0.1; the status names a spoke on it at its TCP
 // address. A port it cannot take only degrades the apply (amendment A57).

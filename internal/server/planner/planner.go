@@ -89,6 +89,10 @@ type Input struct {
 	// every hub's and spoke's config carries as its HubKeepalive; 0 leaves
 	// it out.
 	Keepalive int
+	// UDPRetry is the mesh's UDP retry in minutes (amendment A60), which the
+	// config of every spoke one of whose hubs offers a TCP fallback carries;
+	// 0 leaves it out.
+	UDPRetry int
 }
 
 // Record is a custom name in the mesh zone: an alias of a node (Node, which
@@ -752,6 +756,11 @@ func (p *plan) spoke(n Node) proto.NodeConfig {
 		})
 	}
 	sortPeers(c.Peers)
+	for _, peer := range c.Peers {
+		if peer.TCPPort != 0 {
+			c.UDPRetry = p.in.UDPRetry
+		}
+	}
 	if (len(p.exits) > 0 || exitOn) && !n.inContainer() {
 		c.Exit = &proto.Exit{Choices: append([]string(nil), p.exits...)}
 		if exitOn {

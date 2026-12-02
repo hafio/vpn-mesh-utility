@@ -344,6 +344,7 @@ meshctl mesh set <name> [flags]
 | `--keepalive` | `0` | seconds, 1 to 3600: hubs keep each other and their spokes alive with it, and it is the keepalive of every spoke and phone without one of its own |
 | `--mesh-cidr` |  | the mesh's IPv4 network, a /16 to /22; only while the mesh has no nodes |
 | `--name` |  | a new name for the mesh (its uuid and slot stay) |
+| `--udp-retry` | `0` | minutes, 0 (never) to 1440: a spoke that has reached a hub over its TCP fallback for this long tries the hub's endpoint again |
 | `--upstream-dns` |  | the resolvers the mesh's resolvers forward to, one to four IPv4 or IPv6 addresses, comma separated |
 
 ## meshctl mesh show

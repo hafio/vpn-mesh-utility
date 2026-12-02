@@ -51,7 +51,8 @@ func node(f testfix.Node) Node {
 //	          containers IPv6 too, and a fixed IPv6 record "printer6"
 func topology(name string) Input {
 	in := Input{MeshCIDR: netip.MustParsePrefix(testfix.MeshCIDR),
-		Upstream: []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}, Keepalive: proto.DefaultKeepalive}
+		Upstream: []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}, Keepalive: proto.DefaultKeepalive,
+		UDPRetry: proto.DefaultUDPRetry}
 	vps1, vps2, vps3 := node(testfix.VPS1), node(testfix.VPS2), node(testfix.VPS3)
 	if name == "servers" {
 		in.Nodes = []Node{vps1, vps2, vps3}
@@ -680,6 +681,7 @@ func TestCheckRejects(t *testing.T) {
 		{"mtu", func(in *Input) { in.Nodes[3].MTU = 9000 }, "nas", "MTU"},
 		{"keepalive", func(in *Input) { in.Nodes[3].Keepalive = -1 }, "nas", "keepalive"},
 		{"mesh keepalive", func(in *Input) { in.Keepalive = 3601 }, "", "the mesh's keepalive 3601"},
+		{"mesh udp retry", func(in *Input) { in.UDPRetry = proto.MaxUDPRetry + 1 }, "", "the mesh's UDP retry 1441"},
 		{"extra domain in the zone", func(in *Input) { in.Domains = []string{"lab.mesh"} }, "", "the mesh's zone"},
 		{"extra domains overlap", func(in *Input) { in.Domains = []string{"lan", "x.lan"} }, "", "inside lan"},
 		{"listen port", func(in *Input) { in.Nodes[0].ListenPort = 0 }, "vps-1", "listen port"},
@@ -1026,8 +1028,12 @@ func TestFirewallRules(t *testing.T) {
 
 // A server with a TCP port offers the TCP fallback (amendment A57): it
 // listens there and opens it in firewalld, and every spoke's peer for it
-// names the port. Links between servers and phone profiles stay UDP only.
+// names the port, and the spoke's config the mesh's UDP retry (A60). Links
+// between servers and phone profiles stay UDP only.
 func TestTCPFallback(t *testing.T) {
+	if c := mustCompute(t, topology("full"))[testfix.NAS.ID]; c.UDPRetry != 0 {
+		t.Fatalf("a spoke without a TCP fallback has no UDP retry: %d", c.UDPRetry)
+	}
 	in := topology("full")
 	in.Nodes[0].TCPPort = 8443 // vps-1
 	out := mustCompute(t, in)
@@ -1058,6 +1064,12 @@ func TestTCPFallback(t *testing.T) {
 		if tcpOf(c, "vps-1") != 8443 || tcpOf(c, "vps-2") != 0 || tcpOf(c, "vps-3") != 0 {
 			t.Fatalf("%s's peers: %+v", c.Node.Name, c.Peers)
 		}
+		if c.UDPRetry != proto.DefaultUDPRetry {
+			t.Fatalf("%s's UDP retry %d", c.Node.Name, c.UDPRetry)
+		}
+	}
+	if out[testfix.VPS2.ID].UDPRetry != 0 {
+		t.Fatal("a hub's config has no UDP retry")
 	}
 	for _, p := range out[testfix.Phone.ID].Peers {
 		if p.TCPPort != 0 {

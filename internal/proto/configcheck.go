@@ -46,6 +46,8 @@ func (c *NodeConfig) Validate() error {
 	add(c.Interface.validate())
 	_, err = validate.IntRange("hub_keepalive", c.HubKeepalive, 0, 3600)
 	add(err)
+	_, err = validate.IntRange("udp_retry", c.UDPRetry, 0, MaxUDPRetry)
+	add(err)
 
 	names := map[string]bool{}
 	keys := map[string]bool{}

@@ -109,7 +109,17 @@ func printMesh(w io.Writer, loc *time.Location, m api.MeshInfo) error {
 	row("default mtu", strconv.Itoa(m.DefaultMTU))
 	row("default hub", cmp.Or(m.DefaultHub, "none"))
 	row("keepalive", strconv.Itoa(m.Keepalive))
+	row("udp retry", udpRetryRow(m.UDPRetry))
 	return tw.Flush()
+}
+
+// udpRetryRow is the mesh's UDP retry as `mesh show` prints it (amendment
+// A60).
+func udpRetryRow(minutes int) string {
+	if minutes == 0 {
+		return "never"
+	}
+	return strconv.Itoa(minutes) + " min"
 }
 
 func setupMeshSet(fs *flag.FlagSet, e *env) action {
@@ -122,6 +132,7 @@ func setupMeshSet(fs *flag.FlagSet, e *env) action {
 	mtu := fs.Int("default-mtu", 0, "the MTU of nodes that set none")
 	hub := fs.String("default-hub", "", "the hub spokes and phones without a hub relay through (\"\" for none)")
 	keepalive := fs.Int("keepalive", 0, "seconds, 1 to 3600: hubs keep each other and their spokes alive with it, and it is the keepalive of every spoke and phone without one of its own")
+	udpRetry := fs.Int("udp-retry", 0, "minutes, 0 (never) to 1440: a spoke that has reached a hub over its TCP fallback for this long tries the hub's endpoint again")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -151,12 +162,14 @@ func setupMeshSet(fs *flag.FlagSet, e *env) action {
 				req.DefaultHub = hub
 			case "keepalive":
 				req.Keepalive = keepalive
+			case "udp-retry":
+				req.UDPRetry = udpRetry
 			default:
 				set-- // --data, --json
 			}
 		})
 		if set == 0 {
-			return usagef("nothing to change; give at least one of --name, --mesh-cidr, --dns-zone, --dns-extra-domains, --upstream-dns, --default-mtu, --default-hub, --keepalive")
+			return usagef("nothing to change; give at least one of --name, --mesh-cidr, --dns-zone, --dns-extra-domains, --upstream-dns, --default-mtu, --default-hub, --keepalive, --udp-retry")
 		}
 		u, err := client().SetMesh(ctx, name, req)
 		if err != nil {
