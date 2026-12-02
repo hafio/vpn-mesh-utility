@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,6 +173,124 @@ func TestStatusRoundTrip(t *testing.T) {
 	resp, err := c.Status(context.Background(), proto.StatusReport{AppliedVersion: 3, AgentVersion: "v1.0.0", WGBackend: "kernel"})
 	if err != nil || resp.ConfigVersion != 4 {
 		t.Fatalf("Status = %+v, %v", resp, err)
+	}
+}
+
+// stallProxy forwards TCP connections to a server. Once stalled, what the
+// server sends on the connections open then is dropped while they stay
+// open, as on a path through a NAT that lost track of them; a connection
+// made after that forwards again.
+type stallProxy struct {
+	addr string
+	mu   sync.Mutex
+	// drop is each connection's switch, and conns what the test's cleanup
+	// closes.
+	drop  []*atomic.Bool
+	conns []net.Conn
+}
+
+func newStallProxy(t *testing.T, target string) *stallProxy {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &stallProxy{addr: ln.Addr().String()}
+	t.Cleanup(func() {
+		_ = ln.Close()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for _, c := range p.conns {
+			_ = c.Close()
+		}
+	})
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = in.Close()
+				continue
+			}
+			drop := new(atomic.Bool)
+			p.mu.Lock()
+			p.drop, p.conns = append(p.drop, drop), append(p.conns, in, out)
+			p.mu.Unlock()
+			go func() {
+				_, _ = io.Copy(out, in)
+				_ = out.Close()
+			}()
+			go func() {
+				buf := make([]byte, 32<<10)
+				for {
+					n, err := out.Read(buf)
+					if n > 0 && !drop.Load() {
+						if _, werr := in.Write(buf[:n]); werr != nil {
+							break
+						}
+					}
+					if err != nil {
+						break
+					}
+				}
+				_ = in.Close()
+			}()
+		}
+	}()
+	return p
+}
+
+// stall drops what the server sends on every connection open now.
+func (p *stallProxy) stall() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, d := range p.drop {
+		d.Store(true)
+	}
+}
+
+// dials is how many connections the proxy has forwarded.
+func (p *stallProxy) dials() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.drop)
+}
+
+// A connection that stops delivering what the control plane sends -- open,
+// nothing arriving -- is pinged and replaced, so the next call goes out on a
+// new one instead of every call waiting out requestTimeout.
+func TestADeadConnectionIsReplaced(t *testing.T) {
+	srv := httptest.NewUnstartedServer(verifying(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(proto.StatusResponse{ConfigVersion: 4})
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	p := newStallProxy(t, srv.Listener.Addr().String())
+	_, priv := testfix.IdentityKey(testfix.VPS1.Key)
+	c, err := newPinging(Options{Server: "https://" + p.addr, NodeID: testfix.VPS1.ID, Key: priv, ConfigKey: testfix.Pinned(testfix.VPS1.ID).Key,
+		Version: "v1.0.0", Now: func() time.Time { return testfix.Epoch }, Transport: srv.Client().Transport, Session: testSession()},
+		100*time.Millisecond, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := proto.StatusReport{AppliedVersion: 3, AgentVersion: "v1.0.0", WGBackend: "kernel"}
+	if _, err := c.Status(context.Background(), rep); err != nil {
+		t.Fatalf("Status = %v", err)
+	}
+	p.stall()
+	start := time.Now()
+	// On the stalled connection until a ping finds it dead, or on a new one
+	// when a ping already did.
+	_, _ = c.Status(context.Background(), rep)
+	if resp, err := c.Status(context.Background(), rep); err != nil || resp.ConfigVersion != 4 {
+		t.Fatalf("Status after the stall = %+v, %v", resp, err)
+	}
+	if took := time.Since(start); took > 5*time.Second || p.dials() != 2 {
+		t.Fatalf("took %s over %d connections; want a second one well within requestTimeout", took, p.dials())
 	}
 }
 

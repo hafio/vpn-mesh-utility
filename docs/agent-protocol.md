@@ -114,6 +114,12 @@ The first four need no database read. A signature is remembered only after it ve
 the replay cache is full of live entries the server answers 503 `rate_limited` rather than evict
 one (an evicted signature would become replayable).
 
+The agent sends its requests one at a time and gives each 15 s, less than a heartbeat, so one that
+hangs costs one status report. Its requests and its event stream share one HTTP/2 connection: when
+nothing has arrived on it for 10 s the agent pings it, and closes it when no answer comes within
+5 s. A connection that stopped delivering while staying open (a NAT on the way lost track of it) is
+replaced within 15 s instead of holding every request until it times out.
+
 ## Errors
 
 Every non-2xx answer is JSON:

@@ -30,12 +30,23 @@ import (
 
 // Limits on what the agent reads from the server.
 const (
-	requestTimeout = 30 * time.Second
+	// requestTimeout is less than a heartbeat (proto.Heartbeat), so a call
+	// that hangs costs one status report, not the two that make a node
+	// dead (amendment A59).
+	requestTimeout = 15 * time.Second
 	maxResponse    = 4 << 20
 	// streamIdle ends an SSE stream that has been silent for longer than
 	// three keepalive intervals: the connection is dead, or a proxy is
 	// buffering it.
 	streamIdle = 75 * time.Second
+	// The calls and the event stream share one HTTP/2 connection, and one
+	// that stops delivering while TCP keeps it open (a NAT that lost track
+	// of it) would hold every call until it timed out, for as long as TCP
+	// retries. After pingIdle with nothing received the client pings it
+	// and closes it when no answer comes within pingWait; the next call
+	// opens another.
+	pingIdle = 10 * time.Second
+	pingWait = 5 * time.Second
 )
 
 // Options configure a Client.
@@ -102,6 +113,12 @@ type Client struct {
 
 // New validates o and returns a client.
 func New(o Options) (*Client, error) {
+	return newPinging(o, pingIdle, pingWait)
+}
+
+// newPinging is New with the timing of the connection's pings (tests
+// shorten it). A transport that sets its own HTTP/2 config keeps it.
+func newPinging(o Options, idle, wait time.Duration) (*Client, error) {
 	base, err := validate.ServerURL("server", o.Server)
 	if err != nil {
 		return nil, err
@@ -112,6 +129,11 @@ func New(o Options) (*Client, error) {
 	tr := o.Transport
 	if tr == nil {
 		tr = http.DefaultTransport
+	}
+	if t, ok := tr.(*http.Transport); ok && t.HTTP2 == nil {
+		t = t.Clone()
+		t.HTTP2 = &http.HTTP2Config{SendPingTimeout: idle, PingTimeout: wait}
+		tr = t
 	}
 	c := &Client{
 		base: base, nodeID: o.NodeID, key: o.Key, ua: "meshctl/" + o.Version, now: o.Now, pinned: proto.Pinned{Key: o.ConfigKey, NodeID: o.NodeID, Slot: o.Slot},
