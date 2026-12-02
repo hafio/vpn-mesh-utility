@@ -179,6 +179,7 @@ func (a *api) adminRoutes() []route {
 		{Route{http.MethodPost, one + "/enable", "socket"}, in(a.adminEnable)},
 		{Route{http.MethodPost, one + "/token", "socket"}, in(a.adminToken)},
 		{Route{http.MethodPost, one + "/phone", "socket"}, in(a.adminPhone)},
+		{Route{http.MethodPost, one + "/udp-retry", "socket"}, in(a.adminUDPRetry)},
 		{Route{http.MethodGet, AdminSegmentation, "socket"}, in(a.adminSegment)},
 		{Route{http.MethodPut, AdminSegmentation, "socket"}, in(a.adminSetSegment)},
 		{Route{http.MethodGet, AdminSegmentation + "/check", "socket"}, in(a.adminReach)},

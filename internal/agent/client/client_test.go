@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -411,7 +412,7 @@ func TestUnreachableAndMalformedAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Events(context.Background(), func(proto.ConfigEvent) {}, func() {}); err == nil || !strings.Contains(err.Error(), "open event stream") {
+	if err := c.Events(context.Background(), Handlers{}); err == nil || !strings.Contains(err.Error(), "open event stream") {
 		t.Errorf("Events with the server down = %v", err)
 	}
 
@@ -427,11 +428,13 @@ func TestUnreachableAndMalformedAnswers(t *testing.T) {
 		t.Errorf("a 200 that is not JSON = %v", err)
 	}
 	called := false
-	if err := junk.Events(context.Background(), func(proto.ConfigEvent) { called = true }, func() {}); err == nil || !strings.Contains(err.Error(), "malformed config event") || called {
+	if err := junk.Events(context.Background(), Handlers{Config: func(proto.ConfigEvent) { called = true }}); err == nil || !strings.Contains(err.Error(), "malformed config event") || called {
 		t.Errorf("a malformed event = %v (delivered %v)", err, called)
 	}
 }
 
+// Events delivers config events, mesh nudges and well-formed requests to
+// try UDP again (amendment A60); a malformed request is skipped.
 func TestEventsDeliversConfigEvents(t *testing.T) {
 	c := newClient(t, verifying(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -440,13 +443,24 @@ func TestEventsDeliversConfigEvents(t *testing.T) {
 		_ = proto.WriteEvent(w, proto.Event{Name: "other", Data: []byte("{}")})
 		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventConfig, Data: []byte(`{"version":4,"hash":"h4"}`)})
 		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventMesh, Data: []byte("{}")})
+		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventUDPRetry, Data: []byte(`{"hubs":["vps 1"]}`)})
+		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventUDPRetry, Data: []byte(`{"hubs":[]}`)})
+		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventUDPRetry, Data: []byte("not json")})
+		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventUDPRetry, Data: []byte(`{"hubs":["vps-1","vps-2"]}`)})
 		_ = proto.WriteEvent(w, proto.Event{Name: proto.EventConfig, Data: []byte(`{"version":5,"hash":"h5"}`)})
 	}))
-	var got []proto.ConfigEvent
+	var (
+		got     []proto.ConfigEvent
+		retries []proto.UDPRetryEvent
+	)
 	nudges := 0
-	err := c.Events(context.Background(), func(ev proto.ConfigEvent) { got = append(got, ev) }, func() { nudges++ })
+	err := c.Events(context.Background(), Handlers{Config: func(ev proto.ConfigEvent) { got = append(got, ev) }, Mesh: func() { nudges++ },
+		UDPRetry: func(ev proto.UDPRetryEvent) { retries = append(retries, ev) }})
 	if err == nil || len(got) != 2 || got[1].Version != 5 || nudges != 1 {
 		t.Fatalf("Events = %v, got %+v and %d mesh events", err, got, nudges)
+	}
+	if len(retries) != 1 || !slices.Equal(retries[0].Hubs, []string{"vps-1", "vps-2"}) {
+		t.Fatalf("UDP retries %+v; want only the well-formed one", retries)
 	}
 }
 
@@ -458,7 +472,7 @@ func TestEventsRefusesAnythingButAStream(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte("<html>login</html>"))
 	}))
-	if err := c.Events(context.Background(), func(proto.ConfigEvent) {}, func() {}); err == nil || !strings.Contains(err.Error(), "proxy") {
+	if err := c.Events(context.Background(), Handlers{}); err == nil || !strings.Contains(err.Error(), "proxy") {
 		t.Fatalf("Events = %v", err)
 	}
 	disabled := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -466,7 +480,7 @@ func TestEventsRefusesAnythingButAStream(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(proto.ErrorBody{Code: proto.CodeNodeDisabled, Message: "disabled"})
 	}))
 	var ce *Error
-	if err := disabled.Events(context.Background(), func(proto.ConfigEvent) {}, func() {}); !errors.As(err, &ce) || ce.Code != proto.CodeNodeDisabled {
+	if err := disabled.Events(context.Background(), Handlers{}); !errors.As(err, &ce) || ce.Code != proto.CodeNodeDisabled {
 		t.Fatalf("Events on a disabled node = %v", err)
 	}
 }

@@ -587,12 +587,21 @@ func (c *Client) Names(ctx context.Context, req proto.NamesRequest) (proto.Names
 	return resp, nil
 }
 
-// Events opens the node's SSE stream and calls fn for every config event,
-// and mesh for every mesh event, and answers every challenge, until the
-// stream ends, goes silent for streamIdle, or ctx is cancelled. It always
-// returns an error saying why the stream ended. The stream presents the
-// session without moving the ticket on, so it waits for no other request.
-func (c *Client) Events(ctx context.Context, fn func(proto.ConfigEvent), mesh func()) error {
+// Handlers are what Events calls: Config for every config event, Mesh for
+// every mesh event, UDPRetry for every well-formed request to try UDP again
+// (amendment A60). A nil one skips its events.
+type Handlers struct {
+	Config   func(proto.ConfigEvent)
+	Mesh     func()
+	UDPRetry func(proto.UDPRetryEvent)
+}
+
+// Events opens the node's SSE stream, calls h for its events and answers
+// every challenge, until the stream ends, goes silent for streamIdle, or ctx
+// is cancelled. It always returns an error saying why the stream ended. The
+// stream presents the session without moving the ticket on, so it waits for
+// no other request.
+func (c *Client) Events(ctx context.Context, h Handlers) error {
 	if err := c.waitSession(ctx); err != nil {
 		return err
 	}
@@ -631,7 +640,16 @@ func (c *Client) Events(ctx context.Context, fn func(proto.ConfigEvent), mesh fu
 			return fmt.Errorf("event stream ended: %w", err)
 		}
 		if ev.Name == proto.EventMesh {
-			mesh()
+			if h.Mesh != nil {
+				h.Mesh()
+			}
+			continue
+		}
+		if ev.Name == proto.EventUDPRetry {
+			var ue proto.UDPRetryEvent
+			if json.Unmarshal(ev.Data, &ue) == nil && ue.Valid() && h.UDPRetry != nil {
+				h.UDPRetry(ue)
+			}
 			continue
 		}
 		if ev.Name == proto.EventChallenge {
@@ -648,7 +666,9 @@ func (c *Client) Events(ctx context.Context, fn func(proto.ConfigEvent), mesh fu
 		if err := json.Unmarshal(ev.Data, &ce); err != nil {
 			return fmt.Errorf("event stream sent a malformed config event: %w", err)
 		}
-		fn(ce)
+		if h.Config != nil {
+			h.Config(ce)
+		}
 	}
 }
 

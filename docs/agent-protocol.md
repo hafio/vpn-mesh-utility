@@ -32,7 +32,7 @@ Public listener (`--listen`, behind the reverse proxy):
 | `POST /api/v1/agent/alive` | signature | the session holder answers a challenge: `{"nonce"}` |
 | `POST /api/v1/agent/bye` | signature | end the session at a clean stop, so the next start is let in at once |
 | `GET /api/v1/agent/config` | signature | the node's full desired config; `If-None-Match` answers 304 |
-| `GET /api/v1/agent/events` | signature | server-sent events: one `config` event per change, a `mesh` event when the mesh view changed |
+| `GET /api/v1/agent/events` | signature | server-sent events: one `config` event per change, a `mesh` event when the mesh view changed, a `udp_retry` event when an admin asks it to try UDP again |
 | `POST /api/v1/agent/status` | signature | heartbeat every 20 s and after each apply |
 | `POST /api/v1/agent/prefs` | signature | the node changes its own exit, keepalive or MTU (amendment A10) |
 | `GET /api/v1/agent/mesh` | signature | every node as the dashboard shows it, for the node's local view: no keys, endpoints, hostnames or errors (amendment A31), and the containers' published names (A38) |
@@ -67,6 +67,7 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `POST /admin/v1/nodes/{name}/enable` | put it back |
 | `POST /admin/v1/nodes/{name}/token` | issue a new join token, revoking unused ones |
 | `POST /admin/v1/nodes/{name}/phone` | a phone's WireGuard profile with a new key pair; `{"exit": "<hub>"}` (optional) sends its internet through that exit; the answer is the only copy of the private key (`meshctl node phone`) |
+| `POST /admin/v1/nodes/{name}/udp-retry` | ask the agents on the TCP fallback to try UDP again (amendment A60): a spoke each hub its last report reaches over TCP, a hub each spoke whose last report reaches it so; sent on their event streams, best effort; the answer is `asked`, each agent with its `hubs` and `reached` (false when its stream was not open); audited `node.udp_retry`; 409 when no such link is on TCP or the node is disabled, 400 for a phone (`meshctl node retry-udp`) |
 | `GET /admin/v1/segmentation` | the mesh firewall (amendment A43): the document (groups, address and service objects, zones, policies), the rules it compiles to, each zone's addresses and inbound/outbound rules, and the plan's warnings (`meshctl firewall show`) |
 | `PUT /admin/v1/segmentation` | replace the whole document; checked against the mesh like every change (`meshctl firewall apply`) |
 | `GET /admin/v1/ipv6` | the mesh's IPv6 prefix (empty for none) and how many nodes have an IPv6 mesh address (`meshctl ipv6`, amendment A46) |
@@ -362,6 +363,20 @@ the mesh view), and `: ka` every 20 s. A node has at most one stream: a new one 
 one, and disabling or removing the node ends it. Agents also poll config every 60 s, for proxies
 that swallow streams (amendment A16), and fetch the mesh view after every new config.
 
+An admin's request to try UDP again (`POST /admin/v1/nodes/{name}/udp-retry`, amendment A60)
+comes as
+
+```
+event: udp_retry
+data: {"hubs":["vps-1","vps-2"]}
+```
+
+on the stream of each spoke asked, naming the hubs it reaches over their TCP fallback; the agent
+dials each of those it is still on TCP to on its endpoint at once, as a timed UDP retry does
+(endpoint failover, below). It is sent once, best effort: a spoke whose stream is not open never
+hears of it and tries again by itself after `udp_retry`. An event with no hubs, more than 64, or a
+bad name is ignored.
+
 ## Status
 
 `POST /api/v1/agent/status` carries the applied version and hash, the agent version, the
@@ -633,7 +648,8 @@ reached over TCP for the config's `udp_retry` is dialled on its endpoint again (
 when that hears nothing for two keepalives the hub is back on TCP at once, not on its `fallback`,
 and the next try comes `udp_retry` later; when it hears the hub, the peer stays on UDP, and goes
 straight back to TCP should it fall silent. The agent logs such a move as `<hub> to <endpoint>
-(UDP retry)`. The spoke reports the peer
+(UDP retry)`. An admin can ask for that try at once (the `udp_retry` event, above; `meshctl node
+retry-udp`, the node page's Try UDP again), and it runs the same way. The spoke reports the peer
 with `transport: tcp` and the hub's TCP address, the hub its spoke the same way with the spoke's
 address; the admin API names those hubs in the spoke's `over_tcp`, and the web UI tags the link
 `TCP` on both ends (dashboard peer chips, the node page's Connection row and Via column) without

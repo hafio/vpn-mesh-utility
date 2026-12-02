@@ -30,6 +30,8 @@ func nodeCommands() []command {
 		{name: "enable", args: "<name>", summary: "put a disabled node back", setup: nodeAction("enable")},
 		{name: "list", summary: "list the nodes and the mesh plan's warnings", setup: setupNodeList},
 		{name: "phone", args: "<name>", summary: "print a new WireGuard profile for a phone (a new key: its previous profile stops working)", setup: setupNodePhone},
+		{name: "retry-udp", args: "<name>", summary: "ask agents on the TCP fallback to try UDP again: a spoke with its hubs, a hub's spokes with it",
+			setup: setupNodeRetryUDP},
 		{name: "rm", args: "<name>", summary: "remove a node; every peer drops it on the next apply", setup: nodeAction("rm")},
 		{name: "set", args: "<name>", summary: "change a node's endpoint, ports, hub, exit, keepalive, MTU, container network, mesh IP or groups", setup: setupNodeSet},
 		{name: "show", args: "<name>", summary: "show a node, its container network's values, its computed config and its peers", setup: setupNodeShow},

@@ -121,7 +121,8 @@ func TestAdminSetDisableEnableRemove(t *testing.T) {
 		t.Fatalf("bad mtu: %d", code)
 	}
 
-	_, _, _, done, cancel := h.hub.Subscribe(testfix.VPS3.ID, store.FirstMesh)
+	sub, cancel := h.hub.Subscribe(testfix.VPS3.ID, store.FirstMesh)
+	done := sub.Done
 	defer cancel()
 	if code, _ := adminCall(t, h, http.MethodPost, AdminNodes+"/vps-3/disable", nil, &ch); code != 200 || !ch.Node.Disabled {
 		t.Fatalf("disable: %d %+v", code, ch.Node)

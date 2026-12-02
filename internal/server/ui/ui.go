@@ -115,6 +115,7 @@ func New(d Deps) (http.Handler, error) {
 		"POST /nodes/{name}/enable":                   (*ui).enableNode,
 		"POST /nodes/{name}/token":                    (*ui).tokenNode,
 		"POST /nodes/{name}/phone":                    (*ui).phoneProfile,
+		"POST /nodes/{name}/udp-retry":                (*ui).retryUDP,
 		"GET /nodes/{name}/remove":                    (*ui).removePage,
 		"POST /nodes/{name}/remove":                   (*ui).removeNode,
 		"GET /dns":                                    (*ui).dnsPage,

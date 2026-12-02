@@ -6,8 +6,8 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 )
 
-// Hub fans config events, and nudges that the mesh view changed, out to the
-// agents' SSE streams. Each node has at most one stream: a new subscription
+// Hub fans config events, nudges that the mesh view changed, challenges and
+// UDP retries out to the agents' SSE streams. Each node has at most one stream: a new subscription
 // ends the previous one, so an agent that reconnected through a proxy which
 // kept the old connection open does not leak streams. Events are
 // latest-wins: a stream that has not consumed its pending event gets the
@@ -27,8 +27,23 @@ type subscription struct {
 	// challenge carries the nonce of a challenge to the node's session
 	// holder (amendment A50), latest-wins like events.
 	challenge chan string
-	done      chan struct{}
-	once      sync.Once
+	// udpRetry carries a request to try UDP again (amendment A60),
+	// latest-wins.
+	udpRetry chan proto.UDPRetryEvent
+	done     chan struct{}
+	once     sync.Once
+}
+
+// Stream is what a subscription delivers: Events config events, Mesh a
+// nudge when its mesh's view changed, Challenge a challenge to the node's
+// session holder, UDPRetry a request to try UDP again; Done closes when the
+// stream must end (replaced, kicked or shutdown).
+type Stream struct {
+	Events    <-chan proto.ConfigEvent
+	Mesh      <-chan struct{}
+	Challenge <-chan string
+	UDPRetry  <-chan proto.UDPRetryEvent
+	Done      <-chan struct{}
 }
 
 func (s *subscription) end() { s.once.Do(func() { close(s.done) }) }
@@ -37,14 +52,10 @@ func (s *subscription) end() { s.once.Do(func() { close(s.done) }) }
 func NewHub() *Hub { return &Hub{subs: map[int64]*subscription{}} }
 
 // Subscribe registers the stream of node, of meshID, ending any previous
-// one. events delivers config events, mesh a nudge when its mesh's view
-// changed, challenge a challenge to the node's session holder; done closes
-// when the stream must end (replaced, kicked or shutdown). cancel
-// unregisters and must always be called.
-func (h *Hub) Subscribe(node, meshID int64) (events <-chan proto.ConfigEvent, mesh <-chan struct{}, challenge <-chan string,
-	done <-chan struct{}, cancel func()) {
+// one. cancel unregisters and must always be called.
+func (h *Hub) Subscribe(node, meshID int64) (Stream, func()) {
 	s := &subscription{meshID: meshID, events: make(chan proto.ConfigEvent, 1), mesh: make(chan struct{}, 1), challenge: make(chan string, 1),
-		done: make(chan struct{})}
+		udpRetry: make(chan proto.UDPRetryEvent, 1), done: make(chan struct{})}
 	h.mu.Lock()
 	if h.closed {
 		s.end()
@@ -55,7 +66,8 @@ func (h *Hub) Subscribe(node, meshID int64) (events <-chan proto.ConfigEvent, me
 		h.subs[node] = s
 	}
 	h.mu.Unlock()
-	return s.events, s.mesh, s.challenge, s.done, func() {
+	st := Stream{Events: s.events, Mesh: s.mesh, Challenge: s.challenge, UDPRetry: s.udpRetry, Done: s.done}
+	return st, func() {
 		h.mu.Lock()
 		if h.subs[node] == s {
 			delete(h.subs, node)
@@ -114,6 +126,23 @@ func (h *Hub) Challenge(node int64, nonce string) {
 	default:
 	}
 	s.challenge <- nonce
+}
+
+// UDPRetry delivers a request to try UDP again to node's stream (amendment
+// A60), and reports whether it has one.
+func (h *Hub) UDPRetry(node int64, ev proto.UDPRetryEvent) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.subs[node]
+	if s == nil {
+		return false
+	}
+	select {
+	case <-s.udpRetry:
+	default:
+	}
+	s.udpRetry <- ev
+	return true
 }
 
 // Kick ends node's stream: the node was disabled or removed.

@@ -355,6 +355,11 @@ once and waits another 30 minutes; if the hub answers, it stays on UDP. Its jour
 `endpoint failover: dialling hubs on another way` with `vps-1 to <endpoint> (UDP retry)`.
 `meshctl mesh set <mesh> --udp-retry N` (minutes, or the Settings page) changes the wait, 0 turns
 the retry off; the setting reaches only spokes with a hub that offers the fallback.
+To try at once, without waiting, run `meshctl node retry-udp <spoke>` (its hubs on TCP) or
+`meshctl node retry-udp <hub>` (each spoke that reaches it over TCP), or press Try UDP again on the
+node page, which shows the button while a link is on TCP. It goes to each agent on its event
+stream and says which it asked; one that is not connected to the control plane is not asked and
+retries on its own schedule. The request is audited `node.udp_retry`.
 
 ### Container mode
 
@@ -443,6 +448,7 @@ node ...`. Each change is versioned, audited and pushed to the affected agents a
 | put it back | `node enable vps-3` |
 | join a node again (new keys) | `node token vps-3`, then on its host the `reinstall.sh ... --action rejoin` command it prints (below) |
 | a phone's new profile (a new key) | `node phone <name>`, `--exit vps-2` for all its traffic |
+| try UDP again now, off the TCP fallback | `node retry-udp nas` (a spoke's hubs), `node retry-udp vps-1` (its spokes on TCP) |
 | remove a node | `node rm vps-3`, and on its host uninstall.sh (below) |
 | move a node to another mesh IP | `node set laptop --mesh-ip 10.77.2.9`, or Mesh IP on its page: peers, its DNS name and its agent follow; the answer lists what does not (a hub's Swarm advertise address, a phone's profile, a firewall zone, object or policy naming the old address) |
 | put a node in firewall groups | `node add laptop --role spoke --groups laptops,office`, `node set laptop --groups laptops`, or Groups on its page |

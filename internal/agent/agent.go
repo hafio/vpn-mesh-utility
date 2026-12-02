@@ -1203,13 +1203,37 @@ func (r *runner) serverError(what string, err error) {
 	}
 }
 
+// failover moves each dialled hub that sends nothing on its way to its
+// next one, and each that is to try UDP again to its endpoint (amendments
+// A57, A59, A60), and logs what moved. The heartbeat calls it, and so does
+// a request to try UDP again.
+func (r *runner) failover() {
+	moved, err := r.engine.Failover()
+	if err != nil {
+		r.log.Warn("endpoint failover", "err", err)
+	}
+	if len(moved) > 0 {
+		r.log.Info("endpoint failover: dialling hubs on another way", "peers", moved)
+	}
+}
+
+// retryUDP has the agent try UDP again, at once, with each hub an operator
+// named that it reaches over the TCP fallback (amendment A60).
+func (r *runner) retryUDP(ev proto.UDPRetryEvent) {
+	r.contact()
+	if hubs := r.engine.RetryUDP(ev.Hubs); len(hubs) > 0 {
+		r.log.Info("asked to try UDP again", "hubs", hubs)
+		r.failover()
+	}
+}
+
 // eventsLoop keeps the SSE stream open, reconnecting with jittered backoff
 // from BackoffMin to BackoffMax. A stream that stayed up resets the backoff.
 func (r *runner) eventsLoop(ctx context.Context) {
 	backoff := r.d.BackoffMin
 	for ctx.Err() == nil {
 		opened := time.Now()
-		err := r.cl.Events(ctx, func(ev proto.ConfigEvent) {
+		err := r.cl.Events(ctx, client.Handlers{Config: func(ev proto.ConfigEvent) {
 			r.contact()
 			r.mu.Lock()
 			stale := ev.Hash != r.appliedHash && ev.Hash != r.rejectedHash
@@ -1217,10 +1241,10 @@ func (r *runner) eventsLoop(ctx context.Context) {
 			if stale {
 				r.trigger()
 			}
-		}, func() {
+		}, Mesh: func() {
 			r.contact()
 			kick(r.meshKick)
-		})
+		}, UDPRetry: r.retryUDP})
 		if ctx.Err() != nil {
 			return
 		}
@@ -1272,13 +1296,7 @@ func (r *runner) statusLoop(ctx context.Context) {
 		// A hub that sends nothing on one way is tried on its next (M8,
 		// amendments A57, A59), at every heartbeat, whether the server
 		// answers or not; the same call samples what each peer sent.
-		moved, err := r.engine.Failover()
-		if err != nil {
-			r.log.Warn("endpoint failover", "err", err)
-		}
-		if len(moved) > 0 {
-			r.log.Info("endpoint failover: dialling hubs on another way", "peers", moved)
-		}
+		r.failover()
 		sentAt := r.d.Now()
 		rep := r.report()
 		resp, err := r.cl.Status(ctx, rep)

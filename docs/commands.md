@@ -33,6 +33,7 @@ positional arguments, and `-flag` and `--flag` are the same. Defaults are the Li
 - [meshctl node enable](#meshctl-node-enable)
 - [meshctl node list](#meshctl-node-list)
 - [meshctl node phone](#meshctl-node-phone)
+- [meshctl node retry-udp](#meshctl-node-retry-udp)
 - [meshctl node rm](#meshctl-node-rm)
 - [meshctl node set](#meshctl-node-set)
 - [meshctl node show](#meshctl-node-show)
@@ -445,6 +446,20 @@ meshctl node phone <name> [flags]
 | --- | --- | --- |
 | `--data` | `/data` | the server's data directory (holds admin.sock) |
 | `--exit` |  | send all of the phone's traffic through this exit hub (default: only mesh traffic uses the tunnel) |
+| `--json` | `false` | print the server's answer as JSON |
+| `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
+
+## meshctl node retry-udp
+
+Ask agents on the TCP fallback to try UDP again: a spoke with its hubs, a hub's spokes with it.
+
+```
+meshctl node retry-udp <name> [flags]
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--data` | `/data` | the server's data directory (holds admin.sock) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 

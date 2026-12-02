@@ -79,7 +79,8 @@ func TestMeshesAreApartOnTheAgentAPI(t *testing.T) {
 	lab := h.addLab(t)
 	labNodes := h.nodes().In(lab.ID)
 	before := h.latestVersion(t)
-	events, _, _, _, cancel := h.hub.Subscribe(testfix.VPS1.ID, store.FirstMesh)
+	sub, cancel := h.hub.Subscribe(testfix.VPS1.ID, store.FirstMesh)
+	events := sub.Events
 	defer cancel()
 
 	// The same name as a node of the first mesh, the laptop's (unused) keys.

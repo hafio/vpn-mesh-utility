@@ -421,6 +421,16 @@ func TestUDPRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	heard(2 * time.Hour)
+	// An operator's request moves it at the next call all the same; a hub
+	// on UDP, or one it does not dial, is not asked.
+	if got := e.RetryUDP([]string{"vps-1", "vps-2", "vps-9"}); !slices.Equal(got, []string{"vps-2"}) {
+		t.Fatalf("RetryUDP = %v", got)
+	}
+	failover(0, retried)
+	if got := e.RetryUDP([]string{"vps-2"}); got != nil {
+		t.Fatalf("RetryUDP on UDP = %v", got)
+	}
+	failover(39*time.Second, onTCP)
 }
 
 // A hub's TCP fallback takes TLS on its tcp_port and hands what comes in to

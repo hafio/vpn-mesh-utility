@@ -204,8 +204,9 @@ func (e *StepError) Unwrap() error { return e.Err }
 // the TCP fallback whose connection ends (the network changed, or the
 // hub's agent restarted) is dialled on its endpoint at once, so UDP is
 // tried first again. One the node has reached over TCP for the config's
-// UDPRetry is dialled on its endpoint too (amendment A60), and, once dead
-// there, on its TCP fallback again, not on its fallback.
+// UDPRetry, or that an operator asks it to try UDP again with (RetryUDP),
+// is dialled on its endpoint too (amendment A60), and, once dead there, on
+// its TCP fallback again, not on its fallback.
 const (
 	heartbeatSlack  = time.Second
 	legacyDeadAfter = 3 * time.Minute
@@ -250,8 +251,9 @@ type dialing struct {
 	// keepalive is the node's own toward the peer, in seconds.
 	keepalive int
 	// retry is whether it left the TCP fallback for its endpoint to try
-	// UDP again (amendment A60): dead there, it goes back to TCP.
-	retry bool
+	// UDP again (amendment A60): dead there, it goes back to TCP. retryNow
+	// asks Failover to do so at its next call (RetryUDP).
+	retry, retryNow bool
 }
 
 // isTCP reports whether way at is the TCP fallback.
@@ -702,6 +704,8 @@ func (e *Engine) Failover() ([]string, error) {
 		switch {
 		case d.isTCP(d.at) && lost[k.String()]:
 			next[k] = 0
+		case d.isTCP(d.at) && d.retryNow:
+			next[k], retry[k] = 0, true
 		case dead && d.retry && d.at == 0:
 			next[k] = len(d.ways) - 1 // UDP is still blocked: TCP again
 		case dead:
@@ -756,12 +760,29 @@ func (e *Engine) Failover() ([]string, error) {
 		return nil, errors.Join(err, fmt.Errorf("dial %s: %w", strings.Join(changed, ", "), cerr))
 	}
 	for _, m := range moves {
-		m.d.at, m.d.since, m.d.local, m.d.retry = m.at, now, netip.AddrPort{}, m.retry
+		m.d.at, m.d.since, m.d.local, m.d.retry, m.d.retryNow = m.at, now, netip.AddrPort{}, m.retry, false
 		if m.d.isTCP(m.at) {
 			m.d.local = m.ep
 		}
 	}
 	return moved, err
+}
+
+// RetryUDP has each named hub that the node reaches over its TCP fallback
+// dialled on its endpoint at the next Failover (amendment A60), and returns
+// those it names, sorted.
+func (e *Engine) RetryUDP(hubs []string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []string
+	for _, d := range e.dial {
+		if d.isTCP(d.at) && slices.Contains(hubs, d.name) {
+			d.retryNow = true
+			out = append(out, d.name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // carry keeps the TCP fallback's tunnel of each peer that is on it at

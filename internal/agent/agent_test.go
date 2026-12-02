@@ -850,6 +850,37 @@ func TestPrefsNeedTheServer(t *testing.T) {
 	}
 }
 
+// A request to try UDP again moves a hub the agent reaches over the TCP
+// fallback to its endpoint at once and logs it; one that names no such hub
+// changes nothing (amendment A60).
+func TestRetryUDPRequest(t *testing.T) {
+	now := testfix.Epoch
+	key, _ := wg.ParseKey(testfix.WGKey(1))
+	e := apply.New(apply.Deps{Host: agentfake.NewHost(), Routes: agentfake.NewRoutes(), Exit: &agentfake.Policy{}, Sysctl: &agentfake.Sysctl{},
+		TCPClient: &agentfake.TCPClient{}, Iface: "wg0", Key: key, Now: func() time.Time { return now }})
+	cfg := testfix.DualSpokeConfig("")
+	cfg.HubKeepalive, cfg.Peers[1].TCPPort = proto.DefaultKeepalive, 443
+	if _, err := e.Apply(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // silent on its endpoint, then on its IPv6 one: on TCP
+		now = now.Add(39 * time.Second)
+		if _, err := e.Failover(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var logs strings.Builder
+	r := &runner{d: Deps{Now: func() time.Time { return now }}, engine: e, log: slog.New(slog.NewTextHandler(&logs, nil))}
+	r.retryUDP(proto.UDPRetryEvent{Hubs: []string{"vps-1"}})
+	if logs.Len() != 0 {
+		t.Fatalf("a hub not on TCP was tried:\n%s", logs.String())
+	}
+	r.retryUDP(proto.UDPRetryEvent{Hubs: []string{"vps-2"}})
+	if out := logs.String(); !strings.Contains(out, "asked to try UDP again") || !strings.Contains(out, "(UDP retry)") {
+		t.Fatalf("log:\n%s", out)
+	}
+}
+
 // A report fits the server's limits however many errors piled up.
 func TestReportKeepsToTheServersLimits(t *testing.T) {
 	r := &runner{d: Deps{Version: "v1.0.0"}, backend: wg.BackendKernel, errs: make([]string, 40)}

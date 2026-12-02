@@ -343,8 +343,9 @@ func (a *api) config(w http.ResponseWriter, r *http.Request) {
 // events is the node's SSE stream (spec S6.3). It opens with a retry hint and
 // the node's current version, so a reconnecting agent catches up without
 // polling, then sends one `config` event per change, a `mesh` event when the
-// mesh view changed (amendment A38) and a comment every KeepAlive so
-// proxies keep the connection open.
+// mesh view changed (amendment A38), a `udp_retry` event when an operator
+// asks it to try UDP again (A60) and a comment every KeepAlive so proxies
+// keep the connection open.
 func (a *api) events(w http.ResponseWriter, r *http.Request) {
 	node, _, err := a.authenticateAs(w, r, useStream)
 	if err != nil {
@@ -353,7 +354,7 @@ func (a *api) events(w http.ResponseWriter, r *http.Request) {
 	}
 	// Subscribe before reading the current state: a change committed in
 	// between is then queued rather than lost.
-	events, mesh, challenge, done, cancel := a.Hub.Subscribe(node.ID, node.MeshID)
+	st, cancel := a.Hub.Subscribe(node.ID, node.MeshID)
 	defer cancel()
 	open := ""
 	if err := a.DB.Tx(r.Context(), func(tx *store.Tx) error {
@@ -412,17 +413,22 @@ func (a *api) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-done:
+		case <-st.Done:
 			return
-		case ev := <-events:
+		case ev := <-st.Events:
 			if !sendConfig(ev) {
 				return
 			}
-		case <-mesh:
+		case ev := <-st.UDPRetry:
+			data, err := json.Marshal(ev)
+			if err != nil || !send(func() error { return proto.WriteEvent(w, proto.Event{Name: proto.EventUDPRetry, Data: data}) }) {
+				return
+			}
+		case <-st.Mesh:
 			if !send(func() error { return proto.WriteEvent(w, proto.Event{Name: proto.EventMesh, Data: []byte("{}")}) }) {
 				return
 			}
-		case nonce := <-challenge:
+		case nonce := <-st.Challenge:
 			if !sendChallenge(nonce) {
 				return
 			}

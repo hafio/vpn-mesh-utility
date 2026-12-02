@@ -206,7 +206,7 @@ func TestChallengesAreAnswered(t *testing.T) {
 	if !slices.Equal(s.alive, []string{"BBBBBBBBBBBBBBBBBBBBBBBBBB"}) || !strings.HasPrefix(s.seen[len(s.seen)-1], proto.PathAlive) {
 		t.Fatalf("alive %v after %v", s.alive, s.seen)
 	}
-	if err := c.Events(context.Background(), func(proto.ConfigEvent) {}, func() {}); err == nil {
+	if err := c.Events(context.Background(), Handlers{}); err == nil {
 		t.Fatal("a stream that ended is an error")
 	}
 	if !slices.Equal(s.alive, []string{"BBBBBBBBBBBBBBBBBBBBBBBBBB", testfix.Nonce}) {
@@ -265,7 +265,7 @@ func TestWithoutASession(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := c.Events(ctx, func(proto.ConfigEvent) {}, func() {}); !errors.Is(err, ErrNoSession) {
+	if err := c.Events(ctx, Handlers{}); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("Events without a session = %v", err)
 	}
 	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

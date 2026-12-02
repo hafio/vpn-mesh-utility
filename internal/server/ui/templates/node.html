@@ -187,6 +187,9 @@
 {{- if not .IsPhone}}
 <form method="post" action="{{$.Base}}/nodes/{{.Node.Name}}/token"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">New join token</button></form>
 {{- end}}
+{{- if .OverTCP}}
+<form method="post" action="{{$.Base}}/nodes/{{.Node.Name}}/udp-retry"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Try UDP again</button></form>
+{{- end}}
 {{- end}}
 <a class="button danger" href="{{$.Base}}/nodes/{{.Node.Name}}/remove">Remove</a>
 </div>

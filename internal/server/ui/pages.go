@@ -296,6 +296,9 @@ type nodeData struct {
 	Shares string
 	// Connection says how its WireGuard reaches its peers (amendment A57).
 	Connection string
+	// OverTCP is a node whose last report has a link on the TCP fallback:
+	// the page offers to try UDP again (amendment A60).
+	OverTCP bool
 }
 
 type peerRow struct {
@@ -341,6 +344,7 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 	for _, p := range d.Peers {
 		out.Peers = append(out.Peers, peerRow{Name: p.Name, Endpoint: p.Endpoint, Seen: api.SeenLabel(p.Alive, p.LastSeen, now),
 			Rx: bytesize(p.RxBytes), Tx: bytesize(p.TxBytes), TCP: p.Transport == proto.TransportTCP})
+		out.OverTCP = out.OverTCP || p.Transport == proto.TransportTCP
 	}
 	out.Connection = connection(out.IsSpoke, out.Peers)
 	for _, n := range list.Nodes {
@@ -530,6 +534,32 @@ func (u *ui) setDisabled(w http.ResponseWriter, r *http.Request, s auth.Session,
 		what = "Disabled"
 	}
 	u.renderNode(w, r, s, http.StatusOK, page{Flash: changed(what, ch)})
+}
+
+// retryUDP asks the agents on the node's TCP fallback links to try UDP
+// again (amendment A60).
+func (u *ui) retryUDP(w http.ResponseWriter, r *http.Request, s auth.Session) {
+	res, err := u.Nodes.RetryUDP(r.Context(), actor(s), r.PathValue("name"))
+	if err != nil {
+		status, msg := message(err)
+		u.renderNode(w, r, s, status, page{Error: msg})
+		return
+	}
+	u.renderNode(w, r, s, http.StatusOK, page{Flash: retryFlash(res)})
+}
+
+// retryFlash says which agents were asked to try UDP again, with which
+// hubs, and which were not connected to be asked.
+func retryFlash(res api.UDPRetryResult) string {
+	lines := make([]string, len(res.Asked))
+	for i, a := range res.Asked {
+		if a.Reached {
+			lines[i] = "Asked " + a.Node + " to try UDP again with " + andList(a.Hubs)
+		} else {
+			lines[i] = a.Node + " is not connected to the control plane, so it was not asked; it tries UDP again by itself after the mesh's UDP retry"
+		}
+	}
+	return strings.Join(lines, ". ")
 }
 
 // tokenData is the confirmation of a token for a node that is probably

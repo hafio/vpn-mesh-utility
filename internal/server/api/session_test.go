@@ -119,7 +119,8 @@ func (h *harness) forget(t *testing.T, node int64) {
 func TestDuplicateIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.seedServers(t)
-	_, _, challenges, _, cancel := h.hub.Subscribe(testfix.VPS1.ID, store.FirstMesh)
+	sub, cancel := h.hub.Subscribe(testfix.VPS1.ID, store.FirstMesh)
+	challenges := sub.Challenge
 	defer cancel()
 	w, eb, _ := h.hello(testfix.VPS1, testfix.MachineID, "copy.example.com")
 	if w.Code != http.StatusConflict || eb.Code != proto.CodeWait || w.Header().Get("Retry-After") != "5" ||

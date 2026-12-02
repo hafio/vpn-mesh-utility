@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -46,6 +47,7 @@ type rig struct {
 	st    *store.Store
 	svc   *auth.Service
 	rec   *api.Reconciler
+	hub   *api.Hub
 	clock *testfix.Clock
 	// secret is the admin's authenticator secret once signIn has enrolled it.
 	secret string
@@ -98,9 +100,9 @@ func newEmptyRig(t *testing.T) *rig {
 	svc := auth.New(auth.Config{DB: st, Sealer: sealer, Now: clock.Now, Params: auth.Params{Time: 1, MemoryKiB: 64, Threads: 1}})
 	r := &rig{t: t, st: st, svc: svc, clock: clock}
 	db := faultyDB{st: st, broken: &r.broken, pass: &r.pass}
-	hub := api.NewHub()
-	r.rec = api.NewReconciler(db, hub, nil)
-	d := api.Deps{DB: db, Hub: hub, Reconciler: r.rec, Now: clock.Now, ServerURL: origin, Version: "v1.0.0"}
+	r.hub = api.NewHub()
+	r.rec = api.NewReconciler(db, r.hub, nil)
+	d := api.Deps{DB: db, Hub: r.hub, Reconciler: r.rec, Now: clock.Now, ServerURL: origin, Version: "v1.0.0"}
 	r.h, err = New(Deps{DB: db, Nodes: api.NewNodes(d), Auth: svc, ServerURL: origin, Version: "v1.0.0", Now: clock.Now,
 		Log: slog.New(slog.NewTextHandler(&r.logs, nil))})
 	if err != nil {
@@ -448,10 +450,13 @@ func TestTokenForARunningNode(t *testing.T) {
 // dashboard's peer chips at both ends and in the node page's Via column,
 // with the endpoint as reported; the Connection row says which hubs the
 // spoke reaches that way and which spokes come in through the hub's; State
-// says nothing of it.
+// says nothing of it. Both pages offer to try UDP again (amendment A60): the
+// spoke is asked while its event stream is open, and said not to be asked
+// while it is not.
 func TestTCPFallbackShowsOnThePeers(t *testing.T) {
 	r := newRig(t)
 	cookie, csrf := r.signIn()
+	ids := map[string]int64{}
 	for _, form := range []url.Values{
 		{"name": {"vps-1"}, "role": {"hub"}, "endpoint": {"203.0.113.10:51820"}},
 		{"name": {"nas"}, "role": {"spoke"}},
@@ -466,7 +471,6 @@ func TestTCPFallbackShowsOnThePeers(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		ids := map[string]int64{}
 		for i, n := range ns {
 			k := byte(i + 1)
 			n.Enrolled, n.WGPubKey, n.IdentityPubKey = true, testfix.WGKey(k), testfix.IdentityKeyB64(k)
@@ -510,6 +514,28 @@ func TestTCPFallbackShowsOnThePeers(t *testing.T) {
 		if strings.Contains(body, "/tcp") || strings.Contains(body, "over TCP") {
 			t.Errorf("the page of %s still marks the endpoint or the state:\n%s", name, body)
 		}
+		if !strings.Contains(body, `action="/m/default/nodes/`+name+`/udp-retry"`) || !strings.Contains(body, ">Try UDP again</button>") {
+			t.Errorf("the page of %s offers no UDP retry", name)
+		}
+	}
+
+	retry := func(name string) *httptest.ResponseRecorder {
+		t.Helper()
+		return r.do(http.MethodPost, "/m/default/nodes/"+name+"/udp-retry", cookie, url.Values{"csrf": {csrf}})
+	}
+	st, cancel := r.hub.Subscribe(ids["nas"], store.FirstMesh)
+	if w := retry("vps-1"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Asked nas to try UDP again with vps-1") {
+		t.Fatalf("retry through vps-1 = %d\n%s", w.Code, w.Body)
+	}
+	if ev := <-st.UDPRetry; !slices.Equal(ev.Hubs, []string{"vps-1"}) {
+		t.Fatalf("the nas's event %+v", ev)
+	}
+	cancel()
+	if w := retry("nas"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "nas is not connected to the control plane, so it was not asked") {
+		t.Fatalf("retry of an unconnected nas = %d\n%s", w.Code, w.Body)
+	}
+	if w := retry("ghost"); w.Code != http.StatusNotFound {
+		t.Fatalf("retry of an unknown node = %d", w.Code)
 	}
 }
 
@@ -1454,7 +1480,7 @@ func TestPageGoldens(t *testing.T) {
 				Class: "warn", State: "applying v5", Seen: "alive", Config: "{\n  \"version\": 5\n}",
 				Peers: []peerRow{{Name: "laptop", Endpoint: "198.51.100.7:40312", Seen: "alive", Rx: "512 B", Tx: "640 B", TCP: true},
 					{Name: "vps-2", Endpoint: "203.0.113.11:51820", Seen: "alive", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
-				DNS: dnsState(proto.DNSUnavailable), Connection: "UDP; over its TCP fallback: laptop",
+				DNS: dnsState(proto.DNSUnavailable), Connection: "UDP; over its TCP fallback: laptop", OverTCP: true,
 			}
 			return p
 		}(),

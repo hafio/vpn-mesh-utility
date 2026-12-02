@@ -17,8 +17,9 @@ func closed(ch <-chan struct{}) bool {
 
 func TestHubLatestWins(t *testing.T) {
 	h := NewHub()
-	events, _, _, _, cancel := h.Subscribe(1, 1)
+	st, cancel := h.Subscribe(1, 1)
 	defer cancel()
+	events := st.Events
 	h.Notify(map[int64]proto.ConfigEvent{1: {Version: 1}, 2: {Version: 1}})
 	h.Notify(map[int64]proto.ConfigEvent{1: {Version: 2}})
 	if ev := <-events; ev.Version != 2 {
@@ -33,8 +34,9 @@ func TestHubLatestWins(t *testing.T) {
 
 func TestHubReplacesKicksAndCloses(t *testing.T) {
 	h := NewHub()
-	_, _, _, done1, cancel1 := h.Subscribe(1, 1)
-	_, _, _, done2, cancel2 := h.Subscribe(1, 1)
+	st1, cancel1 := h.Subscribe(1, 1)
+	st2, cancel2 := h.Subscribe(1, 1)
+	done1, done2 := st1.Done, st2.Done
 	if !closed(done1) || closed(done2) || h.Subscribers() != 1 {
 		t.Fatal("a new subscription must end the old one")
 	}
@@ -47,12 +49,12 @@ func TestHubReplacesKicksAndCloses(t *testing.T) {
 		t.Fatal("Kick must end the stream")
 	}
 	cancel2()
-	_, _, _, done3, cancel3 := h.Subscribe(3, 1)
+	st3, cancel3 := h.Subscribe(3, 1)
 	defer cancel3()
 	h.Close()
-	_, _, _, done4, cancel4 := h.Subscribe(4, 1)
+	st4, cancel4 := h.Subscribe(4, 1)
 	defer cancel4()
-	if !closed(done3) || !closed(done4) || h.Subscribers() != 0 {
+	if !closed(st3.Done) || !closed(st4.Done) || h.Subscribers() != 0 {
 		t.Fatal("Close must end every stream and refuse new ones")
 	}
 }
@@ -61,12 +63,13 @@ func TestHubReplacesKicksAndCloses(t *testing.T) {
 // that pile up collapse into one.
 func TestHubNudgesEveryStream(t *testing.T) {
 	h := NewHub()
-	_, mesh1, _, _, cancel1 := h.Subscribe(1, 1)
+	st1, cancel1 := h.Subscribe(1, 1)
 	defer cancel1()
-	_, mesh2, _, _, cancel2 := h.Subscribe(2, 1)
+	st2, cancel2 := h.Subscribe(2, 1)
 	defer cancel2()
-	_, other, _, _, cancel3 := h.Subscribe(3, 2)
+	st3, cancel3 := h.Subscribe(3, 2)
 	defer cancel3()
+	mesh1, mesh2, other := st1.Mesh, st2.Mesh, st3.Mesh
 	h.NotifyMesh(1)
 	h.NotifyMesh(1)
 	if closed(other) {
@@ -86,8 +89,9 @@ func TestHubNudgesEveryStream(t *testing.T) {
 // without one is skipped (amendment A50).
 func TestHubDeliversChallenges(t *testing.T) {
 	h := NewHub()
-	_, _, challenge, _, cancel := h.Subscribe(1, 1)
+	st, cancel := h.Subscribe(1, 1)
 	defer cancel()
+	challenge := st.Challenge
 	h.Challenge(1, "first")
 	h.Challenge(1, "second")
 	h.Challenge(2, "nobody")
@@ -97,6 +101,28 @@ func TestHubDeliversChallenges(t *testing.T) {
 	select {
 	case got := <-challenge:
 		t.Fatalf("a second challenge %q", got)
+	default:
+	}
+}
+
+// A UDP retry reaches the node's own stream, latest wins, and a node
+// without one is reported as not reached (amendment A60).
+func TestHubDeliversUDPRetries(t *testing.T) {
+	h := NewHub()
+	st, cancel := h.Subscribe(1, 1)
+	defer cancel()
+	if !h.UDPRetry(1, proto.UDPRetryEvent{Hubs: []string{"vps-1"}}) || !h.UDPRetry(1, proto.UDPRetryEvent{Hubs: []string{"vps-2"}}) {
+		t.Fatal("a node with a stream was not reached")
+	}
+	if h.UDPRetry(2, proto.UDPRetryEvent{Hubs: []string{"vps-1"}}) {
+		t.Fatal("a node without a stream was reached")
+	}
+	if got := <-st.UDPRetry; len(got.Hubs) != 1 || got.Hubs[0] != "vps-2" {
+		t.Fatalf("UDP retry %+v", got)
+	}
+	select {
+	case got := <-st.UDPRetry:
+		t.Fatalf("a second UDP retry %+v", got)
 	default:
 	}
 }
