@@ -1,0 +1,73 @@
+#!/bin/sh
+# meshctl updater, served by the meshctl control plane at /update.sh
+# (amendment A61):
+#
+#   curl -fsSL https://<server>/update.sh | sudo sh
+#
+# It brings meshctl on this host to this control plane's version: the binary
+# and the unit template, then each installed mesh's record and drop-in, and
+# restarts every mesh's agent that runs, so all of them run the new one. Each
+# node keeps its keys, data and enrollment; it asks nothing and needs no
+# token, and running it again does no harm. A host with no mesh installed is
+# install.sh's; a node in a container updates with its image.
+set -eu
+SCRIPT=update.sh
+
+@@MESHCTL_LIB@@
+
+usage() {
+  echo "usage: update.sh"
+}
+
+main() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h | --help) usage; exit 0 ;;
+      *) usage >&2; die "unknown argument: $1 (update.sh updates every mesh installed here)" ;;
+    esac
+  done
+  host ""
+  tools
+
+  # The meshes installed here, each name checked as --mesh is: a directory
+  # under /var/lib/meshctl may be named anything, so none is expanded.
+  found="$(meshes)"
+  set -f
+  list=""
+  for mesh in $found; do
+    if (checkmesh) 2>/dev/null && joined "$mesh"; then
+      list="$list $mesh"
+    else
+      echo "skipped $mesh: not a mesh name" >&2
+    fi
+  done
+  set +f
+  if [ -z "$list" ]; then
+    die "no mesh is installed here (no state.json in $ROOT/<mesh> or a recorded data dir): install one with curl -fsSL $ORIGIN/install.sh | sudo sh -s -- --mesh <mesh> --token <token>; a node in a container updates with its image (docker compose pull, then docker compose up -d)"
+  fi
+  for mesh in $list; do
+    paths
+    describe
+  done
+
+  download
+  place
+  for mesh in $list; do
+    paths
+    keep
+  done
+  [ "$systemd" = no ] || systemctl daemon-reload
+  for mesh in $list; do
+    paths
+    if [ "$systemd" = no ]; then
+      echo "systemd is not running here: restart the agent of $mesh (meshctl agent run --mesh $mesh) to run meshctl $VERSION"
+    elif systemctl is-active --quiet "$service"; then
+      systemctl restart "$service"
+      echo "restarted $service on meshctl $VERSION"
+    else
+      echo "$service is not running, so it stays stopped: it runs meshctl $VERSION once started"
+    fi
+  done
+}
+
+main "$@"

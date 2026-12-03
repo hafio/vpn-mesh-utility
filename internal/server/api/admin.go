@@ -1279,7 +1279,17 @@ func (s *Nodes) enrollment(tx *store.MeshTx, token string, expires int64) (*Enro
 			m.Name, token),
 		RejoinWindows: fmt.Sprintf("$env:MESHCTL_TOKEN = '%s'; $env:MESHCTL_MESH = '%s'; $env:MESHCTL_ACTION = 'rejoin'; irm %s%s | iex",
 			token, m.Name, s.serverURL, proto.PathReinstallPS1),
-		Join: fmt.Sprintf("meshctl agent join --server %s --mesh %s --token %s", s.serverURL, m.Name, token),
+		Fresh: fmt.Sprintf("curl -fsSL %s%s | sudo sh -s -- --mesh %s --action fresh --token %s", s.serverURL, proto.PathReinstall,
+			m.Name, token),
+		FreshWindows: fmt.Sprintf("$env:MESHCTL_TOKEN = '%s'; $env:MESHCTL_MESH = '%s'; $env:MESHCTL_ACTION = 'fresh'; irm %s%s | iex",
+			token, m.Name, s.serverURL, proto.PathReinstallPS1),
+		Join:             fmt.Sprintf("meshctl agent join --server %s --mesh %s --token %s", s.serverURL, m.Name, token),
+		Update:           fmt.Sprintf("curl -fsSL %s%s | sudo sh", s.serverURL, proto.PathUpdate),
+		UpdateWindows:    fmt.Sprintf("irm %s%s | iex", s.serverURL, proto.PathUpdatePS1),
+		Reinstall:        fmt.Sprintf("curl -fsSL %s%s | sudo sh -s -- --mesh %s --action reinstall", s.serverURL, proto.PathReinstall, m.Name),
+		ReinstallWindows: fmt.Sprintf("$env:MESHCTL_MESH = '%s'; $env:MESHCTL_ACTION = 'reinstall'; irm %s%s | iex", m.Name, s.serverURL, proto.PathReinstallPS1),
+		Uninstall:        fmt.Sprintf("curl -fsSL %s%s | sudo sh -s -- --mesh %s", s.serverURL, proto.PathUninstall, m.Name),
+		UninstallWindows: fmt.Sprintf("$env:MESHCTL_MESH = '%s'; irm %s%s | iex", m.Name, s.serverURL, proto.PathUninstallPS1),
 	}, nil
 }
 

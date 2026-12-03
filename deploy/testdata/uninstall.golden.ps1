@@ -16,8 +16,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Self = 'uninstall.ps1'
 
-# The part install.ps1, reinstall.ps1 and uninstall.ps1 share (amendment
-# A55): the control plane writes it into each of them when it serves them,
+# The part install.ps1, reinstall.ps1, uninstall.ps1 and update.ps1 share
+# (amendments A55, A61): the control plane writes it into each of them when it serves them,
 # so every script is one file a PC pipes into iex. It runs inside the
 # script's own block, so no function, variable or preference of the script
 # stays in the PowerShell session after it.
@@ -34,10 +34,13 @@ $Exe = Join-Path $Dir 'meshctl.exe'
 
 function Fail([string]$message) { throw "${Self}: $message" }
 
-# Assert-Mesh holds MESHCTL_MESH to a mesh name: it names the service and the
+# Test-MeshName is true when $mesh is a mesh name: it names a service and a
 # data dir.
+function Test-MeshName([string]$mesh) { $mesh -cmatch '^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$' }
+
+# Assert-Mesh holds MESHCTL_MESH to a mesh name.
 function Assert-Mesh([string]$mesh) {
-    if ($mesh -cnotmatch '^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$') {
+    if (-not (Test-MeshName $mesh)) {
         Fail "MESHCTL_MESH must be a mesh name (a-z, 0-9 and '-', at most 32), not '$mesh'"
     }
 }
@@ -167,8 +170,9 @@ function Join-Mesh([string]$mesh, [string]$token, [string]$name, $stopped, [stri
 
 # Register-Agent creates or updates the mesh's service, which Windows starts
 # at boot and restarts when it fails, also when the agent exits with an
-# error, and (re)starts it.
-function Register-Agent([string]$mesh) {
+# error, and (re)starts it unless $start is false (update.ps1 leaves a
+# stopped service stopped).
+function Register-Agent([string]$mesh, [bool]$start = $true) {
     $service = "meshctl-agent-$mesh"
     $command = '"' + $Exe + '" agent run --mesh ' + $mesh
     $existing = Get-CimInstance -ClassName Win32_Service -Filter "Name='$service'"
@@ -181,6 +185,10 @@ function Register-Agent([string]$mesh) {
     }
     & sc.exe failure $service reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
     & sc.exe failureflag $service 1 | Out-Null
+    if (-not $start) {
+        Write-Host "the $service service was not running, so it stays stopped: it runs meshctl $Version once started"
+        return
+    }
     Restart-Service -Name $service
     Write-Host "started the $service service"
 }

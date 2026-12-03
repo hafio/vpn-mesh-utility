@@ -5,12 +5,20 @@
 <pre>{{.Data.Install}}</pre>
 <p class="hint">To keep the agent's data somewhere other than /var/lib/meshctl/&lt;mesh&gt;, add <code>--data &lt;dir&gt;</code>. Where the mesh is installed already, install.sh stops; join again with:</p>
 <pre>{{.Data.Rejoin}}</pre>
+{{- with .Data.Fresh}}
+<p class="hint">Or start afresh: the agent is reset and its data deleted, then it joins with this token, in /var/lib/meshctl/&lt;mesh&gt; or <code>--data &lt;dir&gt;</code>; for moving the data, or a host whose state went wrong:</p>
+<pre>{{.}}</pre>
+{{- end}}
 {{- with .Data.InstallWindows}}
 <h2>On Windows, in an elevated PowerShell</h2>
 <pre>{{.}}</pre>
 {{- end}}
 {{- with .Data.RejoinWindows}}
 <p class="hint">Where the mesh is installed already, install.ps1 stops; join again with:</p>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Data.FreshWindows}}
+<p class="hint">Or start afresh, its data deleted first:</p>
 <pre>{{.}}</pre>
 {{- end}}
 <h2>Or, where meshctl is already installed</h2>
@@ -36,6 +44,32 @@
 {{- end}}
 </details>
 {{- end}}
+{{- end}}
+{{- with .Data.Update}}
+<h2>Later: update</h2>
+<p class="hint">This brings meshctl on the host to this control plane's version and restarts the agent of every mesh installed there: each node keeps its keys, data and enrollment, nothing is asked and no token is needed. A node in a container updates with its image: pull it, then start the container again.</p>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Data.UpdateWindows}}
+<p class="hint">On Windows, in an elevated PowerShell:</p>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Data.Reinstall}}
+<p class="hint">To repair this mesh's install alone (meshctl and its service again, the node keeping its keys and data, <code>--data</code> or not):</p>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Data.ReinstallWindows}}
+<p class="hint">On Windows:</p>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Data.Uninstall}}
+<h2>Later: uninstall</h2>
+<p class="hint">This asks first, then takes the agent off the host and deletes its data; with the last mesh gone it removes meshctl too. The node stays on the control plane until you remove it from its page.</p>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Data.UninstallWindows}}
+<p class="hint">On Windows, in an elevated PowerShell:</p>
+<pre>{{.}}</pre>
 {{- end}}
 {{- range .Data.Warnings}}
 <p class="warning">{{.}}</p>

@@ -1,0 +1,46 @@
+# meshctl updater for Windows, served by the meshctl control plane at
+# /update.ps1 (amendment A61). From an elevated PowerShell:
+#
+#   irm https://<server>/update.ps1 | iex
+#
+# It brings meshctl on this PC to this control plane's version, updates the
+# service of every mesh installed here and restarts the ones that ran, so all
+# of them run the new one. Each node keeps its keys, data and enrollment; it
+# asks nothing and needs no token, and running it again does no harm. A PC
+# with no mesh installed is install.ps1's.
+& {
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Self = 'update.ps1'
+
+@@MESHCTL_LIB@@
+
+Assert-Host
+
+# The meshes installed here, each name checked as MESHCTL_MESH is: a
+# directory under ProgramData may be named anything.
+$installed = @()
+foreach ($mesh in @(Get-Meshes)) {
+    if (Test-MeshName $mesh) {
+        $installed += $mesh
+    } else {
+        Write-Host "skipped ${mesh}: not a mesh name"
+    }
+}
+if (-not $installed) {
+    Fail ("no mesh is installed here (no state.json in $(Join-Path $Root '<mesh>')): install one with " +
+        "`$env:MESHCTL_TOKEN = '<token>'; `$env:MESHCTL_MESH = '<mesh>'; irm $Origin/install.ps1 | iex")
+}
+foreach ($mesh in $installed) { Show-Mesh $mesh | Out-Null }
+
+$running = @(Get-Service -Name 'meshctl-agent-*' -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name })
+$tmp = Get-Download
+try {
+    $stopped = @(Install-Binary $tmp)
+} finally {
+    Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
+}
+foreach ($mesh in $installed) { Register-Agent $mesh ($running -contains "meshctl-agent-$mesh") }
+# What Install-Binary stopped and is no installed mesh's starts again.
+$stopped | Where-Object { $installed -notcontains ($_.Name -replace '^meshctl-agent-', '') } | Start-Service
+}

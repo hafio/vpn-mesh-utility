@@ -247,6 +247,18 @@ type enrollmentData struct {
 	// RejoinWindows reinstall.ps1's join (amendment A55).
 	InstallWindows string
 	RejoinWindows  string
+	// Fresh and FreshWindows start the mesh afresh with the token
+	// (amendment A55).
+	Fresh        string
+	FreshWindows string
+	// Update, Reinstall and Uninstall look after the host once the mesh is
+	// installed there, with their Windows forms (amendments A55, A61).
+	Update           string
+	UpdateWindows    string
+	Reinstall        string
+	ReinstallWindows string
+	Uninstall        string
+	UninstallWindows string
 	// Samples are the ways to run the node in a container (amendment A53);
 	// Note says why a node has none.
 	Samples []deploy.Sample
@@ -258,7 +270,9 @@ func (u *ui) showEnrollment(w http.ResponseWriter, r *http.Request, s auth.Sessi
 	d := enrollmentData{Node: ch.Node.Name, Warnings: ch.Warnings}
 	if e := ch.Enrollment; e != nil {
 		d.Token, d.Expires, d.Install, d.Join, d.InstallWindows = e.Token, u.stamp(e.ExpiresAt), e.Install, e.Join, e.InstallWindows
-		d.Rejoin, d.RejoinWindows = e.Rejoin, e.RejoinWindows
+		d.Rejoin, d.RejoinWindows, d.Fresh, d.FreshWindows = e.Rejoin, e.RejoinWindows, e.Fresh, e.FreshWindows
+		d.Update, d.UpdateWindows = e.Update, e.UpdateWindows
+		d.Reinstall, d.ReinstallWindows, d.Uninstall, d.UninstallWindows = e.Reinstall, e.ReinstallWindows, e.Uninstall, e.UninstallWindows
 		d.Samples, d.Note = u.nodeSamples(r, ch.Node, e.Token)
 	}
 	u.show(w, r, s, http.StatusOK, "enrollment", "nodes", "Join "+ch.Node.Name, page{Flash: flash, Data: d})

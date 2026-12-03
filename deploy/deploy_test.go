@@ -105,8 +105,8 @@ func testParams() InstallParams {
 		SHA256Amd64: strings.Repeat("a", 64), SHA256Arm64: strings.Repeat("b", 64), SHA256Windows: strings.Repeat("c", 64)}
 }
 
-// shellScripts are the Linux scripts (amendment A55): each a template that
-// takes the shared part, lib.sh.tmpl, and its renderer.
+// shellScripts are the Linux scripts (amendments A55, A61): each a template
+// that takes the shared part, lib.sh.tmpl, and its renderer.
 var shellScripts = []struct {
 	name   string
 	tmpl   string
@@ -115,10 +115,11 @@ var shellScripts = []struct {
 	{"install.sh", installTemplate, RenderInstall},
 	{"reinstall.sh", reinstallTemplate, RenderReinstall},
 	{"uninstall.sh", uninstallTemplate, RenderUninstall},
+	{"update.sh", updateTemplate, RenderUpdate},
 }
 
-// ps1Scripts are the Windows scripts (amendments A51, A55), each taking the
-// shared part lib.ps1.tmpl the same way.
+// ps1Scripts are the Windows scripts (amendments A51, A55, A61), each taking
+// the shared part lib.ps1.tmpl the same way.
 var ps1Scripts = []struct {
 	name   string
 	tmpl   string
@@ -127,6 +128,7 @@ var ps1Scripts = []struct {
 	{"install.ps1", installPS1Template, RenderInstallPS1},
 	{"reinstall.ps1", reinstallPS1Template, RenderReinstallPS1},
 	{"uninstall.ps1", uninstallPS1Template, RenderUninstallPS1},
+	{"update.ps1", updatePS1Template, RenderUpdatePS1},
 }
 
 func TestInstallGolden(t *testing.T) {
@@ -328,6 +330,9 @@ func runScript(t *testing.T, name string, env []string, args ...string) (string,
 func TestInstallChecksTheDataDir(t *testing.T) {
 	base := map[string][]string{"install.sh": {"--token", "t0ken"}, "reinstall.sh": nil, "uninstall.sh": nil}
 	for _, s := range shellScripts {
+		if _, ok := base[s.name]; !ok {
+			continue // update.sh takes no --data: TestScriptsCheckTheirArguments
+		}
 		for _, c := range []struct{ data, want string }{
 			{"relative/dir", "absolute path"},
 			{"-x", "absolute path"},
@@ -376,7 +381,8 @@ func TestInstallChecksTheDataDir(t *testing.T) {
 }
 
 // Each Linux script refuses what it does not take, or a bad mesh, before its
-// root check (amendment A55); what it takes gets as far as the root check.
+// root check (amendments A55, A61); what it takes gets as far as the root
+// check.
 func TestScriptsCheckTheirArguments(t *testing.T) {
 	for _, c := range []struct {
 		script string
@@ -397,6 +403,9 @@ func TestScriptsCheckTheirArguments(t *testing.T) {
 		{"uninstall.sh", []string{"--mesh", "a_b"}, "--mesh must be a mesh name"},
 		{"uninstall.sh", []string{"--token", "t0ken"}, "unknown argument: --token"},
 		{"uninstall.sh", []string{"--mesh", "lab", "--yes"}, ""},
+		{"update.sh", []string{"--mesh", "lab"}, "unknown argument: --mesh"},
+		{"update.sh", []string{"--data", "/srv/meshctl"}, "unknown argument: --data"},
+		{"update.sh", nil, ""},
 	} {
 		if c.want == "" && os.Geteuid() == 0 {
 			continue // a root run would act on this host
@@ -410,6 +419,14 @@ func TestScriptsCheckTheirArguments(t *testing.T) {
 		case c.want != "" && (!strings.Contains(out, c.want) || strings.Contains(out, "must run as root")):
 			t.Errorf("%s %q = %q, want %q before the root check", c.script, c.args, out, c.want)
 		}
+	}
+	// update.sh takes no arguments, so its root check names none (amendment
+	// A61). A root run would update this host.
+	if os.Geteuid() == 0 {
+		return
+	}
+	if out, err := runScript(t, "update.sh", nil); err == nil || !strings.Contains(out, "pipe it into 'sudo sh'") {
+		t.Errorf("update.sh run as a user = %v\n%s", err, out)
 	}
 }
 

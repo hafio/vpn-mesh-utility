@@ -77,11 +77,11 @@ scripts set up the service, amendment A51), no shell, and every argv element re-
 fails if any other package imports `os/exec`. firewall-cmd arguments are built only from
 validated zone, protocol, port and prefix values; `TestHostileRulesNeverReachFirewallCmd` proves a
 hostile rule never runs a command. The Linux scripts, install.sh, reinstall.sh and uninstall.sh
-(amendment A55), share one part that holds four markers, each validated
+(amendment A55) and update.sh (A61), share one part that holds four markers, each validated
 (`TestInstallRefusesHostileValues`) and placed inside single quotes, and the static unit as a
-quoted here-document; the Windows scripts, install.ps1, reinstall.ps1 and uninstall.ps1, share
-one part with three, the same way. Every script checks the mesh name it is given against the name
-grammar before it names a unit, a service or a directory, hands the join token to meshctl in
+quoted here-document; the Windows scripts, install.ps1, reinstall.ps1, uninstall.ps1 and update.ps1, share
+one part with three, the same way. Every script checks the mesh name it is given, or each one update.sh and update.ps1 find
+installed, against the name grammar before it names a unit, a service or a directory, hands the join token to meshctl in
 `MESHCTL_TOKEN` rather than on its command line, and never prints it
 (`TestScriptsNeverPrintTheToken`, `TestPS1ScriptsNeverShowTheToken`); reinstall.sh and
 reinstall.ps1 ask for it without echo (`Read-Host -AsSecureString` on Windows). The Linux

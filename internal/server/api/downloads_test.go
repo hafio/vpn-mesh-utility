@@ -44,11 +44,12 @@ func TestDownloadsServeOnlyAllowlistedNames(t *testing.T) {
 	}
 }
 
-// install.sh, reinstall.sh and uninstall.sh (amendment A55) carry this
-// server's origin, version and checksums, and the unit.
+// install.sh, reinstall.sh, uninstall.sh (amendment A55) and update.sh
+// (amendment A61) carry this server's origin, version and checksums, and the
+// unit.
 func TestInstallScriptPinsTheChecksums(t *testing.T) {
 	h := distHarness(t, map[string]string{"SHA256SUMS": sums})
-	for _, path := range []string{proto.PathInstall, proto.PathReinstall, proto.PathUninstall} {
+	for _, path := range []string{proto.PathInstall, proto.PathReinstall, proto.PathUninstall, proto.PathUpdate} {
 		w, eb := serve(h, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != 200 || w.Header().Get("Content-Type") != "text/x-shellscript; charset=utf-8" {
 			t.Fatalf("%s: %d %s", path, w.Code, eb.Message)
@@ -66,12 +67,13 @@ func TestInstallScriptPinsTheChecksums(t *testing.T) {
 	}
 }
 
-// install.ps1 (amendment A51), reinstall.ps1 and uninstall.ps1 (amendment
-// A55) pin the Windows binary's checksum the same way, and need it.
+// install.ps1 (amendment A51), reinstall.ps1, uninstall.ps1 (amendment A55)
+// and update.ps1 (amendment A61) pin the Windows binary's checksum the same
+// way, and need it.
 func TestInstallPS1PinsTheChecksum(t *testing.T) {
 	h := distHarness(t, map[string]string{"SHA256SUMS": sums})
 	linuxOnly := distHarness(t, map[string]string{"SHA256SUMS": sumAmd64 + "  meshctl-linux-amd64\n" + sumArm64 + "  meshctl-linux-arm64\n"})
-	for _, path := range []string{proto.PathInstallPS1, proto.PathReinstallPS1, proto.PathUninstallPS1} {
+	for _, path := range []string{proto.PathInstallPS1, proto.PathReinstallPS1, proto.PathUninstallPS1, proto.PathUpdatePS1} {
 		w, eb := serve(h, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != 200 || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 			t.Fatalf("%s: %d %s", path, w.Code, eb.Message)
@@ -102,7 +104,7 @@ func TestInstallScriptFailsWithoutChecksums(t *testing.T) {
 	}
 	h := newHarness(t)
 	for _, p := range []string{proto.PathInstall, proto.PathInstallPS1, proto.PathReinstall, proto.PathUninstall, proto.PathReinstallPS1,
-		proto.PathUninstallPS1, proto.PathDownload + "SHA256SUMS"} {
+		proto.PathUninstallPS1, proto.PathUpdate, proto.PathUpdatePS1, proto.PathDownload + "SHA256SUMS"} {
 		if w, eb := serve(h.pub, httptest.NewRequest(http.MethodGet, p, nil)); w.Code != 404 || !strings.Contains(eb.Message, "MESHCTL_DIST_DIR") {
 			t.Errorf("%s without a dist dir: %d %q", p, w.Code, eb.Message)
 		}

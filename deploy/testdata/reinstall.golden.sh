@@ -19,7 +19,8 @@
 set -eu
 SCRIPT=reinstall.sh
 
-# The part install.sh, reinstall.sh and uninstall.sh share (amendment A55):
+# The part install.sh, reinstall.sh, uninstall.sh and update.sh share
+# (amendments A55, A61):
 # the control plane writes it into each of them when it serves them, so
 # every script is one file a host pipes into sh.
 
@@ -234,9 +235,9 @@ MESHCTL_UNIT
 }
 
 # host stops unless this is Linux and the script runs as root ($1: the
-# arguments to show), and finds out whether systemd runs here.
+# arguments to show, if any), and finds out whether systemd runs here.
 host() {
-  [ "$(id -u)" -eq 0 ] || die "must run as root: pipe it into 'sudo sh -s -- $1'"
+  [ "$(id -u)" -eq 0 ] || die "must run as root: pipe it into 'sudo sh${1:+ -s -- $1}'"
   [ "$(uname -s)" = Linux ] || die "this script is for Linux; on Windows, use install.ps1"
   systemd=no
   [ ! -d /run/systemd/system ] || systemd=yes

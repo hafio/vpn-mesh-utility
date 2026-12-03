@@ -225,7 +225,7 @@ func Run(ctx context.Context, c Config) error {
 func Routes(agent, web http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	for _, p := range []string{proto.AgentPrefix, proto.PathHealth, proto.PathInstall, proto.PathInstallPS1, proto.PathReinstall,
-		proto.PathUninstall, proto.PathReinstallPS1, proto.PathUninstallPS1, proto.PathDownload} {
+		proto.PathUninstall, proto.PathReinstallPS1, proto.PathUninstallPS1, proto.PathUpdate, proto.PathUpdatePS1, proto.PathDownload} {
 		mux.Handle(p, agent)
 	}
 	mux.Handle("/", web)

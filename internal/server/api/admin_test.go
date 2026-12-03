@@ -54,7 +54,15 @@ func TestAdminAddIssuesAToken(t *testing.T) {
 		en.Rejoin != "curl -fsSL "+testURL+"/reinstall.sh | sudo sh -s -- --mesh default --action rejoin --token "+en.Token ||
 		en.InstallWindows != "$env:MESHCTL_TOKEN = '"+en.Token+"'; $env:MESHCTL_MESH = 'default'; irm "+testURL+"/install.ps1 | iex" ||
 		en.RejoinWindows != "$env:MESHCTL_TOKEN = '"+en.Token+"'; $env:MESHCTL_MESH = 'default'; $env:MESHCTL_ACTION = 'rejoin'; irm "+
-			testURL+"/reinstall.ps1 | iex" {
+			testURL+"/reinstall.ps1 | iex" ||
+		en.Fresh != "curl -fsSL "+testURL+"/reinstall.sh | sudo sh -s -- --mesh default --action fresh --token "+en.Token ||
+		en.FreshWindows != "$env:MESHCTL_TOKEN = '"+en.Token+"'; $env:MESHCTL_MESH = 'default'; $env:MESHCTL_ACTION = 'fresh'; irm "+
+			testURL+"/reinstall.ps1 | iex" ||
+		en.Update != "curl -fsSL "+testURL+"/update.sh | sudo sh" || en.UpdateWindows != "irm "+testURL+"/update.ps1 | iex" ||
+		en.Reinstall != "curl -fsSL "+testURL+"/reinstall.sh | sudo sh -s -- --mesh default --action reinstall" ||
+		en.ReinstallWindows != "$env:MESHCTL_MESH = 'default'; $env:MESHCTL_ACTION = 'reinstall'; irm "+testURL+"/reinstall.ps1 | iex" ||
+		en.Uninstall != "curl -fsSL "+testURL+"/uninstall.sh | sudo sh -s -- --mesh default" ||
+		en.UninstallWindows != "$env:MESHCTL_MESH = 'default'; irm "+testURL+"/uninstall.ps1 | iex" {
 		t.Fatalf("enrollment %+v", en)
 	}
 	var audit []store.AuditEntry

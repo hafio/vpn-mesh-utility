@@ -640,7 +640,10 @@ func TestNodeLifecycle(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, "shown once") || !strings.Contains(body, "install.sh | sudo sh -s -- --mesh default --token ") ||
 		!strings.Contains(body, "elevated PowerShell") || !strings.Contains(body, "reinstall.sh | sudo sh -s -- --mesh default --action rejoin --token ") ||
-		!strings.Contains(body, "/reinstall.ps1 | iex") {
+		!strings.Contains(body, "/reinstall.ps1 | iex") || !strings.Contains(body, "reinstall.sh | sudo sh -s -- --mesh default --action reinstall</pre>") ||
+		!strings.Contains(body, "uninstall.sh | sudo sh -s -- --mesh default</pre>") || !strings.Contains(body, "/uninstall.ps1 | iex</pre>") ||
+		!strings.Contains(body, "reinstall.sh | sudo sh -s -- --mesh default --action fresh --token ") ||
+		!strings.Contains(body, "/update.sh | sudo sh</pre>") || !strings.Contains(body, "/update.ps1 | iex</pre>") {
 		t.Fatalf("add = %d\n%s", w.Code, body)
 	}
 	if w := post("/m/default/nodes", url.Values{"name": {"Bad Name"}, "role": {"hub"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `value="Bad Name"`) {

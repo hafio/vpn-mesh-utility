@@ -207,8 +207,24 @@ type Enrollment struct {
 	// is the same with reinstall.ps1.
 	Rejoin        string `json:"rejoin"`
 	RejoinWindows string `json:"rejoin_windows"`
+	// Fresh starts the mesh on a Linux host afresh with the token
+	// (reinstall.sh --action fresh: the agent reset, its data deleted, then
+	// a join); FreshWindows is the same with reinstall.ps1.
+	Fresh        string `json:"fresh"`
+	FreshWindows string `json:"fresh_windows"`
 	// Join is the agent command for a host that already has meshctl.
 	Join string `json:"join"`
+	// Update brings meshctl and every mesh's agent on a Linux host to this
+	// control plane's version (update.sh, amendment A61); Reinstall repairs
+	// the mesh's install there, keeping its keys (reinstall.sh --action
+	// reinstall), and Uninstall takes the agent off it (uninstall.sh). The
+	// Windows forms are the .ps1 scripts'. None carries the token.
+	Update           string `json:"update"`
+	UpdateWindows    string `json:"update_windows"`
+	Reinstall        string `json:"reinstall"`
+	ReinstallWindows string `json:"reinstall_windows"`
+	Uninstall        string `json:"uninstall"`
+	UninstallWindows string `json:"uninstall_windows"`
 }
 
 // NodeChange is the answer to every admin write.

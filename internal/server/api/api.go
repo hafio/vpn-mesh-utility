@@ -133,6 +133,8 @@ func (a *api) routes() []route {
 		{Route{http.MethodGet, proto.PathUninstall, "none"}, a.uninstall},
 		{Route{http.MethodGet, proto.PathReinstallPS1, "none"}, a.reinstallPS1},
 		{Route{http.MethodGet, proto.PathUninstallPS1, "none"}, a.uninstallPS1},
+		{Route{http.MethodGet, proto.PathUpdate, "none"}, a.update},
+		{Route{http.MethodGet, proto.PathUpdatePS1, "none"}, a.updatePS1},
 		{Route{http.MethodGet, proto.PathDownload + "{file}", "none"}, a.download},
 	}
 }

@@ -1,6 +1,6 @@
 // Package deploy holds the artifacts meshctl installs or serves: the agent's
-// systemd unit, the install, reinstall and uninstall script templates for
-// Linux (.sh) and Windows (.ps1), the control plane's compose and stack
+// systemd unit, the install, reinstall, uninstall and update script
+// templates for Linux (.sh) and Windows (.ps1), the control plane's compose and stack
 // files, and the samples of a node's compose and Swarm files the web UI
 // fills with a node's values (samples.go, amendment A53; meshctl deploys
 // none itself, amendment A48). docs/containers.md shows
@@ -35,6 +35,9 @@ var reinstallTemplate string
 //go:embed uninstall.sh.tmpl
 var uninstallTemplate string
 
+//go:embed update.sh.tmpl
+var updateTemplate string
+
 //go:embed lib.sh.tmpl
 var libTemplate string
 
@@ -46,6 +49,9 @@ var reinstallPS1Template string
 
 //go:embed uninstall.ps1.tmpl
 var uninstallPS1Template string
+
+//go:embed update.ps1.tmpl
+var updatePS1Template string
 
 //go:embed lib.ps1.tmpl
 var libPS1Template string
@@ -122,6 +128,12 @@ func RenderUninstall(p InstallParams) ([]byte, error) {
 	return renderShell("uninstall.sh", uninstallTemplate, p)
 }
 
+// RenderUpdate returns update.sh for p (amendment A61), checked as
+// RenderInstall checks it.
+func RenderUpdate(p InstallParams) ([]byte, error) {
+	return renderShell("update.sh", updateTemplate, p)
+}
+
 // renderShell writes the shared part into the Linux script tmpl, then p's
 // values into the markers.
 func renderShell(name, tmpl string, p InstallParams) ([]byte, error) {
@@ -158,6 +170,12 @@ func RenderReinstallPS1(p InstallParams) ([]byte, error) {
 // RenderInstall checks it.
 func RenderUninstallPS1(p InstallParams) ([]byte, error) {
 	return renderPS1("uninstall.ps1", uninstallPS1Template, p)
+}
+
+// RenderUpdatePS1 returns update.ps1 for p (amendment A61), checked as
+// RenderInstall checks it.
+func RenderUpdatePS1(p InstallParams) ([]byte, error) {
+	return renderPS1("update.ps1", updatePS1Template, p)
 }
 
 // renderPS1 writes the shared part into the Windows script tmpl, then p's

@@ -582,7 +582,8 @@ $env:MESHCTL_MESH = 'default'; irm https://mesh.example.com/reinstall.ps1 | iex
 reinstall.sh (reinstall.ps1) says what is installed and asks what to do:
 
 - `reinstall`: meshctl and its unit again, from the control plane, then a restart of the mesh's
-  agent. The node keeps its keys and needs no token: this is the upgrade, or a repair. Other
+  agent. The node keeps its keys and needs no token: a repair, or the upgrade of this one mesh
+  (update.sh upgrades every mesh on the host at once, section 13). Other
   meshes' agents on a Linux host run the meshctl they started with until restarted; the script
   names them. On Windows every running mesh's service stops while the binary is replaced and
   starts again on the new one.
@@ -599,6 +600,9 @@ reinstall.sh (reinstall.ps1) says what is installed and asks what to do:
 needed where there is no terminal (automation). The token comes from `--token`, `MESHCTL_TOKEN`,
 or the terminal, which does not echo it. On Windows `MESHCTL_ACTION` holds for one run: the
 script clears it, so a later run in the same window asks again.
+
+The token page shows each of these commands for its node's mesh: `rejoin` and `fresh` with its
+token, `reinstall`, the uninstall below and update.sh (section 13) without one.
 
 **Remove**:
 
@@ -983,12 +987,26 @@ server is back. When it is, agents reconnect within a minute.
 Server: bump `MESHCTL_VERSION` and redeploy. At start the server recomputes every node's config;
 if the new release computes differently, the agents receive the change like any other.
 
-Agents on Linux: `reinstall.sh --mesh <mesh> --action reinstall` fetches the control plane's
-release and restarts the mesh's agent, which keeps its keys (section 5); restart the other meshes'
-agents after it (`systemctl restart 'meshctl-agent@*'`). Or replace `/usr/local/bin/meshctl` with
-the new release and restart them. Windows: reinstall.ps1 with `$env:MESHCTL_ACTION = 'reinstall'`
-does the same for every mesh's service on the PC (they share the one binary), or replace
-`meshctl.exe` and `Restart-Service 'meshctl-agent-*'`.
+Agents (amendment A61): on the node, as root,
+
+```
+curl -fsSL https://mesh.example.com/update.sh | sudo sh
+```
+
+or on Windows, in an elevated PowerShell,
+
+```
+irm https://mesh.example.com/update.ps1 | iex
+```
+
+It takes no arguments and no token: it fetches the control plane's release, checked against its
+SHA-256, puts it and the unit in place, writes each installed mesh's record and drop-in again and
+restarts every mesh's agent that runs, each node keeping its keys, data and enrollment. An agent
+that was stopped stays stopped and runs the new release once started. Running it again does no
+harm, so it is also the cure for agents that still run an earlier binary. The token page shows both
+commands. A node in a container updates with its image: `docker compose pull`, then
+`docker compose up -d` (Swarm: `docker service update --image <image> <service>`).
+`reinstall.sh --mesh <mesh> --action reinstall` still repairs one mesh's install (section 5).
 
 **A new token cuts the node off** (amendment A50). `meshctl node token <name>` (or the node page)
 retires the node's current key at once: its peers drop it, and its running agent is told, signed,

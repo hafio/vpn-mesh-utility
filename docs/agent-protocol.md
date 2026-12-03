@@ -44,6 +44,8 @@ Public listener (`--listen`, behind the reverse proxy):
 | `GET /uninstall.sh` | none | takes a mesh's agent and data off a Linux host (amendment A55) |
 | `GET /reinstall.ps1` | none | reinstall.sh for a Windows PC, with what install.ps1 carries baked in (amendment A55) |
 | `GET /uninstall.ps1` | none | takes a mesh's agent and data off a Windows PC (amendment A55) |
+| `GET /update.sh` | none | brings meshctl on a Linux host to this control plane's version and restarts every mesh's agent that runs; no arguments, no token (amendment A61) |
+| `GET /update.ps1` | none | update.sh for a Windows PC (amendment A61) |
 | `GET /dl/{file}` | none | `meshctl-linux-amd64`, `meshctl-linux-arm64`, `meshctl-windows-amd64.exe`, `SHA256SUMS` |
 
 Admin socket (`<data>/admin.sock`, mode 0600, so only the server's own user reaches it). Every

@@ -35,7 +35,11 @@ const (
 	PathUninstall    = "/uninstall.sh"
 	PathReinstallPS1 = "/reinstall.ps1"
 	PathUninstallPS1 = "/uninstall.ps1"
-	PathDownload     = "/dl/"
+	// PathUpdate and PathUpdatePS1 update meshctl and every mesh's agent
+	// on a host or PC (amendment A61).
+	PathUpdate    = "/update.sh"
+	PathUpdatePS1 = "/update.ps1"
+	PathDownload  = "/dl/"
 )
 
 // ETag is the HTTP entity tag of a config: its quoted Hash. GET config with

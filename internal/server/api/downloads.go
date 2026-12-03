@@ -92,6 +92,16 @@ func (a *api) uninstallPS1(w http.ResponseWriter, r *http.Request) {
 	a.script(w, r, deploy.RenderUninstallPS1, "text/plain; charset=utf-8")
 }
 
+// update and updatePS1 update meshctl and every mesh's agent on a host
+// (amendment A61).
+func (a *api) update(w http.ResponseWriter, r *http.Request) {
+	a.script(w, r, deploy.RenderUpdate, "text/x-shellscript; charset=utf-8")
+}
+
+func (a *api) updatePS1(w http.ResponseWriter, r *http.Request) {
+	a.script(w, r, deploy.RenderUpdatePS1, "text/plain; charset=utf-8")
+}
+
 // script answers an install script rendered with this server's origin,
 // version and the checksums of its binaries.
 func (a *api) script(w http.ResponseWriter, r *http.Request, render func(deploy.InstallParams) ([]byte, error), contentType string) {
