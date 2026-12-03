@@ -41,6 +41,9 @@ func setupStatus(fs *flag.FlagSet, e *env) action {
 func printStatus(w io.Writer, st proto.LocalStatus, now time.Time) {
 	fmt.Fprintf(w, "node      %s (%s), mesh IP %s\n", st.Node.Name, st.Node.Role, st.MeshIP)
 	fmt.Fprintf(w, "agent     %s, %s WireGuard\n", st.AgentVersion, st.WGBackend)
+	if st.Update != "" {
+		fmt.Fprintf(w, "update    meshctl %s is on the control plane: %s\n", st.ControlVersion, st.Update)
+	}
 	fmt.Fprintf(w, "server    %s, last answered %s\n", st.Server, ago(st.LastContact, now))
 	if st.AppliedVersion == 0 && st.AppliedHash == "" {
 		fmt.Fprintln(w, "config    none applied yet")

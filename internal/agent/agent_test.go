@@ -317,7 +317,7 @@ func (f *fakeServer) status(w http.ResponseWriter, r *http.Request) {
 	}
 	f.reports = append(f.reports, rep)
 	h, _ := f.cfg.Hash()
-	resp := proto.StatusResponse{ConfigVersion: f.cfg.Version, ConfigHash: h}
+	resp := proto.StatusResponse{ConfigVersion: f.cfg.Version, ConfigHash: h, ControlVersion: "v1.0.1"}
 	f.mu.Unlock()
 	_ = json.NewEncoder(w).Encode(resp)
 }
@@ -605,6 +605,39 @@ func TestRunFollowsTheServer(t *testing.T) {
 	st, err := localapi.NewClient(sock).Status(context.Background())
 	if err != nil || st.Node.Name != "vps-1" || st.AppliedVersion != 4 || st.LastContact == 0 {
 		t.Fatalf("local status %+v, %v", st, err)
+	}
+	// The agent (v1.0.0) is older than the control plane (v1.0.1): its
+	// status says how to update (amendment A61).
+	eventually(t, "the control plane's version and the update", func() bool {
+		st, err := localapi.NewClient(sock).Status(context.Background())
+		return err == nil && st.ControlVersion == "v1.0.1" && strings.Contains(st.Update, st.Server+"/update.")
+	})
+}
+
+// A node on an older release than the control plane's is told how to
+// update: from its image, on Windows with update.ps1, else update.sh; one
+// on the same or a newer release, a dev build, or one that has not heard
+// the control plane's version is told nothing (amendment A61).
+func TestUpdateHint(t *testing.T) {
+	const server = "https://mesh.example.com"
+	for _, c := range []struct {
+		goos     string
+		image    bool
+		own, ctl string
+		want     string
+	}{
+		{"linux", false, "v1.0.0", "v1.0.1", "curl -fsSL https://mesh.example.com/update.sh | sudo sh"},
+		{"windows", false, "v1.0.0", "v1.0.1", "in an elevated PowerShell, irm https://mesh.example.com/update.ps1 | iex"},
+		{"linux", true, "v1.0.0-rc10", "v1.0.0-rc11",
+			"set the container's image to ghcr.io/hafio/vpn-mesh-utility:1.0.0-rc11, then start it again (docker compose up -d)"},
+		{"linux", false, "v1.0.1", "v1.0.1", ""},
+		{"linux", false, "v1.0.2", "v1.0.1", ""},
+		{"linux", false, "dev", "v1.0.1", ""},
+		{"linux", false, "v1.0.0", "", ""},
+	} {
+		if got := updateHint(c.goos, c.image, server, c.own, c.ctl); got != c.want {
+			t.Errorf("updateHint(%s, %v, %s, %s) = %q, want %q", c.goos, c.image, c.own, c.ctl, got, c.want)
+		}
 	}
 }
 

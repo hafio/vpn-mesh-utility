@@ -536,6 +536,11 @@ func (c *Client) Status(ctx context.Context, rep proto.StatusReport) (proto.Stat
 	if err := c.call(ctx, http.MethodPost, proto.PathStatus, body, true, &resp); err != nil {
 		return proto.StatusResponse{}, err
 	}
+	// Shown only, so a value that is no version is dropped rather than
+	// failing the heartbeat (amendment A61).
+	if _, err := validate.Version("control_version", resp.ControlVersion); err != nil {
+		resp.ControlVersion = ""
+	}
 	return resp, nil
 }
 

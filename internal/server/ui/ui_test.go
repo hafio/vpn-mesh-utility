@@ -446,6 +446,55 @@ func TestTokenForARunningNode(t *testing.T) {
 	}
 }
 
+// An agent on an older release than the control plane's (v1.0.0 here) is
+// tagged on the dashboard, and its page says how to update it: on the host
+// and in a container; one on the same release is neither (amendment A61).
+func TestAnOutdatedAgentIsMarked(t *testing.T) {
+	r := newRig(t)
+	cookie, csrf := r.signIn()
+	for _, form := range []url.Values{
+		{"name": {"vps-1"}, "role": {"hub"}, "endpoint": {"203.0.113.10:51820"}},
+		{"name": {"nas"}, "role": {"spoke"}},
+	} {
+		form.Set("csrf", csrf)
+		if w := r.do(http.MethodPost, "/m/default/nodes", cookie, form); w.Code != http.StatusOK {
+			t.Fatalf("add %s = %d", form.Get("name"), w.Code)
+		}
+	}
+	if err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+		ns, err := tx.Nodes()
+		if err != nil {
+			return err
+		}
+		for _, n := range ns {
+			v := map[string]string{"vps-1": "v1.0.0", "nas": "v1.0.0-rc10"}[n.Name]
+			if err := tx.RecordStatus(n.ID, store.StatusUpdate{AgentVersion: v, WGBackend: "kernel", StatusJSON: "{}"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dash := r.do(http.MethodGet, "/m/default/fragments/nodes", cookie, nil).Body.String()
+	if !strings.Contains(dash, `<td>v1.0.0-rc10 <span class="tag"`) || strings.Count(dash, `class="tag"`) != 1 {
+		t.Errorf("the dashboard does not tag the nas alone:\n%s", dash)
+	}
+	nas := r.do(http.MethodGet, "/m/default/nodes/nas", cookie, nil).Body.String()
+	for _, want := range []string{`v1.0.0-rc10, kernel WireGuard <span class="tag">update</span>`,
+		`<tr><th>Update</th><td><span class="copy">curl -fsSL ` + origin + `/update.sh | sudo sh</span></td></tr>`,
+		`set its image to <span class="copy">ghcr.io/hafio/vpn-mesh-utility:1.0.0</span>`} {
+		if !strings.Contains(nas, want) {
+			t.Errorf("the nas's page lacks %s", want)
+		}
+	}
+	if vps1 := r.do(http.MethodGet, "/m/default/nodes/vps-1", cookie, nil).Body.String(); strings.Contains(vps1, "<th>Update") ||
+		strings.Contains(vps1, `class="tag"`) {
+		t.Errorf("vps-1 is current, but its page offers an update:\n%s", vps1)
+	}
+}
+
 // A link the TCP fallback carries (amendment A57) shows as a TCP tag on the
 // dashboard's peer chips at both ends and in the node page's Via column,
 // with the endpoint as reported; the Connection row says which hubs the
@@ -597,7 +646,8 @@ func TestEnrollmentShowsSamples(t *testing.T) {
 			[]string{"<details", "docker compose"}},
 		{url.Values{"name": {"nas"}, "role": {"spoke"}},
 			[]string{"Or in a container", "network_mode: host", "image: ghcr.io/hafio/vpn-mesh-utility:1.0.0", "MESHCTL_NAME: nas",
-				"node.labels.meshctl.default.nas == true", "docker stack deploy -c meshctl-default-nas.yml meshctl-default-nas"},
+				"node.labels.meshctl.default.nas == true", "docker stack deploy -c meshctl-default-nas.yml meshctl-default-nas",
+				"updates with its image: set it to <code>ghcr.io/hafio/vpn-mesh-utility:1.0.0</code>"},
 			[]string{"runs from install.sh", "docker network create"}},
 		{url.Values{"name": {"box"}, "role": {"spoke"}, "mode": {"container"}},
 			[]string{"docker network create --internal --subnet 10.77.0.0/16", "--config-from meshctl-mesh-config meshctl-mesh",
@@ -1464,7 +1514,8 @@ func TestPageGoldens(t *testing.T) {
 		Admin: true}
 	rows := []nodeRow{
 		{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", Class: "ok", State: "in sync",
-			Versions: "v4 / v4", Agent: "v1.0.0", Seen: "alive", Peers: []peerSeen{{Name: "laptop", Seen: "alive", TCP: true}, {Name: "vps-2", Seen: "alive"}, {Name: "vps-3", Seen: "last seen 2m0s ago"}}},
+			Versions: "v4 / v4", Agent: "v0.9.0", Seen: "alive", Peers: []peerSeen{{Name: "laptop", Seen: "alive", TCP: true}, {Name: "vps-2", Seen: "alive"}, {Name: "vps-3", Seen: "last seen 2m0s ago"}},
+			Outdated: true},
 		{Name: "nas", Role: "spoke", MeshIP: "10.77.1.1", Class: "off", State: "not joined", Versions: "v0 / v0", Seen: "never"},
 	}
 	cases := map[string]page{
@@ -1479,11 +1530,12 @@ func TestPageGoldens(t *testing.T) {
 			p := base
 			p.Title, p.Nav, p.Flash = "vps-1", "nodes", "Saved; config v5 is on its way to the agents"
 			p.Data = nodeData{
-				Node:  api.NodeInfo{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, TCPPort: 18443, MTU: 1420, Enrolled: true, AgentVersion: "v1.0.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5},
+				Node:  api.NodeInfo{Name: "vps-1", Role: "hub", MeshIP: "10.77.0.1", Endpoint: "203.0.113.10:51820", ListenPort: 51820, TCPPort: 18443, MTU: 1420, Enrolled: true, AgentVersion: "v0.9.0", WGBackend: "kernel", Hostname: "vps-1.example.com", OS: "linux", Arch: "amd64", AppliedVersion: 4, ConfigVersion: 5, Outdated: true},
 				Class: "warn", State: "applying v5", Seen: "alive", Config: "{\n  \"version\": 5\n}",
 				Peers: []peerRow{{Name: "laptop", Endpoint: "198.51.100.7:40312", Seen: "alive", Rx: "512 B", Tx: "640 B", TCP: true},
 					{Name: "vps-2", Endpoint: "203.0.113.11:51820", Seen: "alive", Rx: "1.0 KiB", Tx: "2.0 KiB"}}, IsServer: true,
 				DNS: dnsState(proto.DNSUnavailable), Connection: "UDP; over its TCP fallback: laptop", OverTCP: true,
+				Update: "curl -fsSL https://mesh.example.com/update.sh | sudo sh", Image: "ghcr.io/hafio/vpn-mesh-utility:1.0.0",
 			}
 			return p
 		}(),

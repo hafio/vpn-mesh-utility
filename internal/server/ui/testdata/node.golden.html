@@ -47,7 +47,9 @@
 <tr><th>Endpoint</th><td><span class="copy">203.0.113.10:51820</span></td></tr>
 <tr><th>TCP fallback</th><td>port 18443: spokes whose UDP is blocked reach it with WireGuard over TLS</td></tr>
 <tr><th>Host</th><td>vps-1.example.com (linux/amd64)</td></tr>
-<tr><th>Agent</th><td>v1.0.0, kernel WireGuard</td></tr>
+<tr><th>Agent</th><td>v0.9.0, kernel WireGuard <span class="tag">update</span></td></tr>
+<tr><th>Update</th><td><span class="copy">curl -fsSL https://mesh.example.com/update.sh | sudo sh</span></td></tr>
+<tr><th>Update in a container</th><td>set its image to <span class="copy">ghcr.io/hafio/vpn-mesh-utility:1.0.0</span>, then start it again</td></tr>
 <tr><th>Config version</th><td>applied v4, current v5</td></tr>
 <tr><th>Connection</th><td>UDP; over its TCP fallback: laptop</td></tr>
 <tr><th>DNS</th><td>unavailable: the node answers .mesh on its mesh IP, but its host has no systemd-resolved to send its own lookups there</td></tr>

@@ -89,6 +89,9 @@ type NodeInfo struct {
 	// OverTCP are the hubs a spoke reaches through the TCP fallback
 	// (amendment A57), as its last report says, sorted.
 	OverTCP []string `json:"over_tcp,omitempty"`
+	// Outdated says its agent runs an older release than the control
+	// plane: update it (amendment A61).
+	Outdated bool `json:"outdated,omitempty"`
 }
 
 // PeerInfo is a peer as a node last reported it, with what the control

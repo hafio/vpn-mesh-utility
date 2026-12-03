@@ -53,6 +53,9 @@ type env struct {
 	// records is where install.sh --data records each mesh's data dir
 	// (amendment A56): recordsDir on Linux, "" (none) on Windows and in tests.
 	records string
+	// image is set by `meshctl start`, the image's command: the agent it
+	// runs updates with its image (amendment A61).
+	image bool
 }
 
 // usageError marks a mistake in how the command was invoked (exit 2).

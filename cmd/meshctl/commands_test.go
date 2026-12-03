@@ -672,6 +672,8 @@ func TestStatusAndAgentHealthcheck(t *testing.T) {
 		AppliedVersion: 4,
 		AppliedHash:    strings.Repeat("a", 64),
 		AppliedAt:      testfix.Epoch.Unix() - 30,
+		ControlVersion: "v1.0.1",
+		Update:         "curl -fsSL https://mesh.example.com/update.sh | sudo sh",
 		Peers: []proto.PeerStatus{
 			{Name: "vps-2", Endpoint: "203.0.113.11:51820", LastHandshake: testfix.Epoch.Unix() - 5, RxBytes: 2048, TxBytes: 10},
 		},
@@ -684,7 +686,7 @@ func TestStatusAndAgentHealthcheck(t *testing.T) {
 
 	code, out, errOut := runArgs("status", "--socket", sock)
 	for _, want := range []string{"vps-1 (hub)", "config    v4, applied 30s ago", "degraded  firewall", "vps-2", "5s ago", "2.0 KiB",
-		"rollback  v5 -> v4: no answer"} {
+		"rollback  v5 -> v4: no answer", "update    meshctl v1.0.1 is on the control plane: curl -fsSL https://mesh.example.com/update.sh | sudo sh"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s%s", want, out, errOut)
 		}
@@ -716,8 +718,8 @@ func TestPrintStatusOfALaptop(t *testing.T) {
 			t.Errorf("status lacks %q:\n%s", want, b.String())
 		}
 	}
-	if strings.Contains(b.String(), "PEER") {
-		t.Errorf("a peer table without peers:\n%s", b.String())
+	if strings.Contains(b.String(), "PEER") || strings.Contains(b.String(), "update") {
+		t.Errorf("a peer table without peers, or an update for an agent that is current:\n%s", b.String())
 	}
 
 	st.Peers = []proto.PeerStatus{{Name: "vps-1", LastHandshake: testfix.Epoch.Unix() + 5}}
@@ -777,7 +779,8 @@ func TestNodeShowAnEnrolledServer(t *testing.T) {
 	}
 	code, out, errOut := runArgs("node", "show", "vps-1", "--data", data)
 	for _, want := range []string{"listen port", "51820", "can exit", "kernel", "peers as last reported:", "vps-2", "3s ago", "4.0 KiB",
-		"computed config:", `"name": "vps-1"`, "v5 -> v4: no answer from the server", "rolled back"} {
+		"computed config:", `"name": "vps-1"`, "v5 -> v4: no answer from the server", "rolled back",
+		"v1.0.0, kernel; older than the control plane's release, update it"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("node show lacks %q:\n%s%s", want, out, errOut)
 		}

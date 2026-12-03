@@ -47,6 +47,9 @@ type nodeRow struct {
 	Class, State                 string
 	Versions, Agent, Seen, Exit  string
 	Peers                        []peerSeen
+	// Outdated is an agent on an older release than the control plane's
+	// (amendment A61).
+	Outdated bool
 }
 
 type dashboardData struct {
@@ -83,7 +86,8 @@ func (u *ui) dashboardData(r *http.Request) (dashboardData, error) {
 	d := dashboardData{Base: u.base(), Warnings: list.Warnings}
 	for _, n := range list.Nodes {
 		row := nodeRow{Name: n.Name, Role: n.Role, MeshIP: cmp.Or(n.MeshIP, n.MeshIP6), Endpoint: cmp.Or(n.Endpoint, n.Endpoint6), Exit: n.Exit,
-			Versions: fmt.Sprintf("v%d / v%d", n.AppliedVersion, n.ConfigVersion), Agent: n.AgentVersion, Seen: api.SeenLabel(n.Alive, n.Seen(), now)}
+			Versions: fmt.Sprintf("v%d / v%d", n.AppliedVersion, n.ConfigVersion), Agent: n.AgentVersion, Seen: api.SeenLabel(n.Alive, n.Seen(), now),
+			Outdated: n.Outdated}
 		row.Class, row.State = api.Health(n, now)
 		for _, p := range peers[n.ID] {
 			peer := byID[p.PeerID]
@@ -259,6 +263,9 @@ type enrollmentData struct {
 	ReinstallWindows string
 	Uninstall        string
 	UninstallWindows string
+	// Image is this control plane's release's image, the one a node in a
+	// container updates to (amendment A61).
+	Image string
 	// Samples are the ways to run the node in a container (amendment A53);
 	// Note says why a node has none.
 	Samples []deploy.Sample
@@ -271,7 +278,7 @@ func (u *ui) showEnrollment(w http.ResponseWriter, r *http.Request, s auth.Sessi
 	if e := ch.Enrollment; e != nil {
 		d.Token, d.Expires, d.Install, d.Join, d.InstallWindows = e.Token, u.stamp(e.ExpiresAt), e.Install, e.Join, e.InstallWindows
 		d.Rejoin, d.RejoinWindows, d.Fresh, d.FreshWindows = e.Rejoin, e.RejoinWindows, e.Fresh, e.FreshWindows
-		d.Update, d.UpdateWindows = e.Update, e.UpdateWindows
+		d.Update, d.UpdateWindows, d.Image = e.Update, e.UpdateWindows, deploy.ImageRef(u.Version)
 		d.Reinstall, d.ReinstallWindows, d.Uninstall, d.UninstallWindows = e.Reinstall, e.ReinstallWindows, e.Uninstall, e.UninstallWindows
 		d.Samples, d.Note = u.nodeSamples(r, ch.Node, e.Token)
 	}
@@ -313,6 +320,10 @@ type nodeData struct {
 	// OverTCP is a node whose last report has a link on the TCP fallback:
 	// the page offers to try UDP again (amendment A60).
 	OverTCP bool
+	// Update and Image bring an agent on an older release than the control
+	// plane's to its release (amendment A61): the host's command, and the
+	// image a container on Linux takes; empty while it is current.
+	Update, Image string
 }
 
 type peerRow struct {
@@ -336,6 +347,16 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 		InContainer: d.Node.Mode == proto.ModeContainer, Containers: d.Containers}
 	out.Class, out.State = api.Health(d.Node, now)
 	out.DNS = dnsState(d.Node.DNS)
+	if d.Node.Outdated {
+		// A container-mode node's agent runs in a container; a Linux host's
+		// may be the binary or a container on the host's network.
+		if !out.InContainer {
+			out.Update = proto.UpdateCommand(d.Node.OS, u.ServerURL)
+		}
+		if d.Node.OS != "windows" {
+			out.Image = deploy.ImageRef(u.Version)
+		}
+	}
 	if c := d.Node.Copy; c != nil {
 		out.Copy = api.CopyLine(*c, now.Location())
 	}

@@ -480,7 +480,7 @@ main() {
   done
   set +f
   if [ -z "$list" ]; then
-    die "no mesh is installed here (no state.json in $ROOT/<mesh> or a recorded data dir): install one with curl -fsSL $ORIGIN/install.sh | sudo sh -s -- --mesh <mesh> --token <token>; a node in a container updates with its image (docker compose pull, then docker compose up -d)"
+    die "no mesh is installed here (no state.json in $ROOT/<mesh> or a recorded data dir): install one with curl -fsSL $ORIGIN/install.sh | sudo sh -s -- --mesh <mesh> --token <token>; a node in a container updates with its image: set its tag to ${VERSION#v}, then docker compose up -d"
   fi
   for mesh in $list; do
     paths

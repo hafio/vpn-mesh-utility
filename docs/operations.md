@@ -1004,9 +1004,26 @@ SHA-256, puts it and the unit in place, writes each installed mesh's record and 
 restarts every mesh's agent that runs, each node keeping its keys, data and enrollment. An agent
 that was stopped stays stopped and runs the new release once started. Running it again does no
 harm, so it is also the cure for agents that still run an earlier binary. The token page shows both
-commands. A node in a container updates with its image: `docker compose pull`, then
+commands. A node in a container updates with its image: the samples pin the release, so set the
+tag to the control plane's (`ghcr.io/hafio/vpn-mesh-utility:1.0.1` for v1.0.1), then
 `docker compose up -d` (Swarm: `docker service update --image <image> <service>`).
 `reinstall.sh --mesh <mesh> --action reinstall` still repairs one mesh's install (section 5).
+
+**Which agents need it.** Each heartbeat's answer carries the control plane's version. An agent on
+an older release says so, with the command for its kind of node:
+
+- `meshctl status` prints `update    meshctl v1.0.1 is on the control plane: <command>`, and the
+  local UI shows the same as an Update row. The command is update.sh on Linux, update.ps1 (in an
+  elevated PowerShell) on Windows, and the image of that release for an agent run by
+  `meshctl start`, the image's command.
+- On the control plane, the dashboard tags its Agent cell `update`, and the node page tags the
+  Agent row and adds the commands: update.sh or update.ps1 for the host, and the image for a
+  container on Linux. The admin API marks the node `outdated`, and `meshctl node show` says
+  "older than the control plane's release, update it".
+
+Only releases are compared (pre-releases in order, so rc9 is older than rc10): a dev build, a
+commit or a build between tags is never told to update. An agent from before this check says
+nothing until it is updated once.
 
 **A new token cuts the node off** (amendment A50). `meshctl node token <name>` (or the node page)
 retires the node's current key at once: its peers drop it, and its running agent is told, signed,

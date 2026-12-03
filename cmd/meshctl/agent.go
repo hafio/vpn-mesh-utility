@@ -200,7 +200,7 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 			return err
 		}
 		d := agent.Deps{
-			DataDir: dir, Socket: socket, UIListen: uiListen, Version: e.version,
+			DataDir: dir, Socket: socket, UIListen: uiListen, Version: e.version, Image: e.image,
 			NoFirewall: *noFirewall, Backend: *backend, Log: log, Logs: ring, Now: e.now, RuntimeSocket: *runtime,
 			StatusEvery: *statusEvery, MachineIDFile: *machine,
 		}

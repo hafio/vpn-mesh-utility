@@ -90,7 +90,8 @@ func laptop() proto.LocalStatus {
 		Node: proto.Self{ID: testfix.Laptop.ID, Name: testfix.Laptop.Name, Role: proto.RoleSpoke}, MeshIP: testfix.Laptop.MeshIP,
 		Server: "https://mesh.example.com", AgentVersion: "v1.0.0", WGBackend: "kernel", AppliedVersion: 7,
 		AppliedHash: strings.Repeat("a", 64), AppliedAt: now - 90, LastContact: now - 5, Exit: "vps-2",
-		ExitChoices: []string{"vps-2", "vps-3"}, DNS: proto.DNSOn, MTU: 1420, Keepalive: 25,
+		ExitChoices: []string{"vps-2", "vps-3"}, DNS: proto.DNSOn, MTU: 1420, Keepalive: 25, ControlVersion: "v1.0.1",
+		Update: "curl -fsSL https://mesh.example.com/update.sh | sudo sh",
 		Peers: []proto.PeerStatus{
 			{Name: "vps-1", LastHandshake: now - 40, RxBytes: 2048, TxBytes: 4096, Endpoint: "203.0.113.10:51820"},
 			{Name: "vps-2", LastHandshake: now - 15, RxBytes: 3 << 20, TxBytes: 512, Endpoint: "203.0.113.11:51820"},

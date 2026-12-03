@@ -304,7 +304,11 @@ func setupNodeShow(fs *flag.FlagSet, e *env) action {
 			row("same machine", api.SharesLine(n.SharesMachine))
 		}
 		row("platform", joinNonEmpty("/", n.OS, n.Arch))
-		row("agent", joinNonEmpty(", ", n.AgentVersion, n.WGBackend))
+		agentRow := joinNonEmpty(", ", n.AgentVersion, n.WGBackend)
+		if n.Outdated {
+			agentRow += "; older than the control plane's release, update it"
+		}
+		row("agent", agentRow)
 		row("version", fmt.Sprintf("applied v%d, current v%d", n.AppliedVersion, n.ConfigVersion))
 		row("dns", n.DNS)
 		if rb := n.Rollback; rb != nil {

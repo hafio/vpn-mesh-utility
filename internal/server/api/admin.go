@@ -50,6 +50,9 @@ type Nodes struct {
 	// name the sole mesh.
 	mesh     int64
 	meshName string
+	// version is the control plane's build: an agent on an older release
+	// is outdated (amendment A61).
+	version string
 }
 
 // NewNodes wires the service from the API's dependencies. It works on the
@@ -59,7 +62,7 @@ func NewNodes(d Deps) *Nodes {
 	if now == nil {
 		now = time.Now
 	}
-	return &Nodes{db: d.DB, rec: d.Reconciler, hub: d.Hub, serverURL: d.ServerURL, now: now}
+	return &Nodes{db: d.DB, rec: d.Reconciler, hub: d.Hub, serverURL: d.ServerURL, now: now, version: d.Version}
 }
 
 // In is the service for one mesh.
@@ -322,6 +325,7 @@ func (s *Nodes) List(ctx context.Context) (NodeList, error) {
 				return err
 			}
 			l.fill(&info)
+			info.Outdated = proto.OlderRelease(info.AgentVersion, s.version)
 			out.Nodes = append(out.Nodes, info)
 		}
 		out.Warnings = problemStrings(planner.Check(in))
@@ -367,6 +371,7 @@ func (s *Nodes) Show(ctx context.Context, name string) (NodeDetail, error) {
 			return err
 		}
 		l.fill(&out.Node)
+		out.Node.Outdated = proto.OlderRelease(out.Node.AgentVersion, s.version)
 		out.Peers = l.peers(n.ID, tx.Now())
 		return nil
 	})
@@ -1284,8 +1289,8 @@ func (s *Nodes) enrollment(tx *store.MeshTx, token string, expires int64) (*Enro
 		FreshWindows: fmt.Sprintf("$env:MESHCTL_TOKEN = '%s'; $env:MESHCTL_MESH = '%s'; $env:MESHCTL_ACTION = 'fresh'; irm %s%s | iex",
 			token, m.Name, s.serverURL, proto.PathReinstallPS1),
 		Join:             fmt.Sprintf("meshctl agent join --server %s --mesh %s --token %s", s.serverURL, m.Name, token),
-		Update:           fmt.Sprintf("curl -fsSL %s%s | sudo sh", s.serverURL, proto.PathUpdate),
-		UpdateWindows:    fmt.Sprintf("irm %s%s | iex", s.serverURL, proto.PathUpdatePS1),
+		Update:           proto.UpdateCommand("linux", s.serverURL),
+		UpdateWindows:    proto.UpdateCommand("windows", s.serverURL),
 		Reinstall:        fmt.Sprintf("curl -fsSL %s%s | sudo sh -s -- --mesh %s --action reinstall", s.serverURL, proto.PathReinstall, m.Name),
 		ReinstallWindows: fmt.Sprintf("$env:MESHCTL_MESH = '%s'; $env:MESHCTL_ACTION = 'reinstall'; irm %s%s | iex", m.Name, s.serverURL, proto.PathReinstallPS1),
 		Uninstall:        fmt.Sprintf("curl -fsSL %s%s | sudo sh -s -- --mesh %s", s.serverURL, proto.PathUninstall, m.Name),

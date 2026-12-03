@@ -47,7 +47,7 @@
 {{- end}}
 {{- with .Data.Update}}
 <h2>Later: update</h2>
-<p class="hint">This brings meshctl on the host to this control plane's version and restarts the agent of every mesh installed there: each node keeps its keys, data and enrollment, nothing is asked and no token is needed. A node in a container updates with its image: pull it, then start the container again.</p>
+<p class="hint">This brings meshctl on the host to this control plane's version and restarts the agent of every mesh installed there: each node keeps its keys, data and enrollment, nothing is asked and no token is needed.{{if $.Data.Samples}} A node in a container updates with its image: set it to <code>{{$.Data.Image}}</code>, then start the container again (<code>docker compose up -d</code>).{{end}}</p>
 <pre>{{.}}</pre>
 {{- end}}
 {{- with .Data.UpdateWindows}}

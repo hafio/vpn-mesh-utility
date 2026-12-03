@@ -3,6 +3,9 @@
 <h1>{{.Status.Node.Name}} <small>{{.Status.Node.Role}}, {{.Status.MeshIP}}</small></h1>
 <table class="kv">
 <tr><th>Agent</th><td>{{.Status.AgentVersion}}, {{.Status.WGBackend}} WireGuard</td></tr>
+{{- if .Status.Update}}
+<tr><th>Update</th><td>meshctl {{.Status.ControlVersion}} is on the control plane: {{.Status.Update}}</td></tr>
+{{- end}}
 <tr><th>Server</th><td>{{.Status.Server}}, last answered {{.Contact}}</td></tr>
 <tr><th>Config</th><td>{{.Config}}</td></tr>
 {{- if .Status.Exit}}

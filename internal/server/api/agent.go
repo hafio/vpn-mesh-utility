@@ -523,7 +523,8 @@ func (a *api) status(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		resp = proto.StatusResponse{ConfigVersion: cur.ConfigVersion, ConfigHash: cur.ConfigHash, ServerTime: a.Now().Unix()}
+		resp = proto.StatusResponse{ConfigVersion: cur.ConfigVersion, ConfigHash: cur.ConfigHash, ServerTime: a.Now().Unix(),
+			ControlVersion: a.Version}
 		return nil
 	})
 	if err != nil {

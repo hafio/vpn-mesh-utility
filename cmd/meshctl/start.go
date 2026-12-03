@@ -97,7 +97,9 @@ func setupStart(_ *flag.FlagSet, e *env) action {
 			}
 			return err
 		}
-		return runAs(ctx, e, mode, setupAgentRun, []string{"--data", data})
+		img := *e
+		img.image = true
+		return runAs(ctx, &img, mode, setupAgentRun, []string{"--data", data})
 	}
 }
 

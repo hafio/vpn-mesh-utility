@@ -34,6 +34,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,6 +109,9 @@ type Deps struct {
 	// UIAuto; empty runs no UI.
 	UIListen string
 	Version  string
+	// Image says the agent runs from `meshctl start`, the image's command
+	// (amendment A47), so the node updates with its image (amendment A61).
+	Image bool
 	// NoFirewall leaves the host firewall alone (the operator manages it).
 	NoFirewall bool
 	// Backend is the WireGuard backend: auto (the default), kernel or
@@ -259,6 +263,9 @@ type runner struct {
 	families    []string
 	failedHash  string
 	failedAt    time.Time
+	// controlVersion is the control plane's build, as its last answer to a
+	// heartbeat gave it (amendment A61).
+	controlVersion string
 	// rejectedHash is a config safe apply rolled back; it is not applied
 	// again until the server's config differs.
 	rejectedHash string
@@ -1307,6 +1314,7 @@ func (r *runner) statusLoop(ctx context.Context) {
 		r.contact()
 		r.confirm(sentAt)
 		r.mu.Lock()
+		r.controlVersion = resp.ControlVersion
 		missed := resp.ConfigHash != "" && resp.ConfigHash != r.appliedHash && resp.ConfigHash != r.failedHash &&
 			resp.ConfigHash != r.rejectedHash
 		r.mu.Unlock()
@@ -1384,6 +1392,8 @@ func (r *runner) localStatus(context.Context) (proto.LocalStatus, error) {
 	if !r.lastContact.IsZero() {
 		st.LastContact = r.lastContact.Unix()
 	}
+	st.ControlVersion = r.controlVersion
+	st.Update = updateHint(runtime.GOOS, r.d.Image, r.enr.Server, r.d.Version, r.controlVersion)
 	if r.applied != nil && r.applied.Exit != nil {
 		st.Exit, st.ExitChoices = r.applied.Exit.Via, slices.Clone(r.applied.Exit.Choices)
 	}

@@ -26,6 +26,15 @@ var sampleTemplates = template.Must(template.New("samples").Option("missingkey=e
 // Image is the published image's repository.
 const Image = "ghcr.io/hafio/vpn-mesh-utility"
 
+// ImageRef is the image of release version (the tag drops the v), or a
+// placeholder tag for a build that is no release.
+func ImageRef(version string) string {
+	if _, err := validate.SemVer("version", version); err != nil {
+		return Image + ":<release>"
+	}
+	return Image + ":" + strings.TrimPrefix(version, "v")
+}
+
 // Sample kinds.
 const (
 	ComposeHost      = "compose-host"
@@ -146,12 +155,9 @@ func RenderSample(kind string, p SampleParams) (Sample, error) {
 	if err := p.check(kind); err != nil {
 		return Sample{}, fmt.Errorf("render sample %s: %w", kind, err)
 	}
-	v := view{SampleParams: p, Image: Image + ":<release>", Data: "meshctl-data", Label: "meshctl." + p.Mesh, Cont: `\`}
+	v := view{SampleParams: p, Image: ImageRef(p.Version), Data: "meshctl-data", Label: "meshctl." + p.Mesh, Cont: `\`}
 	if kind == NetworkWindows || kind == ComposeWindows {
 		v.Windows, v.Cont = true, "`"
-	}
-	if _, err := validate.SemVer("version", p.Version); err == nil {
-		v.Image = Image + ":" + strings.TrimPrefix(p.Version, "v")
 	}
 	if p.DataDir != "" {
 		v.Data = p.DataDir

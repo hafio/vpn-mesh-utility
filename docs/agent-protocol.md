@@ -60,7 +60,7 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `GET /admin/v1/meshes/{name}` | one mesh (`meshctl mesh show`) |
 | `PATCH /admin/v1/meshes/{name}` | rename it (`name`; its uuid and slot stay) and change its settings -- `mesh_cidr` (only while it has no nodes), `dns_zone`, `dns_extra_domains`, `upstream_dns`, `default_mtu`, `default_hub`, `keepalive` (1 to 3600 s, amendment A59), `udp_retry` (0 to 1440 min, 0 for never, A60) -- as one change through the reconciler, audited `mesh.set` (`meshctl mesh set`; the web UI's Settings page changes the same settings) |
 | `DELETE /admin/v1/meshes/{name}` | remove a mesh without nodes, with its settings, records, versions, policies and audit entries; audited `mesh.rm` as the control plane's (`meshctl mesh rm`) |
-| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's; `alive`, a phone's `last_heard` and a hub's `reach` say what the reports say of it (amendment A59, below); a spoke's `over_tcp` names the hubs it reaches through the TCP fallback (A57) |
+| `GET /admin/v1/nodes` | list nodes and the mesh plan's warnings; a node's `keepalive` is its own when `own_keepalive` is set, else its mesh's; `alive`, a phone's `last_heard` and a hub's `reach` say what the reports say of it (amendment A59, below); a spoke's `over_tcp` names the hubs it reaches through the TCP fallback (A57); `outdated` marks an agent on an older release than the control plane's (A61) |
 | `POST /admin/v1/nodes` | add a node (`ip_family`, `ip6`, `endpoint6` and `containers6` are the IPv6 side, amendment A46; `tcp_port` a hub's TCP fallback, A57; `keepalive` a spoke's or phone's own, a hub refusing one, A59); the answer carries its first join token, shown once (a phone gets none); `server`, the role's name before amendment A58, is still accepted and stored as `hub`. |
 | `GET /admin/v1/nodes/{name}` | one node, its container network's values (`containers`: the names, subnet, range, bridge, agent address, resolvers and published port a runtime creates it with, amendment A48), its computed config and its last peer report, each peer with `alive` and `last_seen` (amendment A59, below) and `transport` (A57) |
 | `PATCH /admin/v1/nodes/{name}` | change endpoint, listen port, hub, exit capability, exit, keepalive (a spoke's or phone's own; `keepalive_default: true` goes back to the mesh's, and a hub refuses either, amendment A59), MTU, a host-mode node's container network (`containers`), the mesh IP (`mesh_ip`, amendment A41; the answer's `notes` say what the move does not reach) the segmentation groups (`groups`, amendment A43) and the IPv6 side (`ip_family`, which allocates the address a family adds and drops the one it takes away; `mesh_ip6`; `endpoint6`; `containers6`; amendment A46) and a hub's TCP fallback port (`tcp_port`, 0 turns it off; amendment A57) |
@@ -402,7 +402,11 @@ family -- so no peer routes it there and DNS does not name it there, unless the 
 without it (no other family, or a hub or a container network, which need IPv4); either way the
 plan warns, and it is never refused for it. The answer carries the
 node's current version and hash, so an agent that missed an event catches up here; on a hub
-node it is also what confirms a safe apply (below).
+node it is also what confirms a safe apply (below). It also carries `control_version`, the
+control plane's build (amendment A61; absent from older control planes). The agent checks it as a
+version and drops one that is not, without failing the heartbeat; while its own release is older
+it puts `control_version` and `update`, the command that brings the node to that release, into
+its local status (below).
 
 ## Prefs
 
@@ -691,6 +695,10 @@ Windows it is the named pipe `\\.\pipe\meshctl-agent`, which only
 Administrators and SYSTEM may open. It never listens on the network. The agent takes it before it
 applies the cached config or contacts the server: when another agent already answers on it, or the
 path is unusable, the agent stops there, leaving the running agent's interface and safe apply alone.
+The status carries the control plane's `control_version` as its last heartbeat answer gave it and,
+while the agent's release is older, `update` (amendment A61): the update.sh line on Linux, the
+update.ps1 line on Windows, or for an agent `meshctl start` runs (the image's command) the image
+of that release. `meshctl status` prints it as an `update` line, the local UI as an Update row.
 
 `meshctl exit` posts a prefs request to `POST /v1/prefs`. The agent validates it, relays it to the
 server as a signed prefs request, fetches the new config at once, and answers the server's answer

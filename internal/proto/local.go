@@ -75,4 +75,9 @@ type LocalStatus struct {
 	// seconds); zero before the first apply.
 	MTU       int `json:"mtu,omitempty"`
 	Keepalive int `json:"keepalive,omitempty"`
+	// ControlVersion is the control plane's build as its last answer gave
+	// it; Update is what brings this node to that release, set while the
+	// agent's own is older (amendment A61).
+	ControlVersion string `json:"control_version,omitempty"`
+	Update         string `json:"update,omitempty"`
 }

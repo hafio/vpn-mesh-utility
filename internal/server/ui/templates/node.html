@@ -33,7 +33,13 @@
 <tr><th>Profile</th><td>{{.Profile}}</td></tr>
 {{- else}}
 <tr><th>Host</th><td>{{if .Node.Hostname}}{{.Node.Hostname}} ({{.Node.OS}}/{{.Node.Arch}}){{else}}-{{end}}</td></tr>
-<tr><th>Agent</th><td>{{if .Node.AgentVersion}}{{.Node.AgentVersion}}, {{.Node.WGBackend}} WireGuard{{else}}-{{end}}</td></tr>
+<tr><th>Agent</th><td>{{if .Node.AgentVersion}}{{.Node.AgentVersion}}, {{.Node.WGBackend}} WireGuard{{if .Node.Outdated}} <span class="tag">update</span>{{end}}{{else}}-{{end}}</td></tr>
+{{- with .Update}}
+<tr><th>Update</th><td><span class="copy">{{.}}</span>{{if eq $.Data.Node.OS "windows"}}, in an elevated PowerShell{{end}}</td></tr>
+{{- end}}
+{{- with .Image}}
+<tr><th>Update in a container</th><td>set its image to <span class="copy">{{.}}</span>, then start it again</td></tr>
+{{- end}}
 <tr><th>Config version</th><td>applied v{{.Node.AppliedVersion}}, current v{{.Node.ConfigVersion}}</td></tr>
 {{- end}}
 {{- if .Connection}}

@@ -465,3 +465,18 @@ func dig(m map[string]any, keys ...string) map[string]any {
 	}
 	return m
 }
+
+// A release's image drops the tag's v; a build that is no release gets a
+// placeholder, never a tag that does not exist (amendment A61).
+func TestImageRef(t *testing.T) {
+	for version, want := range map[string]string{
+		"v1.0.0-rc11": "ghcr.io/hafio/vpn-mesh-utility:1.0.0-rc11",
+		"1.2.3":       "ghcr.io/hafio/vpn-mesh-utility:1.2.3",
+		"dev":         "ghcr.io/hafio/vpn-mesh-utility:<release>",
+		"":            "ghcr.io/hafio/vpn-mesh-utility:<release>",
+	} {
+		if got := ImageRef(version); got != want {
+			t.Errorf("ImageRef(%q) = %q, want %q", version, got, want)
+		}
+	}
+}

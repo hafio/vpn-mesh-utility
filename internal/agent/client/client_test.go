@@ -163,17 +163,26 @@ func TestAnswersMustBeSigned(t *testing.T) {
 	}
 }
 
+// The answer carries the control plane's version; one that is no version
+// is dropped and the heartbeat still counts (amendment A61).
 func TestStatusRoundTrip(t *testing.T) {
+	var control atomic.Value
+	control.Store("v1.0.1")
 	c := newClient(t, verifying(t, func(w http.ResponseWriter, r *http.Request) {
 		var rep proto.StatusReport
 		if err := json.NewDecoder(r.Body).Decode(&rep); err != nil || rep.AppliedVersion != 3 || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("report %+v, %v", rep, err)
 		}
-		_ = json.NewEncoder(w).Encode(proto.StatusResponse{ConfigVersion: 4, ServerTime: 9})
+		_ = json.NewEncoder(w).Encode(proto.StatusResponse{ConfigVersion: 4, ServerTime: 9, ControlVersion: control.Load().(string)})
 	}))
 	resp, err := c.Status(context.Background(), proto.StatusReport{AppliedVersion: 3, AgentVersion: "v1.0.0", WGBackend: "kernel"})
-	if err != nil || resp.ConfigVersion != 4 {
+	if err != nil || resp.ConfigVersion != 4 || resp.ControlVersion != "v1.0.1" {
 		t.Fatalf("Status = %+v, %v", resp, err)
+	}
+	control.Store("v1.0.1; rm -rf /")
+	resp, err = c.Status(context.Background(), proto.StatusReport{AppliedVersion: 3, AgentVersion: "v1.0.0", WGBackend: "kernel"})
+	if err != nil || resp.ConfigVersion != 4 || resp.ControlVersion != "" {
+		t.Fatalf("Status with a bad control version = %+v, %v", resp, err)
 	}
 }
 

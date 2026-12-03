@@ -429,4 +429,7 @@ type StatusResponse struct {
 	ConfigVersion int64  `json:"config_version"`
 	ConfigHash    string `json:"config_hash"`
 	ServerTime    int64  `json:"server_time"`
+	// ControlVersion is the control plane's build (amendment A61): the
+	// agent offers an update while its own release is older.
+	ControlVersion string `json:"control_version,omitempty"`
 }

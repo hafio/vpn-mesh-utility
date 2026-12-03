@@ -560,7 +560,8 @@ func TestStatusRecordsTheHeartbeat(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, eb.Message)
 	}
 	var resp proto.StatusResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.ConfigHash != vps1.ConfigHash || resp.ServerTime != testfix.Epoch.Unix() {
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.ConfigHash != vps1.ConfigHash || resp.ServerTime != testfix.Epoch.Unix() ||
+		resp.ControlVersion != "v1.0.0" {
 		t.Fatalf("response %+v, %v", resp, err)
 	}
 	n := h.node(t, "vps-1")

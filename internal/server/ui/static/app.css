@@ -199,7 +199,7 @@ main img { background: #fff; padding: 0.75rem; border: 1px solid var(--line-stro
 .state.warn { color: var(--warn); background: var(--warn-bg); }
 .state.bad { color: var(--bad); background: var(--bad-bg); }
 .state.off { color: var(--off); background: var(--off-bg); }
-.via { display: inline-block; padding: 0 0.35rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; color: var(--info); background: var(--info-bg); }
+.via, .tag { display: inline-block; padding: 0 0.35rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; color: var(--info); background: var(--info-bg); }
 .peer { display: inline-block; margin: 0.1rem 0.35rem 0.1rem 0; padding: 0.05rem 0.5rem; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 0.85rem; white-space: nowrap; }
 
 .flash, .error, .warning { padding: 0.75rem 1rem; color: var(--text); border-left: 4px solid; border-radius: 8px; }

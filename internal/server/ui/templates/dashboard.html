@@ -14,7 +14,7 @@
 <td>{{.MeshIP}}</td>
 <td><span class="state {{.Class}}">{{.State}}</span></td>
 <td>{{.Versions}}</td>
-<td>{{.Agent}}</td>
+<td>{{.Agent}}{{if .Outdated}} <span class="tag" title="Older than the control plane: its page says how to update it">update</span>{{end}}</td>
 <td>{{.Seen}}</td>
 <td>{{range .Peers}}<span class="peer">{{.Name}} {{.Seen}}{{if .TCP}} <span class="via" title="WireGuard over TLS: the TCP fallback">TCP</span>{{end}}</span>{{else}}-{{end}}</td>
 <td>{{if .Exit}}{{.Exit}}{{else}}-{{end}}</td>
