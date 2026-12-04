@@ -388,7 +388,8 @@ a packet from the peer, as its samples of `rx_bytes` at each heartbeat see it; a
 have seen it change; at most ten years; an age, not a time, so the server stores it as a time on
 its own clock, `peer_status.last_rx`, whatever the node's clock says) and `transport` (amendment
 A57: `tcp` while the node reaches the peer through the TCP fallback, `endpoint` then being the far
-end's TCP address, a spoke's hub's or a hub's spoke's; absent over UDP), the last errors, the
+end's TCP address, a spoke's hub's or a hub's spoke's, and so after it left it until UDP shows it
+carries the peer, below; absent over UDP), the last errors, the
 degraded steps, any rollback and `dns`: `on` (the
 host sends .mesh lookups to the node's resolver), `off` (`meshctl dns off` on the node) or
 `unavailable` (the resolver answers on the mesh IP, but there is no systemd-resolved to register
@@ -657,7 +658,10 @@ straight back to TCP should it fall silent. The agent logs such a move as `<hub>
 (UDP retry)`. An admin can ask for that try at once (the `udp_retry` event, above; `meshctl node
 retry-udp`, the node page's Try UDP again), and it runs the same way. The spoke reports the peer
 with `transport: tcp` and the hub's TCP address, the hub its spoke the same way with the spoke's
-address; the admin API names those hubs in the spoke's `over_tcp`, and the web UI tags the link
+address. Each end keeps reporting the peer so after it leaves the fallback (a UDP retry, a
+connection that ended, a config with other ways) until it has received from it at two samples at
+least half a `hub_keepalive` apart: a network that cuts WireGuard after one exchange lets that
+exchange through, so a UDP try it blocks never shows as UDP. The admin API names those hubs in the spoke's `over_tcp`, and the web UI tags the link
 `TCP` on both ends (dashboard peer chips, the node page's Connection row and Via column) without
 changing either node's state. Traffic on it pays TCP's head-of-line blocking;
 WireGuard inside still authenticates and encrypts both ends (docs/security.md).

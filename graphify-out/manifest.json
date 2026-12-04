@@ -252,15 +252,15 @@
     "semantic_hash": ""
   },
   "docs/spec.md": {
-    "mtime": 1796274552.0591311,
-    "seen": 1796277326.2827213,
-    "ast_hash": "443f375a5c1bcf7ed27426174aae5458",
+    "mtime": 1796293863.6036546,
+    "seen": 1796346003.5282567,
+    "ast_hash": "507ec76b4d32a5e4a431cf8ef1b9309a",
     "semantic_hash": ""
   },
   "docs/test.md": {
-    "mtime": 1796276632.1328037,
-    "seen": 1796277326.2827232,
-    "ast_hash": "b705ffe4fd8fda4c68dd86f5aa87e148",
+    "mtime": 1796293863.8236544,
+    "seen": 1796346003.52826,
+    "ast_hash": "a7f9f4467ec130e06e341e91987341e7",
     "semantic_hash": ""
   },
   "cmd/meshctl/agent.go": {
@@ -342,15 +342,15 @@
     "semantic_hash": ""
   },
   "internal/agent/apply/apply.go": {
-    "mtime": 1796200718.9583066,
-    "seen": 1796206654.8010538,
-    "ast_hash": "fd54acdb9c514203954263e62b7804ab",
+    "mtime": 1796293793.6797714,
+    "seen": 1796346003.4442027,
+    "ast_hash": "999c779ba4dbf1ad1f443c72357907b2",
     "semantic_hash": ""
   },
   "internal/agent/apply/apply_test.go": {
-    "mtime": 1796200731.7230647,
-    "seen": 1796206654.8010554,
-    "ast_hash": "a5b3f88f7cbc64d824cd8e6d7e778f55",
+    "mtime": 1796293840.9666924,
+    "seen": 1796346003.4442072,
+    "ast_hash": "dc1718ac09905e736b07866e0a173225",
     "semantic_hash": ""
   },
   "internal/agent/client/client.go": {
@@ -642,9 +642,9 @@
     "semantic_hash": ""
   },
   "docs/agent-protocol.md": {
-    "mtime": 1796274518.7330377,
-    "seen": 1796277326.28256,
-    "ast_hash": "5494ddca4348728cc60a98f5381c92ae",
+    "mtime": 1796293863.2946553,
+    "seen": 1796346003.5280013,
+    "ast_hash": "a36b15ab25f6e1aa9b1ca2321bd98c0f",
     "semantic_hash": ""
   },
   "docs/commands.md": {
@@ -654,9 +654,9 @@
     "semantic_hash": ""
   },
   "docs/operations.md": {
-    "mtime": 1796274500.2106106,
-    "seen": 1796277326.282676,
-    "ast_hash": "d69c68ca37f2532294e41f91ac25ba01",
+    "mtime": 1796293863.422655,
+    "seen": 1796346003.528183,
+    "ast_hash": "87e91db5a4461014211c51c0f57ea5d7",
     "semantic_hash": ""
   },
   "docs/security.md": {

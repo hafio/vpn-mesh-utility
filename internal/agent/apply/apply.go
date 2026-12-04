@@ -25,6 +25,7 @@
 package apply
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -230,6 +231,9 @@ type Engine struct {
 	udpRetry time.Duration
 	// rx is each peer's received bytes at the last sample, by key.
 	rx map[wg.Key]rxSeen
+	// left is each peer that left the TCP fallback and has not yet shown
+	// that UDP carries it (tcpLeft), by key.
+	left map[wg.Key]*tcpLeft
 	// names6 are the mesh's containers' IPv6 addresses (the mesh view's
 	// names, M8), sorted, which the containers' side answers for too.
 	names6 []netip.Addr
@@ -283,6 +287,19 @@ type rxSeen struct {
 	at    time.Time
 }
 
+// tcpLeft is a peer that left the TCP fallback, at either end (amendment
+// A57): remote is the far end's TCP address, since the last moment the peer
+// was on the fallback or took the way it is on, and heard the first sample
+// after that which saw it send. The node's status has the peer on TCP until
+// UDP shows it carries it: something received at two samples at least half
+// a hub keepalive apart, since a network that cuts WireGuard after one
+// exchange lets that exchange through.
+type tcpLeft struct {
+	remote netip.AddrPort
+	since  time.Time
+	heard  time.Time
+}
+
 // New returns an engine.
 func New(d Deps) *Engine {
 	if d.Log == nil {
@@ -291,7 +308,7 @@ func New(d Deps) *Engine {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Engine{d: d, dial: map[wg.Key]*dialing{}, rx: map[wg.Key]rxSeen{}}
+	return &Engine{d: d, dial: map[wg.Key]*dialing{}, rx: map[wg.Key]rxSeen{}, left: map[wg.Key]*tcpLeft{}}
 }
 
 // Apply runs the steps for cfg.
@@ -647,6 +664,7 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 		seen[k] = true
 		d := e.dial[k]
 		if d == nil || d.tcp != tcp || !slices.Equal(d.ways, ways) {
+			e.moving(k, d, false, now)
 			d = &dialing{name: p.Name, ways: ways, tcp: tcp, since: now}
 			e.dial[k] = d
 		}
@@ -660,8 +678,9 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 			}
 		}
 	}
-	for k := range e.dial {
+	for k, d := range e.dial {
 		if !seen[k] {
+			e.moving(k, d, false, now)
 			delete(e.dial, k)
 		}
 	}
@@ -718,6 +737,7 @@ func (e *Engine) Failover() ([]string, error) {
 	}
 	local, err := e.carry(next, uint16(dev.ListenPort))
 	type move struct {
+		k     wg.Key
 		d     *dialing
 		at    int
 		ep    netip.AddrPort
@@ -743,7 +763,7 @@ func (e *Engine) Failover() ([]string, error) {
 			continue
 		}
 		c.Peers = append(c.Peers, wg.PeerChange{PublicKey: k, Endpoint: &ep})
-		moves, changed = append(moves, move{d, at, ep, retry[k]}), append(changed, d.name+" to "+d.way(at))
+		moves, changed = append(moves, move{k, d, at, ep, retry[k]}), append(changed, d.name+" to "+d.way(at))
 		switch {
 		case retry[k]:
 			moved = append(moved, d.name+" to "+d.way(at)+" (UDP retry)")
@@ -760,6 +780,7 @@ func (e *Engine) Failover() ([]string, error) {
 		return nil, errors.Join(err, fmt.Errorf("dial %s: %w", strings.Join(changed, ", "), cerr))
 	}
 	for _, m := range moves {
+		e.moving(m.k, m.d, m.d.isTCP(m.at), now)
 		m.d.at, m.d.since, m.d.local, m.d.retry, m.d.retryNow = m.at, now, netip.AddrPort{}, m.retry, false
 		if m.d.isTCP(m.at) {
 			m.d.local = m.ep
@@ -783,6 +804,37 @@ func (e *Engine) RetryUDP(hubs []string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// moving keeps peer k's tcpLeft as d leaves its way at now: on to the TCP
+// fallback (toTCP) the peer has none, off it one, and on to another way it
+// proves that one afresh. A nil d is a peer the node did not dial. The
+// caller holds mu.
+func (e *Engine) moving(k wg.Key, d *dialing, toTCP bool, now time.Time) {
+	switch l := e.left[k]; {
+	case toTCP:
+		delete(e.left, k)
+	case d != nil && d.isTCP(d.at):
+		e.left[k] = &tcpLeft{remote: d.ways[d.at], since: now}
+	case l != nil:
+		l.since, l.heard = now, time.Time{}
+	}
+}
+
+// stillTCP is where the node's status has peer k while it proves UDP after
+// leaving the TCP fallback (tcpLeft), and whether it does. The caller holds
+// mu and has sampled.
+func (e *Engine) stillTCP(k wg.Key) (netip.AddrPort, bool) {
+	l := e.left[k]
+	if l == nil {
+		return netip.AddrPort{}, false
+	}
+	gap := time.Duration(cmp.Or(e.hubKeepalive, proto.DefaultKeepalive)) * time.Second / 2
+	if !l.heard.IsZero() && e.rx[k].at.Sub(l.heard) >= gap {
+		delete(e.left, k) // UDP carries it
+		return netip.AddrPort{}, false
+	}
+	return l.remote, true
 }
 
 // carry keeps the TCP fallback's tunnel of each peer that is on it at
@@ -821,6 +873,9 @@ func (e *Engine) sample(stats []wg.PeerStats, now time.Time) {
 		seen, ok := e.rx[s.PublicKey]
 		if ok && s.RxBytes != seen.bytes && s.RxBytes > 0 {
 			seen.at = now
+			if l := e.left[s.PublicKey]; l != nil && l.heard.IsZero() && now.After(l.since) {
+				l.heard = now
+			}
 		}
 		seen.bytes = s.RxBytes
 		rx[s.PublicKey] = seen
@@ -995,7 +1050,7 @@ func (e *Engine) Teardown(ctx context.Context, cfg *proto.NodeConfig) (int, erro
 		}
 		step(StepInterface, 0, err)
 	}
-	e.dial, e.names6 = map[wg.Key]*dialing{}, nil
+	e.dial, e.left, e.names6 = map[wg.Key]*dialing{}, map[wg.Key]*tcpLeft{}, nil
 	return n, errors.Join(errs...)
 }
 
@@ -1050,12 +1105,18 @@ func (e *Engine) stats(cfg proto.NodeConfig) ([]proto.PeerStatus, error) {
 		if s.Endpoint.IsValid() {
 			ps.Endpoint = s.Endpoint.String()
 		}
-		// On the TCP fallback, the far end's TCP address (amendment A57).
+		// On the TCP fallback, the far end's TCP address (amendment A57), and
+		// so after it left it until UDP shows it carries the peer (tcpLeft).
 		switch d, spoke := e.dial[s.PublicKey], spokes[netip.AddrPortFrom(s.Endpoint.Addr().Unmap(), s.Endpoint.Port())]; {
 		case d != nil && d.isTCP(d.at):
 			ps.Endpoint, ps.Transport = d.ways[d.at].String(), proto.TransportTCP
 		case spoke.IsValid():
 			ps.Endpoint, ps.Transport = spoke.String(), proto.TransportTCP
+			e.left[s.PublicKey] = &tcpLeft{remote: spoke, since: now}
+		default:
+			if remote, ok := e.stillTCP(s.PublicKey); ok {
+				ps.Endpoint, ps.Transport = remote.String(), proto.TransportTCP
+			}
 		}
 		if at := e.rx[s.PublicKey].at; !at.IsZero() {
 			age := max(int64(now.Sub(at)/time.Second), 0)

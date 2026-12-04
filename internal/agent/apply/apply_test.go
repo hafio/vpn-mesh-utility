@@ -433,6 +433,111 @@ func TestUDPRetry(t *testing.T) {
 	failover(39*time.Second, onTCP)
 }
 
+// A peer that leaves the TCP fallback, at either end, stays on it in the
+// node's status until UDP shows it carries the peer: something received at
+// two samples half a keepalive apart, so the one exchange a network lets
+// through before it cuts WireGuard never shows as UDP (amendment A57).
+func TestLeavingTCPShowsOnceUDPCarries(t *testing.T) {
+	r := newRig(t)
+	now := testfix.Epoch
+	tcp := &agentfake.TCPClient{}
+	e := apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, TCPClient: tcp, Iface: "wg0", Key: r.key,
+		Now: func() time.Time { return now }})
+	ctx := context.Background()
+	cfg := testfix.DualSpokeConfig("")
+	cfg.HubKeepalive, cfg.Peers[1].TCPPort = proto.DefaultKeepalive, 443
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	vps2, _ := wg.ParseKey(testfix.WGKey(testfix.VPS2.Key))
+	const tls = "203.0.113.11:443"
+	endpoint := func() netip.AddrPort {
+		t.Helper()
+		dev, _ := r.h.DeviceOf("wg0")
+		for _, p := range dev.Peers {
+			if p.PublicKey == vps2 {
+				return p.Endpoint
+			}
+		}
+		return netip.AddrPort{}
+	}
+	var rx int64
+	// heartbeat has the hub send (or not) for d, then runs Failover.
+	heartbeat := func(d time.Duration, sends bool, want ...string) {
+		t.Helper()
+		if sends {
+			rx += 32
+		}
+		r.h.Stats = []wg.PeerStats{{PublicKey: vps2, Endpoint: endpoint(), RxBytes: rx}}
+		now = now.Add(d)
+		if moved, err := e.Failover(); err != nil || !slices.Equal(moved, want) {
+			t.Fatalf("Failover = %v, %v; want %v", moved, err, want)
+		}
+	}
+	shows := func(what, ep, transport string) {
+		t.Helper()
+		if got, err := e.Stats(cfg); err != nil || len(got) != 1 || got[0].Endpoint != ep || got[0].Transport != transport {
+			t.Fatalf("%s: Stats = %+v, %v; want %s %q", what, got, err, ep, transport)
+		}
+	}
+	heartbeat(39*time.Second, false, "vps-2 to "+testfix.VPS2.Endpoint6)
+	heartbeat(39*time.Second, false, "vps-2 to "+tls+"/tcp")
+	heartbeat(20*time.Second, true)
+	shows("on TCP", tls, proto.TransportTCP)
+	// The connection ends: on its endpoint, nothing heard there yet.
+	tcp.Lose(vps2.String())
+	heartbeat(0, false, "vps-2 to "+testfix.VPS2.Endpoint)
+	shows("off TCP", tls, proto.TransportTCP)
+	// One exchange, then nothing: still TCP, until it is dead there; on its
+	// fallback it proves UDP afresh.
+	heartbeat(20*time.Second, true)
+	shows("heard once", tls, proto.TransportTCP)
+	heartbeat(39*time.Second, false, "vps-2 to "+testfix.VPS2.Endpoint6)
+	heartbeat(20*time.Second, true)
+	shows("heard once on its fallback", tls, proto.TransportTCP)
+	// Heard again a heartbeat later: UDP carries it.
+	heartbeat(20*time.Second, true)
+	shows("heard twice", testfix.VPS2.Endpoint6, "")
+	heartbeat(20*time.Second, true)
+	shows("on UDP", testfix.VPS2.Endpoint6, "")
+	// A config that gives the hub other ways while it is on TCP puts it on
+	// its endpoint, still TCP in the status.
+	heartbeat(39*time.Second, false, "vps-2 to "+tls+"/tcp")
+	cfg.Peers[1].TCPPort = 8443
+	if _, err := e.Apply(ctx, cfg); err != nil || endpoint().String() != testfix.VPS2.Endpoint {
+		t.Fatalf("a config with another tcp_port = %v, endpoint %s", err, endpoint())
+	}
+	heartbeat(0, false)
+	shows("a new config", tls, proto.TransportTCP)
+
+	// A hub: its spoke's first packet over UDP moves WireGuard off the
+	// tunnel's socket, but only a later sample's shows UDP carries it.
+	r = newRig(t)
+	srv := &agentfake.TCPServer{}
+	e = apply.New(apply.Deps{Host: r.h, Routes: r.r, Exit: r.p, Sysctl: r.s, TCPServer: srv, Iface: "wg0", Key: r.key,
+		Now: func() time.Time { return now }})
+	cfg = testfix.ServerConfig()
+	cfg.HubKeepalive, cfg.Interface.TCPPort = proto.DefaultKeepalive, 443
+	if _, err := e.Apply(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	k3, _ := wg.ParseKey(testfix.WGKey(testfix.VPS3.Key))
+	via, udp, spoke := netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("198.51.100.7:41000"), "198.51.100.7:50000"
+	srv.At = map[netip.AddrPort]netip.AddrPort{via: netip.MustParseAddrPort(spoke)}
+	report := func(d time.Duration, at netip.AddrPort, received int64) {
+		now = now.Add(d)
+		r.h.Stats = []wg.PeerStats{{PublicKey: k3, Endpoint: at, RxBytes: received}}
+	}
+	report(0, via, 32)
+	shows("a spoke on TCP", spoke, proto.TransportTCP)
+	report(20*time.Second, udp, 64)
+	shows("its first packet over UDP", spoke, proto.TransportTCP)
+	report(5*time.Minute, udp, 64)
+	shows("nothing after it", spoke, proto.TransportTCP)
+	report(20*time.Second, udp, 96)
+	shows("a later sample's", udp.String(), "")
+}
+
 // A hub's TCP fallback takes TLS on its tcp_port and hands what comes in to
 // WireGuard on 127.0.0.1; the status names a spoke on it at its TCP
 // address. A port it cannot take only degrades the apply (amendment A57).

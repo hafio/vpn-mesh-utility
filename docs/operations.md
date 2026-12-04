@@ -344,7 +344,10 @@ chip carries a `TCP` tag on both ends, and each end's node page says so in its C
 (`TCP fallback to vps-1: WireGuard over UDP is blocked on its network` on the spoke's) and its
 peers' Via column. The node's state stays `in sync`: the fallback works, nothing is wrong with
 the node. When the TLS connection ends (the spoke moved to another network, the hub's agent
-restarted) the spoke goes back to UDP at once, and the tag clears with its next heartbeat. The spoke's
+restarted) the spoke goes back to UDP at once; each end's tag clears only once UDP carries the
+link, when that end has received over it at two heartbeats, so a try the network cuts after one
+exchange keeps the tag. A spoke's end clears within about a minute; a hub's, which hears an idle
+spoke only at its handshakes, can take a few minutes. The spoke's
 journal says `TCP fallback: dialling the hub over TLS` when it turns to the fallback and
 `TCP fallback: connected to the hub` once TLS is up; `cannot reach the hub` instead means the
 port is closed on the way (the hub's firewall, or a cloud firewall in front of it).
