@@ -252,15 +252,15 @@
     "semantic_hash": ""
   },
   "docs/spec.md": {
-    "mtime": 1796293863.6036546,
-    "seen": 1796346003.5282567,
-    "ast_hash": "507ec76b4d32a5e4a431cf8ef1b9309a",
+    "mtime": 1796444736.8543694,
+    "seen": 1796446178.7114947,
+    "ast_hash": "6058c427aeaa61c9922cf7da54cf3da7",
     "semantic_hash": ""
   },
   "docs/test.md": {
-    "mtime": 1796293863.8236544,
-    "seen": 1796346003.52826,
-    "ast_hash": "a7f9f4467ec130e06e341e91987341e7",
+    "mtime": 1796444736.8531225,
+    "seen": 1796446178.7114964,
+    "ast_hash": "b0bf28aecbbcdac075f5e2138e38ab7e",
     "semantic_hash": ""
   },
   "cmd/meshctl/agent.go": {
@@ -642,9 +642,9 @@
     "semantic_hash": ""
   },
   "docs/agent-protocol.md": {
-    "mtime": 1796293863.2946553,
-    "seen": 1796346003.5280013,
-    "ast_hash": "a36b15ab25f6e1aa9b1ca2321bd98c0f",
+    "mtime": 1796444744.7243028,
+    "seen": 1796446178.711324,
+    "ast_hash": "ef68406582d7ce2cf9edd6012585cb19",
     "semantic_hash": ""
   },
   "docs/commands.md": {
@@ -654,9 +654,9 @@
     "semantic_hash": ""
   },
   "docs/operations.md": {
-    "mtime": 1796293863.422655,
-    "seen": 1796346003.528183,
-    "ast_hash": "87e91db5a4461014211c51c0f57ea5d7",
+    "mtime": 1796444736.8520565,
+    "seen": 1796446178.7114563,
+    "ast_hash": "1dd16f7341b6f4577efb16f3a43ab9e9",
     "semantic_hash": ""
   },
   "docs/security.md": {
@@ -2280,15 +2280,15 @@
     "semantic_hash": ""
   },
   "internal/server/api/liveness.go": {
-    "mtime": 1796104783.7004921,
-    "seen": 1796106464.8741949,
-    "ast_hash": "8e0424f2aa937e4f1b269fe4b435df08",
+    "mtime": 1796444736.8470354,
+    "seen": 1796446178.7052987,
+    "ast_hash": "592fd811a936e463284729f96b268f11",
     "semantic_hash": ""
   },
   "internal/server/api/liveness_test.go": {
-    "mtime": 1796104813.7911115,
-    "seen": 1796106464.874198,
-    "ast_hash": "e31c245a488968f63c17d8601d8884af",
+    "mtime": 1796444736.8488834,
+    "seen": 1796446178.705302,
+    "ast_hash": "1f38a6168aabb89f116c1227a89bd170",
     "semantic_hash": ""
   },
   "internal/agent/agentfake/tcp.go": {

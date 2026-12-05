@@ -10,12 +10,15 @@ import (
 )
 
 // Liveness (amendment A59). A node with an agent is alive while its last
-// heartbeat is younger than two heartbeats (deadAfter, 40 s). A peer is
-// alive in a node's report while that report heard from it within two of
-// the peer's keepalives, and the node is alive. A phone is alive while an
-// alive hub's report says so of it. The pages show "alive", and when a node
-// or peer was last seen only once it is not.
-const deadAfter = 2 * proto.Heartbeat * time.Second
+// heartbeat is younger than two heartbeats and five seconds (deadAfter,
+// 45 s): after one lost report the next comes just past two heartbeats, by
+// its latency and the stored time's whole seconds, and must not show the
+// node dead for that moment. A peer is alive in a node's report while that
+// report heard from it within two of the peer's keepalives, and the node is
+// alive. A phone is alive while an alive hub's report says so of it. The
+// pages show "alive", and when a node or peer was last seen only once it is
+// not.
+const deadAfter = 2*proto.Heartbeat*time.Second + 5*time.Second
 
 // quietLimit is how many seconds a peer may send nothing and stay alive:
 // two of its keepalives, a second less for the heartbeats' timing (the

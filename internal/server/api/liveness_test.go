@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
@@ -118,8 +119,15 @@ func TestLiveness(t *testing.T) {
 		t.Errorf("a hub that hears no one judged: %q %q", got["vps-2"].Reach, got["vps-1"].Reach)
 	}
 
-	// Two heartbeats later nothing is alive, and dead hubs are no pair.
-	h.clock.Advance(deadAfter)
+	// One report lost and the next one late: a node is still alive a
+	// second short of two heartbeats and five seconds.
+	h.clock.Advance(deadAfter - time.Second)
+	if got := list(); !got["vps-1"].Alive || !got["vps-2"].Alive {
+		t.Errorf("dead %s after a heartbeat: %+v", deadAfter-time.Second, got)
+	}
+
+	// After that nothing is alive, and dead hubs are no pair.
+	h.clock.Advance(time.Second)
 	got = list()
 	for name, n := range got {
 		if n.Alive || n.Reach != nil {
@@ -127,7 +135,7 @@ func TestLiveness(t *testing.T) {
 		}
 	}
 	vps1 := got["vps-1"]
-	if state, label := Health(vps1, h.clock.Now()); label != "dead" || SeenLabel(vps1.Alive, vps1.Seen(), h.clock.Now()) != "last seen 40s ago" {
+	if state, label := Health(vps1, h.clock.Now()); label != "dead" || SeenLabel(vps1.Alive, vps1.Seen(), h.clock.Now()) != "last seen 45s ago" {
 		t.Errorf("vps-1 after %s = %s %q", deadAfter, state, label)
 	}
 }

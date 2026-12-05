@@ -431,7 +431,8 @@ reported), `config_version`, `applied_version` and `alive` (amendment A59: the c
 heard from it lately; absent otherwise, and from a control plane before A59).
 
 **Liveness** (amendment A59). The control plane judges every node and peer from the reports. A
-node with an agent is alive while its last heartbeat is younger than two heartbeats (40 s), and
+node with an agent is alive while its last heartbeat is younger than two heartbeats and five
+seconds (45 s, so one lost report does not show it dead for a moment), and
 `dead` (red) after. A peer in a node's report is alive while that report heard from it within
 two of the peer's keepalives, a second less (39 s at the default 20 s; a peer that sends none,
 within two heartbeats), and the node is alive. A phone is alive (`tunnel on`) while an alive
