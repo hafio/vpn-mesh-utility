@@ -400,7 +400,7 @@ First run: `docker compose run --rm meshctl-agent agent join --server … --toke
 
 ## 13. Build
 
-- Go 1.27 (`go 1.27`, `toolchain go1.27.4` in go.mod), `CGO_ENABLED=0` for every shipped binary.
+- Go 1.27 (`go 1.27`, `toolchain go1.27.5` in go.mod), `CGO_ENABLED=0` for every shipped binary.
 - Key modules: `golang.zx2c4.com/wireguard/wgctrl`, `golang.zx2c4.com/wireguard` (userspace;
   its `tun` package brings in `golang.zx2c4.com/wintun` on Windows),
   `golang.zx2c4.com/wireguard/windows/tunnel/winipcfg`, `github.com/vishvananda/netlink`,
