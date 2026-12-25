@@ -68,7 +68,7 @@ func TestDashboardHealth(t *testing.T) {
 	// Two nodes of one mesh on one machine (amendment A53) are a warning,
 	// named.
 	shared := NodeInfo{Enrolled: true, Alive: true, LastSeen: seen(time.Second), InSync: true, SharesMachine: []string{"box", "hub4"}}
-	if got, label := Health(shared, now); got != proto.HealthWarn || !strings.Contains(label, "on one machine with box, hub4 of this mesh") {
+	if got, label := Health(shared, now); got != proto.HealthWarn || label != "duplicated machine: box, hub4" {
 		t.Errorf("a node sharing its machine = %s %q", got, label)
 	}
 	// A phone is heard of through its hubs, anything else by its

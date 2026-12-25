@@ -328,9 +328,10 @@ a compose file does; `checkStackSample` (deploy/samples_test.go) pins what it do
 
 A Swarm that runs over the mesh never runs the agents: after a reboot it could not start them.
 
-Two nodes of one mesh on one machine -- their agents present the same machine id -- are a warning on
-the dashboard, the node page and in `node show`: they fail together and clash on the mesh
-network's and the bridge's names. Nodes of different meshes share a host freely.
+Two nodes of one mesh on one machine -- their agents present the same machine id -- are a warning
+(`duplicated machine`, with the other nodes' names) on the dashboard, the node page and in
+`node show`: they fail together and clash on the mesh network's and the bridge's names. Nodes of
+different meshes share a host freely.
 
 ## The host firewall
 

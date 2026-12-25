@@ -103,15 +103,18 @@ Every doc (README.md and docs/*.md) opens with a `## Contents` section listing i
 ## Releases
 
 The GitHub tag is the only version source. Pushing `v1.2.3` runs `.github/workflows/tag.yml`: the
-gates on ubuntu and windows (`ci.yml`), a multi-arch image pushed to
-`ghcr.io/hafio/vpn-mesh-utility:1.2.3`, the binaries for every `BUILD_TARGETS` entry, then a
-GitHub release with `SHA256SUMS.txt`. The image is public as soon as it is pushed, as `1.2.3`,
-`1.2`, `1` and, when the tag is the highest `vX.Y.Z`, `latest` (a pre-release gets its own
-version tag only); GitHub's Latest Release moves with `latest`. The trivy step that follows reads
-the linux/amd64 image; if it or a binaries leg fails, there is no GitHub release but those tags
-stay, so push a fixed tag or remove them in GHCR. Nothing runs on an ordinary push or pull
-request (except pull requests that touch CI files), so run `./scripts/dev.sh full` on a clean
-checkout before tagging.
+gates on ubuntu and windows (`ci.yml`), a multi-arch image for
+`ghcr.io/hafio/vpn-mesh-utility`, the binaries for every `BUILD_TARGETS` entry, then a GitHub
+release with `SHA256SUMS.txt`. The image is pushed under its digest only and trivy reads its
+linux/amd64 and linux/arm64 halves; once both pass and every binaries leg has built, the `publish`
+job names that digest `1.2.3`, `1.2`, `1` and, when the tag is the highest `vX.Y.Z`, `latest` (a
+pre-release gets its own version tag only); GitHub's Latest Release moves with `latest`. So a run
+that fails anywhere before `publish` leaves no image tag and no release: push a fix and tag again.
+A failure in `publish` or in the last job, `release`, can leave image tags, always on the scanned
+digest, without a release: re-run the failed job within 7 days, while its artifacts exist, and
+not once a higher version has been tagged, because a re-run keeps the first attempt's `latest`.
+Nothing runs on an ordinary push or pull request (except pull requests that touch CI files), so
+run `./scripts/dev.sh full` on a clean checkout before tagging.
 
 `tag.yml` is the init-devops template with these divergences (action versions aside, which
 Dependabot moves):
@@ -122,7 +125,11 @@ Dependabot moves):
 - the binaries job exports `VERSION=<tag>` too, because `git describe` may name another tag on
   the same commit (a second release candidate, or a re-run);
 - the `plan` job picks `latest` as the template does but does not refuse tags other than
-  `vX.Y.Z`, so release candidates can be tagged.
+  `vX.Y.Z`, so release candidates can be tagged;
+- the `image` job pushes by digest only and scans each platform of that digest, and a separate
+  `publish` job adds the tags once `image` and `binaries` have passed (the template pushes the
+  tags with the build and scans afterwards); the digest and its tags travel to `publish` and
+  `release` as the `imgref-image` artifact, not as a job output.
 
 The workflows also lack these parts of the current template: the library shape, and `cov` in the
 CI gates (`ci.yml` runs `all scan`).

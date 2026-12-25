@@ -2111,7 +2111,12 @@ func TestLocalUIThroughTheAgent(t *testing.T) {
 	dir, _ := joinedTo(t, testfix.ServerConfig())
 	sock, addr := filepath.Join(dir.Path, "agent.sock"), freePort(t)
 	r := startWith(t, dir, sock, func(d *Deps) { d.UIListen = addr })
-	eventually(t, "the first config", func() bool { return r.peers() == 2 })
+	// The peers are set before the apply ends; the status shows the config
+	// only once it has.
+	eventually(t, "the first config", func() bool {
+		st, err := localapi.NewClient(sock).Status(context.Background())
+		return r.peers() == 2 && err == nil && st.AppliedVersion == 3
+	})
 	st, err := localapi.NewClient(sock).Status(context.Background())
 	if err != nil || st.MTU != proto.DefaultMTU || st.Keepalive != 0 {
 		t.Fatalf("status = %+v, %v; want the config's MTU and no keepalive on a server", st, err)

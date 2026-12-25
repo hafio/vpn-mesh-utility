@@ -60,10 +60,10 @@ func CopyLine(c CopyInfo, loc *time.Location) string {
 	return fmt.Sprintf("a second copy on %s, the same machine, was refused at %s", c.Hostname, at)
 }
 
-// SharesLine says a node runs on one machine with other nodes of its mesh
-// (amendment A53).
+// SharesLine says a node runs on one machine with other nodes of its mesh,
+// which it names (amendment A53).
 func SharesLine(names []string) string {
-	return "on one machine with " + strings.Join(names, ", ") + " of this mesh: run one node per machine and mesh (docs/containers.md)"
+	return "duplicated machine: " + strings.Join(names, ", ")
 }
 
 // withCopy adds the node's second copy, if the control plane saw one, and

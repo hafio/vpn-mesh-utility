@@ -1153,6 +1153,7 @@ First run.
 
 - CR-0007 A key that a new token cut off returns when the node is removed and an older version is rolled back - Withdrawn on the second look: recorded design, not a defect. A50 promises only that a rollback keeps an EXISTING node's keys; a node the version re-creates gets the keys it had then (docs/operations.md, docs/test.md, TestKeyHistory, TestRestoreKeepsWhatTheNodeBrought). The report misquoted the promise. Left as a wording nit: the rollback confirmation could say that a re-created node returns with the keys it had in that version.
 - CR-0029 uninstall.sh --data deletes another mesh's data when the mesh name is wrong - Withdrawn on the second look: nothing is deleted. The report stopped at locate(); remove() first runs meshctl agent reset --mesh <typed> --data <dir>, which refuses a data dir whose enrollment names another mesh (amendment A56, pinned by a test), and the script stops with 'nothing was deleted'. Left as a nit: the question could name the directory.
+- CR-0020 The tests of the web UI scripts compare source text - Accepted by the owner on 2026-12-26: a browser run would be a new test dependency, and the owner's look at the pages on a phone stays the real check. To be looked at again after 2027-12-31.
 
 ## Coverage
 

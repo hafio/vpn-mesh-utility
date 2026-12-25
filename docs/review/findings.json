@@ -504,7 +504,7 @@
       "area": "tests",
       "severity": "nit",
       "confidence": "verified",
-      "status": "open",
+      "status": "accepted",
       "locations": [
         "internal/server/ui/ui_test.go:1471-1484",
         "internal/server/ui/phone_test.go:37-48"
@@ -518,8 +518,10 @@
         "commit": "73af389"
       },
       "resolved": null,
-      "history": [],
-      "notes": "Second look 2026-12-25: Confirmed."
+      "history": [
+        "2026-12-26: accepted (owner's decision)"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed. Accepted by the owner 2026-12-26: a browser run would be a new test dependency, and the owner's look at the pages on a phone stays the real check. Look at it again after 2027-12-31."
     },
     {
       "id": "CR-0021",

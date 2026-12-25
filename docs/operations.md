@@ -995,7 +995,7 @@ connection by name.
 | `... MESHCTL_MODE is not set, so this container runs a node` | a control plane's container without `MESHCTL_MODE=control`: set it |
 | `has not joined a mesh and has no join token` | a node container's first start without a token: `MESHCTL_TOKEN=<token> docker compose up -d` (or `MESHCTL_TOKEN` in `.env`) |
 | `... MESHCTL_TOKEN_FILE names ..., which does not exist or is empty` | a node that has not joined yet found no token file: write the token there, or set `MESHCTL_TOKEN` (a joined node runs on without the file) |
-| `on one machine with box of this mesh` | two nodes of one mesh run on one machine (amendment A53): keep one, and use host mode's `--containers` for the containers |
+| `duplicated machine: box` | this node and `box`, two nodes of one mesh, run on one machine (amendment A53): keep one, and use host mode's `--containers` for the containers (docs/containers.md) |
 | `the server refused this join token on an earlier start` | the token was spent (used or expired) before the node joined: issue a new one with `meshctl node token <name>` and start with it |
 | `userspace WireGuard needs /dev/net/tun` | the container has no tun device: map it (`devices: ["/dev/net/tun:/dev/net/tun"]`), or set `MESHCTL_WG_BACKEND=kernel` if the host has the module |
 | `wg show` does not list a userspace wg0 | the agent could not create `/var/run/wireguard/wg0.sock` (its log says why; a container has no `wg` anyway): use `meshctl status` |

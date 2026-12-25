@@ -106,8 +106,9 @@ binary, the same reasoning as the control plane's stack.
 **One node per machine and mesh.** Two nodes of one mesh on one machine -- a host-mode node beside
 a container-mode one, or two container-mode ones -- work, but give nothing a host-mode node's
 `--containers` does not, take two of the host's UDP ports, fail together, and clash on the mesh
-network's and the bridge's names; the control plane warns about them. Nodes of different meshes
-share a host in any mix: each mesh's interface, ports, network and bridge are named after its slot.
+network's and the bridge's names; the control plane warns about them (`duplicated machine`). Nodes
+of different meshes share a host in any mix: each mesh's interface, ports, network and bridge are
+named after its slot.
 
 ## The control plane
 

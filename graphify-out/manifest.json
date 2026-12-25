@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/tag.yml": {
-    "mtime": 1798220547.177327,
-    "seen": 1798235905.62352,
-    "ast_hash": "897f6fe8dd62b1675ce94c4b3a166a33",
+    "mtime": 1798236787.750138,
+    "seen": 1798237669.578406,
+    "ast_hash": "5c581f312453d749cabc46f8013830b6",
     "semantic_hash": ""
   },
   "CLAUDE.md": {
@@ -246,15 +246,15 @@
     "semantic_hash": ""
   },
   "docs/developer.md": {
-    "mtime": 1798220483.0570853,
-    "seen": 1798235905.6408317,
-    "ast_hash": "f7613a2f50d9a16b2092d681063045ff",
+    "mtime": 1798236787.7509315,
+    "seen": 1798237669.60343,
+    "ast_hash": "9f5e2e94253d4a0fa25727042b1f9d1e",
     "semantic_hash": ""
   },
   "docs/spec.md": {
-    "mtime": 1798220547.1802244,
-    "seen": 1798235905.6408832,
-    "ast_hash": "0b69145210740b6ba6332a00688c06e4",
+    "mtime": 1798236560.2882555,
+    "seen": 1798237669.6035497,
+    "ast_hash": "18a4886a965d12668cf80fee6bed0181",
     "semantic_hash": ""
   },
   "docs/test.md": {
@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   "internal/agent/agent_test.go": {
-    "mtime": 1798218279.0040329,
-    "seen": 1798235905.6250327,
-    "ast_hash": "e4d682cfd5b7a359d9379f9ce754653d",
+    "mtime": 1798237165.4976408,
+    "seen": 1798237669.581673,
+    "ast_hash": "2c105dd94fe5f6517f2514f5b2305442",
     "semantic_hash": ""
   },
   "internal/agent/agentfake/agentfake.go": {
@@ -654,15 +654,15 @@
     "semantic_hash": ""
   },
   "docs/operations.md": {
-    "mtime": 1798220304.8154488,
-    "seen": 1798235905.6408336,
-    "ast_hash": "8725c895ae1b4937a960e9620c3dcf29",
+    "mtime": 1798237683.2548954,
+    "seen": 1798238158.1120014,
+    "ast_hash": "c759c627615ed630a77f47514e2a918a",
     "semantic_hash": ""
   },
   "docs/security.md": {
-    "mtime": 1798220304.7854488,
-    "seen": 1798235905.6408818,
-    "ast_hash": "e4052932b3928d6c8533cb7860352cf0",
+    "mtime": 1798237699.520159,
+    "seen": 1798238158.1120644,
+    "ast_hash": "df923e1de228338a6bc6efe04c97468b",
     "semantic_hash": ""
   },
   "cmd/meshctl/import.go": {
@@ -1218,15 +1218,15 @@
     "semantic_hash": ""
   },
   "internal/server/api/health.go": {
-    "mtime": 1796200162.0185544,
-    "seen": 1796200519.4883301,
-    "ast_hash": "100d428e0044666820767a537f8dc6e6",
+    "mtime": 1798237683.2539248,
+    "seen": 1798238158.1019056,
+    "ast_hash": "b31123930a334d6995c00def850c2b27",
     "semantic_hash": ""
   },
   "internal/server/api/health_test.go": {
-    "mtime": 1796200162.0188053,
-    "seen": 1796200519.488334,
-    "ast_hash": "9930c207e7dc66d9582815b5e63adbc8",
+    "mtime": 1798237683.254585,
+    "seen": 1798238158.1019094,
+    "ast_hash": "d0145349a8a1ab70341e15232c688f8d",
     "semantic_hash": ""
   },
   "cmd/meshctl/ui.go": {
@@ -1860,9 +1860,9 @@
     "semantic_hash": ""
   },
   "docs/containers.md": {
-    "mtime": 1796015216.7985346,
-    "seen": 1796017589.7012007,
-    "ast_hash": "edbcb468f79af22ec8b81c248edd9a52",
+    "mtime": 1798237696.248781,
+    "seen": 1798238158.1119614,
+    "ast_hash": "5f0fb8ae250f5bde89cee16e150ad53b",
     "semantic_hash": ""
   },
   "internal/server/api/meshes_test.go": {
@@ -2358,9 +2358,9 @@
     "semantic_hash": ""
   },
   "docs/review/findings.json": {
-    "mtime": 1798208890.6961973,
-    "seen": 1798210136.3141308,
-    "ast_hash": "1e9de0e754ee210277e2ea36aa432193",
+    "mtime": 1798236577.464303,
+    "seen": 1798237669.5815263,
+    "ast_hash": "82cc3c430376acbce83b7dc54b36a7e3",
     "semantic_hash": ""
   },
   "internal/agent/apply/probe.go": {
@@ -2424,9 +2424,9 @@
     "semantic_hash": ""
   },
   "docs/review/2026-12-25-critical-review.md": {
-    "mtime": 1798208918.571389,
-    "seen": 1798210136.3370605,
-    "ast_hash": "8e8a3ef71df0e43375c34c768ee16cd5",
+    "mtime": 1798236577.4651833,
+    "seen": 1798237669.6034842,
+    "ast_hash": "abed9ac80c47515258cc00e007132762",
     "semantic_hash": ""
   },
   "cmd/meshctl/confirm_test.go": {
