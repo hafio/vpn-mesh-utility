@@ -29,7 +29,7 @@ func meshCommands() []command {
 }
 
 func setupMeshAdd(fs *flag.FlagSet, e *env) action {
-	client, asJSON := socketFlagsOnly(fs)
+	client, asJSON := socketFlagsOnly(fs, e)
 	cidr := fs.String("mesh-cidr", "", "the mesh's IPv4 network, a /16 to /22 (default: the first free 10.x.0.0/16)")
 	zone := fs.String("dns-zone", "", "the mesh's DNS zone (default: the mesh's name)")
 	ipv6 := fs.String("ipv6", api.IPv6Auto, "the mesh's IPv6 prefix: a /48 to /64, auto (a random unique local /64) or off")
@@ -53,7 +53,7 @@ func setupMeshAdd(fs *flag.FlagSet, e *env) action {
 }
 
 func setupMeshList(fs *flag.FlagSet, e *env) action {
-	client, asJSON := socketFlagsOnly(fs)
+	client, asJSON := socketFlagsOnly(fs, e)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {
 			return err
@@ -75,7 +75,7 @@ func setupMeshList(fs *flag.FlagSet, e *env) action {
 }
 
 func setupMeshShow(fs *flag.FlagSet, e *env) action {
-	client, asJSON := socketFlagsOnly(fs)
+	client, asJSON := socketFlagsOnly(fs, e)
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -123,7 +123,7 @@ func udpRetryRow(minutes int) string {
 }
 
 func setupMeshSet(fs *flag.FlagSet, e *env) action {
-	client, asJSON := socketFlagsOnly(fs)
+	client, asJSON := socketFlagsOnly(fs, e)
 	rename := fs.String("name", "", "a new name for the mesh (its uuid and slot stay)")
 	cidr := fs.String("mesh-cidr", "", "the mesh's IPv4 network, a /16 to /22; only while the mesh has no nodes")
 	zone := fs.String("dns-zone", "", "the mesh's DNS zone")
@@ -189,7 +189,7 @@ func setupMeshSet(fs *flag.FlagSet, e *env) action {
 }
 
 func setupMeshRemove(fs *flag.FlagSet, e *env) action {
-	client, asJSON := socketFlagsOnly(fs)
+	client, asJSON := socketFlagsOnly(fs, e)
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {

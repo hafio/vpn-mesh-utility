@@ -10,10 +10,13 @@ name: Tag
 #     -> binaries cross-compile per BUILD_TARGETS              (if shipping)
 #     -> release  created last, with artifacts, checksums, digest
 #
-# A failure anywhere leaves no release. Nothing is public, so there is nothing
-# to clean up: read the logs artifact, push a fix, tag again.
+# A failure anywhere leaves no release: read the logs artifact, push a fix, tag
+# again. The one thing that can be public by then is the image: its tags are
+# pushed with the build, before the trivy gate and without waiting for
+# `binaries`, so after a failure in either, check what GHCR holds.
 #
-# THREE SHAPES, ALL VERBATIM. Copy this file unchanged into any repo:
+# THREE SHAPES. This is the init-devops template with the divergences that
+# docs/developer.md (Releases) lists:
 #
 #   image-only     Dockerfile present, BUILD_TARGETS unset. Binaries skip.
 #   binaries-only  no Dockerfile, BUILD_TARGETS set. Image and trivy skip.
@@ -48,8 +51,25 @@ jobs:
     outputs:
       ship_image: ${{ steps.shape.outputs.ship_image }}
       ship_binaries: ${{ steps.shape.outputs.ship_binaries }}
+      latest: ${{ steps.tag.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every tag, to tell whether this one is the highest
+
+      # `latest` -- the image tag and GitHub's Latest Release -- moves only for
+      # the highest vX.Y.Z release, so a pre-release or a hotfix on an older
+      # line leaves both where they are.
+      - id: tag
+        run: |
+          set -euo pipefail
+          # awk, not head: it reads all of git's output, so pipefail never
+          # sees a SIGPIPE. Only vX.Y.Z tags compete; v:refname sorts 3.10 > 3.9.
+          highest="$(git tag --list 'v*' --sort=-v:refname \
+            | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen { print; seen = 1 }')"
+          if [ "$highest" = "$GITHUB_REF_NAME" ]; then latest=true; else latest=false; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "::notice::tag $GITHUB_REF_NAME -- highest release $highest, latest=$latest"
 
       - id: shape
         env:
@@ -123,14 +143,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }} # no PAT for same-repo pushes
 
+      # `latest` only for the highest release (plan). latest=false stops the
+      # action adding its own `latest` to every non-pre-release semver tag.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ steps.name.outputs.image }}
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ needs.plan.outputs.latest == 'true' }}
 
       # The one deliberate divergence from dev.sh: multi-arch buildx and a
       # registry push cannot run identically on a laptop. `dev.sh image` is
@@ -145,10 +170,11 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # PROJECT DIVERGENCE (approved 2026-10-12, the only edit to this
-          # template): the image cross-compiles meshctl for every target it
-          # serves at /dl/*, and the build context carries no git history, so
-          # the tag is handed in. The Dockerfile stamps it via -X main.version.
+          # The image cross-compiles meshctl for every target it serves at
+          # /dl/*, and the build context carries no git history, so the tag is
+          # handed in. The Dockerfile stamps it via -X main.version. PROJECT
+          # DIVERGENCE: no COMMIT, which the template passes too and the
+          # Dockerfile does not stamp.
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -156,9 +182,11 @@ jobs:
           sbom: true
 
       # A second pass: `scan` in the gates job already failed the run on any
-      # fixable CVE, but only this one sees the pushed multi-arch digest.
-      # The image is live at this point, though no release will reference it,
-      # so a failure here leaves it unreferenced rather than published.
+      # fixable CVE, but only this one looks at the pushed image, and only at
+      # its linux/amd64 half (trivy takes the runner's platform).
+      # The image is already public under its tags at this point (version,
+      # major.minor, major and, for the highest release, latest). A failure
+      # here stops the GitHub release and does NOT take those tags back.
       # The action, not `docker run aquasec/trivy:latest` -- a floating image
       # tag is an unpinned dependency pulled at runtime. Pinned by SHA here,
       # so Dependabot tracks it like every other action.
@@ -196,6 +224,9 @@ jobs:
       # same `build` task serves local use and cross-compilation.
       - name: Cross-compile
         env:
+          # PROJECT DIVERGENCE: the tag, not git describe, which may name
+          # another tag on the same commit (a second release candidate).
+          VERSION: ${{ github.ref_name }}
           TARGET_OS: ${{ matrix.target.os }}
           TARGET_ARCH: ${{ matrix.target.arch }}
         run: ./scripts/dev.sh build
@@ -241,6 +272,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           REF: ${{ needs.image.outputs.ref }}
+          LATEST: ${{ needs.plan.outputs.latest }} # true or false, from plan
         run: |
           set -euo pipefail
 
@@ -267,9 +299,12 @@ jobs:
 
           # Word-splitting is intentional: no binaries means no file args.
           # Add --draft here if you would rather review before it goes public.
+          # --latest from plan: an older-line hotfix is not the Latest Release,
+          # which GitHub would otherwise make it.
           # shellcheck disable=SC2046
           gh release create "$TAG" \
             --verify-tag \
             --title "$TAG" \
+            --latest="$LATEST" \
             --notes-file notes.md \
             $(ls -1 dist/* 2>/dev/null || true)

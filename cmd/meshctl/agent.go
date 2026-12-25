@@ -153,7 +153,7 @@ func setupAgentRun(fs *flag.FlagSet, e *env) action {
 	runtime := fs.String("runtime-socket", agent.RuntimeAuto,
 		"the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path")
 	statusEvery := fs.Duration("status-every", 20*time.Second,
-		"how often the agent reports to the server; the server's --hub-down-after must be longer on a hub")
+		"how often the agent reports to the server: it can only shorten the control plane's heartbeat (20 s), which replaces a longer value; the server's --hub-down-after must be longer on a hub")
 	machine := machineIDFlag(fs)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {

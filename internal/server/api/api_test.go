@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -167,6 +168,17 @@ func (h *harness) latestVersion(t *testing.T) int64 {
 	return v
 }
 
+// setKeepalive writes the first mesh's keepalive past every check: 9999
+// gives the mesh a plan with errors, which the reconciler refuses.
+func (h *harness) setKeepalive(t *testing.T, seconds string) {
+	t.Helper()
+	if err := h.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+		return tx.SetSetting(store.SettingKeepalive, seconds)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // signed builds a request signed by node f at time at, presenting f's
 // fixture session and first ticket. The server takes that ticket at every
 // request after the first, as the retry of a lost answer (amendment A50).
@@ -255,6 +267,65 @@ func TestSignedRequestRejections(t *testing.T) {
 	}
 	if h.latestVersion(t) != before || h.hub.Subscribers() != 0 {
 		t.Fatal("a rejected request changed state or opened a stream")
+	}
+}
+
+// The log line of a refused or failed request says who asked: the node its
+// headers name, once they parse, and the client's address, past a trusted
+// proxy. Neither the session nor the ticket is in it.
+func TestRefusalsAreLoggedWithWhoAsked(t *testing.T) {
+	h := newHarness(t)
+	h.seedServers(t)
+	var logs bytes.Buffer
+	d := Deps{DB: h.db, Hub: h.hub, Reconciler: h.rec, Now: h.clock.Now, ServerURL: testURL, Version: "v1.0.0", ConfigKey: testfix.ConfigKey(),
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	from := func(r *http.Request, remote string) *http.Request {
+		r.RemoteAddr = remote
+		r.Header.Set("X-Forwarded-For", "203.0.113.77")
+		return r
+	}
+	const proxy = "192.0.2.1:1234"
+	now := h.clock.Now()
+	for _, c := range []struct {
+		name   string
+		to     http.Handler
+		req    *http.Request
+		fail   int64 // the transaction that fails, 0 for none
+		status int
+		want   []string
+		never  []string
+	}{
+		{"a clock behind, through the proxy", New(d),
+			from(signed(http.MethodGet, proto.PathConfig, nil, testfix.VPS2, now.Add(-2*time.Minute)), proxy), 0, 401,
+			[]string{`msg="request refused"`, "node_id=2", "ip=203.0.113.77", "code=clock_skew"}, nil},
+		{"an address claimed without a proxy", New(d),
+			from(signed(http.MethodGet, proto.PathConfig, nil, testfix.VPS2, now.Add(-2*time.Minute)), "198.51.100.9:4000"), 0, 401,
+			[]string{"node_id=2", "ip=198.51.100.9"}, []string{"203.0.113.77"}},
+		{"unsigned", New(d), from(httptest.NewRequest(http.MethodGet, proto.PathConfig, nil), proxy), 0, 401,
+			[]string{`msg="request refused"`, "ip=203.0.113.77", "code=unauthorized"}, []string{"node_id"}},
+		{"a broken store", New(d), from(signed(http.MethodGet, proto.PathConfig, nil, testfix.VPS2, now), proxy), 1, 500,
+			[]string{`msg="request failed"`, "node_id=2", "ip=203.0.113.77", "disk I/O error"}, nil},
+		{"the admin socket", NewAdmin(d), from(httptest.NewRequest(http.MethodGet, AdminNodes+"/ghost", nil), "@"), 0, 404,
+			[]string{`msg="request refused"`, "code=not_found"}, []string{"node_id", "ip="}},
+	} {
+		logs.Reset()
+		h.db.n.Store(0)
+		h.db.fail.Store(c.fail)
+		w, eb := serve(c.to, c.req)
+		got := logs.String()
+		if w.Code != c.status || strings.Count(got, "\n") != 1 {
+			t.Errorf("%s: %d %+v, logged %q", c.name, w.Code, eb, got)
+		}
+		for _, s := range c.want {
+			if !strings.Contains(got, s) {
+				t.Errorf("%s: the log lacks %q: %q", c.name, s, got)
+			}
+		}
+		for _, s := range append(c.never, testfix.Session(testfix.VPS2.ID), testfix.Ticket(testfix.VPS2.ID)) {
+			if strings.Contains(got, s) {
+				t.Errorf("%s: the log has %q", c.name, s)
+			}
+		}
 	}
 }
 
@@ -608,6 +679,51 @@ func TestStatusRecordsTheHeartbeat(t *testing.T) {
 	}
 }
 
+// A change of the families a host can use that is not stored -- the mesh's
+// plan has errors, or the store fails -- does not cost the node its
+// heartbeat: it is logged, the heartbeat is recorded, and the next one
+// tries the change again.
+func TestStatusIsRecordedWhenTheFamiliesAreNot(t *testing.T) {
+	h := newHarness(t)
+	h.seedServers(t)
+	var logs bytes.Buffer
+	pub := New(Deps{DB: h.db, Hub: h.hub, Reconciler: h.rec, Now: h.clock.Now, ServerURL: testURL, Version: "v1.0.0", ConfigKey: testfix.ConfigKey(),
+		Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	// beat is vps-1's next heartbeat; it returns the node as it is after.
+	beat := func(families string) store.Node {
+		t.Helper()
+		h.clock.Advance(30 * time.Second)
+		body := `{"applied_version":1,"agent_version":"v1.0.0","wg_backend":"kernel","peers":[],"families":` + families + `}`
+		if w, eb := serve(pub, signed(http.MethodPost, proto.PathStatus, []byte(body), testfix.VPS1, h.clock.Now())); w.Code != 200 {
+			t.Fatalf("a heartbeat with families %s: %d %s", families, w.Code, eb.Message)
+		}
+		return h.node(t, "vps-1")
+	}
+
+	h.setKeepalive(t, "9999")
+	v := h.latestVersion(t)
+	if n := beat(`["ipv4"]`); n.LastSeen != h.clock.Now().Unix() || n.HostFamilies != "" || h.latestVersion(t) != v || h.audits(t, "node.families") != 0 {
+		t.Fatalf("a mesh whose plan has errors: last seen %d (now %d), families %q", n.LastSeen, h.clock.Now().Unix(), n.HostFamilies)
+	}
+	for _, want := range []string{"address families were not stored", "node=vps-1", "families=ipv4", "keepalive 9999"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the log lacks %q: %s", want, logs.String())
+		}
+	}
+	h.setKeepalive(t, "20")
+	logs.Reset()
+	if n := beat(`["ipv4"]`); n.HostFamilies != "ipv4" || h.audits(t, "node.families") != 1 || logs.Len() != 0 {
+		t.Fatalf("the mesh repaired: families %q, logged %q", n.HostFamilies, logs.String())
+	}
+
+	// Authenticated, its ticket moved on, then the change's transaction.
+	h.db.n.Store(0)
+	h.db.fail.Store(3)
+	if n := beat(`["ipv4","ipv6"]`); n.LastSeen != h.clock.Now().Unix() || n.HostFamilies != "ipv4" || !strings.Contains(logs.String(), "disk I/O error") {
+		t.Fatalf("a store that fails at the change: last seen %d (now %d), families %q, logged %q", n.LastSeen, h.clock.Now().Unix(), n.HostFamilies, logs.String())
+	}
+}
+
 // audits counts the audit rows with action.
 func (h *harness) audits(t *testing.T, action string) int {
 	t.Helper()
@@ -686,7 +802,7 @@ func TestPrefsChangeTheNodesOwnSettings(t *testing.T) {
 		{"an unknown exit", testfix.NAS, `{"exit":"ghost"}`, 404, proto.CodeNotFound},
 		{"an exit with a metacharacter", testfix.NAS, `{"exit":"vps-2;reboot"}`, 400, proto.CodeBadRequest},
 		{"nothing to change", testfix.NAS, `{}`, 400, proto.CodeBadRequest},
-		{"a field prefs does not take", testfix.NAS, `{"can_exit":true}`, 400, proto.CodeBadRequest},
+		{"only a field prefs does not take", testfix.NAS, `{"can_exit":true}`, 400, proto.CodeBadRequest},
 	} {
 		if w, eb, _ := post(c.from, c.body); w.Code != c.status || eb.Code != c.code {
 			t.Errorf("%s = %d %s %q, want %d %s", c.name, w.Code, eb.Code, eb.Message, c.status, c.code)
@@ -698,6 +814,56 @@ func TestPrefsChangeTheNodesOwnSettings(t *testing.T) {
 
 	if w, eb, resp := post(testfix.NAS, `{"exit":""}`); w.Code != 200 || resp.Version == 0 || h.node(t, "nas").ExitVia != 0 {
 		t.Fatalf("exit off = %d %s %+v", w.Code, eb.Message, resp)
+	}
+}
+
+// An agent of a newer release may send fields this control plane does not
+// know: the signed routes leave them out and take the rest (amendment A68).
+// What is not one JSON object of the right types is refused all the same,
+// and the admin API refuses a field it does not know.
+func TestUnknownFieldsOnAgentRoutes(t *testing.T) {
+	h := newHarness(t)
+	h.seed(t, storeNode(testfix.VPS1, true), storeNode(testfix.VPS2, true), storeNode(testfix.VPS3, true), containerNAS())
+	send := func(method, path, body string) (int, proto.ErrorBody) {
+		t.Helper()
+		w, eb := serve(h.pub, signed(method, path, []byte(body), testfix.NAS, h.clock.Now()))
+		return w.Code, eb
+	}
+	for _, c := range []struct {
+		name, method, path, body string
+		status                   int
+	}{
+		{"status", http.MethodPost, proto.PathStatus,
+			`{"applied_version":1,"agent_version":"v9.0.0","wg_backend":"kernel","peers":[{"name":"vps-1","rx_bytes":7,"jitter":3}],"battery":80}`, 200},
+		{"prefs", http.MethodPost, proto.PathPrefs, `{"keepalive":15,"can_exit":true}`, 200},
+		{"names", http.MethodPut, proto.PathNames, `{"names":[{"name":"web","kind":"service","ip":"10.77.128.129","port":80}],"runtime":"podman"}`, 200},
+		{"alive", http.MethodPost, proto.PathAlive, `{"nonce":"CCCCCCCCCCCCCCCCCCCCCCCCCC","load":1}`, 204},
+	} {
+		if code, eb := send(c.method, c.path, c.body); code != c.status {
+			t.Errorf("%s with an unknown field = %d %s, want %d", c.name, code, eb.Message, c.status)
+		}
+	}
+	nas := h.node(t, "nas")
+	if nas.AgentVersion != "v9.0.0" || nas.LastSeen != h.clock.Now().Unix() || nas.Keepalive != 15 || nas.CanExit || len(h.storedNames(t)) != 1 {
+		t.Fatalf("after the requests: %+v, names %v", nas, h.storedNames(t))
+	}
+
+	h.clock.Advance(time.Second)
+	for name, body := range map[string]string{"two values": report + "{}", "a stray brace": report + "}", "a field of the wrong type": `{"agent_version":1}`,
+		"not an object": "[]"} {
+		if code, eb := send(http.MethodPost, proto.PathStatus, body); code != 400 || eb.Code != proto.CodeBadRequest || h.node(t, "nas").LastSeen != nas.LastSeen {
+			t.Errorf("%s = %d %+v, want 400 and no heartbeat recorded", name, code, eb)
+		}
+	}
+	h.forget(t, testfix.NAS.ID)
+	hello := `{"machine_id":"` + testfix.MachineID + `","hostname":"nas","region":"eu"}`
+	if w, eb, _ := h.as(testfix.NAS, "", "", http.MethodPost, proto.PathHello, []byte(hello)); w.Code != 200 {
+		t.Errorf("hello with an unknown field = %d %s", w.Code, eb.Message)
+	}
+
+	code, eb := adminCall(t, h, http.MethodPatch, AdminNodes+"/nas", map[string]any{"keepalive": 30, "colour": "red"}, nil)
+	if code != 400 || !strings.Contains(eb.Message, `unknown field "colour"`) || h.node(t, "nas").Keepalive != 15 {
+		t.Errorf("the admin API with an unknown field = %d %q, keepalive %d; want 400 and nothing changed", code, eb.Message, h.node(t, "nas").Keepalive)
 	}
 }
 
@@ -821,6 +987,7 @@ func TestStoreFailuresAreInternalErrors(t *testing.T) {
 	h.seed(t, storeNode(testfix.VPS1, true), storeNode(testfix.VPS2, true), storeNode(testfix.VPS3, true), storeNode(testfix.NAS, true),
 		storeNode(testfix.Laptop, false))
 	report := `{"agent_version":"v1","wg_backend":"kernel","peers":[]}`
+	moved := `{"agent_version":"v1","wg_backend":"kernel","peers":[],"families":["ipv4"]}`
 	for i, c := range []struct {
 		name, method, path, body string
 		tx                       int64
@@ -829,8 +996,9 @@ func TestStoreFailuresAreInternalErrors(t *testing.T) {
 		{"config: read", http.MethodGet, proto.PathConfig, "", 2},
 		{"events: authenticate", http.MethodGet, proto.PathEvents, "", 1},
 		{"events: read", http.MethodGet, proto.PathEvents, "", 2},
-		{"status: record", http.MethodPost, proto.PathStatus, report, 2},
-		{"status: host families", http.MethodPost, proto.PathStatus, `{"agent_version":"v1","wg_backend":"kernel","peers":[],"families":["ipv4"]}`, 2},
+		{"status: move the ticket on", http.MethodPost, proto.PathStatus, report, 2},
+		{"status: record", http.MethodPost, proto.PathStatus, report, 3},
+		{"status: record after new host families", http.MethodPost, proto.PathStatus, moved, 4},
 		{"prefs: authenticate", http.MethodPost, proto.PathPrefs, `{"mtu":1380}`, 1},
 		{"prefs: read back", http.MethodPost, proto.PathPrefs, `{"mtu":1380}`, 3},
 		{"mesh: read", http.MethodGet, proto.PathMesh, "", 2},

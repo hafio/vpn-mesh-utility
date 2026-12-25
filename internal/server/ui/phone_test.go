@@ -12,6 +12,8 @@ import (
 
 	"github.com/boombuler/barcode/qr"
 
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
+	"github.com/hafio/vpn-mesh-utility/internal/server/api"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
@@ -175,5 +177,27 @@ func TestPhonePage(t *testing.T) {
 	}
 	if profiles != 1 {
 		t.Fatalf("%d phone.profile rows by user:admin in %+v", profiles, audit)
+	}
+}
+
+// A phone's page offers only the exits the phone can dial: a profile through
+// any other is refused (amendment A68).
+func TestDials(t *testing.T) {
+	const v4, v6 = "203.0.113.10:51820", "[2001:db8::10]:51820"
+	for _, c := range []struct {
+		family, endpoint, endpoint6 string
+		want                        bool
+	}{
+		{proto.FamilyDual, v4, "", true},
+		{proto.FamilyDual, "", v6, true},
+		{proto.FamilyDual, "", "", false},
+		{proto.FamilyIPv4, v4, v6, true},
+		{proto.FamilyIPv4, "", v6, false},
+		{proto.FamilyIPv6, v4, v6, true},
+		{proto.FamilyIPv6, v4, "", false},
+	} {
+		if got := dials(c.family, api.NodeInfo{Endpoint: c.endpoint, Endpoint6: c.endpoint6}); got != c.want {
+			t.Errorf("a phone of family %s dials a hub at %q and %q: %t, want %t", c.family, c.endpoint, c.endpoint6, got, c.want)
+		}
 	}
 }

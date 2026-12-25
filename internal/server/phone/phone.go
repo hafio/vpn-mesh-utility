@@ -88,6 +88,11 @@ func Render(p Profile) (string, error) {
 		}
 		return "", fmt.Errorf("%s is not an exit this phone can use (choices: %s)", p.Exit, strings.Join(choices, ", "))
 	}
+	// The full tunnel goes on the exit's peer: without one the profile would
+	// name an exit and leave the phone's internet outside the tunnel.
+	if p.Exit != "" && !slices.ContainsFunc(c.Peers, func(peer proto.Peer) bool { return peer.Name == p.Exit }) {
+		return "", fmt.Errorf("%s cannot be this phone's exit: it is not one of the hubs the phone dials", p.Exit)
+	}
 
 	var b strings.Builder
 	line := func(key string, value any) { fmt.Fprintf(&b, "%s = %v\n", key, value) }

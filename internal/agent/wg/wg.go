@@ -242,8 +242,9 @@ type Host interface {
 // that must leave the host past the tunnel while exit mode is on (the hubs'
 // endpoints and the control plane); off, they are ignored. Off also works
 // when the host has no adapter of that name, and then only takes away what
-// an agent that was killed left behind. It says how many changes it made,
-// so a repeat is a no-op.
+// an agent that was killed left behind. It says how many changes it made: a
+// repeat makes none, unless the host's network changed underneath, which it
+// then follows.
 type ExitRouter interface {
 	SetExit(name string, on bool, direct []netip.Addr) (int, error)
 }

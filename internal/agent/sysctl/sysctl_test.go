@@ -200,3 +200,42 @@ func TestIPv6(t *testing.T) {
 		t.Error("a host without /proc/sys must be taken to have IPv6")
 	}
 }
+
+// Reverse path filtering on an interface is the higher of its own value and
+// that of all (amendment A67), as the kernel takes it; a value that is
+// missing or no number is an error that names it, and a path is no interface.
+func TestRPFilter(t *testing.T) {
+	const all, own = "read net.ipv4.conf.all.rp_filter", "read net.ipv4.conf.eth0.100.rp_filter"
+	for _, c := range []struct {
+		all, own string
+		want     int
+		fail     string
+	}{
+		{"0", "0", 0, ""},
+		{"0", "1", 1, ""},
+		{"1", "0", 1, ""},
+		{"2", "1", 2, ""},
+		{"1", "2", 2, ""},
+		{"", "1", 0, all},
+		{"0", "", 0, own},
+		{"0", "strict", 0, own},
+	} {
+		values := map[string]string{"net/ipv4/ip_forward": "0"}
+		if c.all != "" {
+			values["net/ipv4/conf/all/rp_filter"] = c.all
+		}
+		if c.own != "" {
+			values["net/ipv4/conf/eth0.100/rp_filter"] = c.own
+		}
+		mode, err := fakeProc(t, values).RPFilter("eth0.100")
+		if mode != c.want || (err != nil) != (c.fail != "") || err != nil && !strings.Contains(err.Error(), c.fail) {
+			t.Errorf("all %q, the interface's %q: %d, %v; want %d, %q", c.all, c.own, mode, err, c.want, c.fail)
+		}
+	}
+	w := fakeProc(t, map[string]string{"net/ipv4/conf/all/rp_filter": "0", "net/ipv4/rp_filter": "1"})
+	for _, name := range []string{"", "..", "../ipv4", "/etc"} {
+		if mode, err := w.RPFilter(name); err == nil || !strings.Contains(err.Error(), "not an interface's name") {
+			t.Errorf("RPFilter(%q) = %d, %v", name, mode, err)
+		}
+	}
+}

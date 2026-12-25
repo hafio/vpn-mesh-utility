@@ -109,7 +109,7 @@ func TestOneRunningCopy(t *testing.T) {
 
 	// A new token for vps-3 while it runs: it is told it was replaced, takes
 	// its tunnel down and stops.
-	if out, err := l.meshctl("", nil, "node", "token", "vps-3", "--data", l.data("server")); err != nil {
+	if out, err := l.meshctl("", nil, "node", "token", "vps-3", "--yes", "--data", l.data("server")); err != nil {
 		t.Fatalf("node token vps-3: %v\n%s", err, out)
 	}
 	if code := l.exitCode("agent-c", 30*time.Second); code != 3 {

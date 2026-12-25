@@ -11,7 +11,7 @@ import (
 )
 
 func setupNodeRetryUDP(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {

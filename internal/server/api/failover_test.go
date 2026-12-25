@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
@@ -156,6 +157,92 @@ func TestFailoverMovesRelays(t *testing.T) {
 	h.db.fail.Store(1)
 	if err := f.Check(context.Background()); !errors.Is(err, errDisk) {
 		t.Fatalf("a failing store = %v", err)
+	}
+}
+
+// A hub with only an IPv6 endpoint relays like any other (amendment A46),
+// so it is judged like any other: silent and unheard, its pair moves to
+// the laptop's hub, and steady again it gets the pair back.
+func TestFailoverOfAnIPv6OnlyHub(t *testing.T) {
+	h := newHarness(t)
+	h.seedDual(t, func(n *store.Node) {
+		switch n.Name {
+		case "vps-1":
+			n.Endpoint, n.Endpoint6 = "", "[2001:db8::10]:51820"
+		case "nas":
+			n.PrimaryHubID = testfix.VPS1.ID
+		case "laptop":
+			n.PrimaryHubID = testfix.VPS2.ID
+		}
+	}, testfix.VPS1, testfix.VPS2, testfix.VPS3, testfix.NAS, testfix.Laptop)
+	if got := h.relayOf(t, "nas"); got != "vps-1" {
+		t.Fatalf("before: nas reaches the laptop through %q, want vps-1", got)
+	}
+	f := &Failover{DB: h.db, Reconciler: h.rec, Now: h.clock.Now, DownAfter: 2 * time.Minute, started: testfix.Epoch.Add(-time.Hour)}
+	h.clock.Advance(3 * time.Minute)
+	h.heartbeat(t, "vps-2")
+	h.heartbeat(t, "vps-3")
+	if err := f.Check(context.Background()); err != nil || h.node(t, "vps-1").DownSince != h.clock.Now().Unix() || h.relayOf(t, "nas") != "vps-2" ||
+		h.audits(t, "relay.failover") != 1 {
+		t.Fatalf("vps-1 down: %v, down since %d, relay %q, %d failover audits", err, h.node(t, "vps-1").DownSince, h.relayOf(t, "nas"),
+			h.audits(t, "relay.failover"))
+	}
+	for range 2 { // healthy, then steady for 5 minutes
+		h.clock.Advance(5 * time.Minute)
+		for _, name := range []string{"vps-1", "vps-2", "vps-3"} {
+			h.heartbeat(t, name)
+		}
+		if err := f.Check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.node(t, "vps-1").DownSince != 0 || h.relayOf(t, "nas") != "vps-1" || h.audits(t, "relay.restore") != 1 {
+		t.Fatalf("restored: down since %d, relay %q, %d restore audits", h.node(t, "vps-1").DownSince, h.relayOf(t, "nas"), h.audits(t, "relay.restore"))
+	}
+}
+
+// A mesh whose plan has errors refuses its own hub's move; the meshes after
+// it fail over all the same, the error names the hub and its mesh, and the
+// move is made at the first check once the mesh is repaired.
+func TestFailoverGoesOnPastABrokenMesh(t *testing.T) {
+	h := newHarness(t)
+	h.seedServers(t)
+	lab, ctx := h.addLab(t), context.Background()
+	inLab := func(fn func(*store.MeshTx) error) {
+		t.Helper()
+		if err := h.st.MeshTx(ctx, lab.ID, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hub := store.Node{Name: "lab-1", Role: string(proto.RoleHub), MeshIP: "10.78.0.1", Endpoint: "198.51.100.20:51820", ListenPort: 51821, MTU: 1420,
+		WGPubKey: testfix.WGKey(7), IdentityPubKey: testfix.IdentityKeyB64(7), Enrolled: true}
+	inLab(func(tx *store.MeshTx) error { return tx.InsertNode(&hub) })
+	h.setKeepalive(t, "9999")
+
+	f := &Failover{DB: h.db, Reconciler: h.rec, Now: h.clock.Now, DownAfter: 2 * time.Minute, started: testfix.Epoch.Add(-time.Hour)}
+	h.clock.Advance(3 * time.Minute)
+	h.heartbeat(t, "vps-2")
+	h.heartbeat(t, "vps-3")
+	err := f.Check(ctx)
+	if err == nil || !strings.Contains(err.Error(), "hub vps-1 in mesh default") || !strings.Contains(err.Error(), "keepalive 9999") ||
+		strings.Contains(err.Error(), "lab-1") {
+		t.Errorf("the first mesh's refusal = %v", err)
+	}
+	if n := h.node(t, "vps-1"); n.DownSince != 0 || h.audits(t, "relay.failover") != 0 {
+		t.Errorf("the refused move was written: %+v", n)
+	}
+	inLab(func(tx *store.MeshTx) error {
+		var err error
+		hub, err = tx.NodeByName("lab-1")
+		return err
+	})
+	if hub.DownSince != h.clock.Now().Unix() {
+		t.Errorf("the lab's silent hub is down since %d, want now (%d)", hub.DownSince, h.clock.Now().Unix())
+	}
+
+	h.setKeepalive(t, "20")
+	if err := f.Check(ctx); err != nil || h.node(t, "vps-1").DownSince != h.clock.Now().Unix() || h.audits(t, "relay.failover") != 1 {
+		t.Fatalf("the mesh repaired: %v, vps-1 down since %d", err, h.node(t, "vps-1").DownSince)
 	}
 }
 

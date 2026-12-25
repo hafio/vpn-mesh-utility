@@ -313,7 +313,14 @@ previous profile stops working (amendment A6). Two kinds:
 
 On a dual-stack mesh the profile gives the phone both mesh addresses and both of its hub's
 resolvers (`Address = 10.77.3.1/32, fd...::3:1/128`); a phone added `--family ipv4` gets the IPv4
-side alone. A profile made before the mesh had IPv6 has none: make a new one.
+side alone. A profile made before the mesh had IPv6 has none: make a new one. A hub whose host
+cannot use one of the families is named as resolver in the other alone, since the profile sends it
+nothing in the first.
+
+A phone dials a hub at one endpoint, in a family its `--family` allows: IPv4 first, else IPv6. A
+hub with only an IPv6 endpoint therefore serves a dual or IPv6-only phone, not one added
+`--family ipv4`. When the phone can dial no hub, not its relay hub, or not the exit asked for, the
+profile is refused and the phone's present key keeps working (amendment A68).
 
 Either way the phone sends its DNS lookups to its hub's resolver, which answers `.mesh` names and
 forwards the rest upstream. The phone gets an address from 10.77.3.0/24 and reaches spokes
@@ -360,7 +367,9 @@ exchange keeps the tag. Both ends clear within about a minute (amendment A63: th
 hub for an answer once a keepalive, so each hears the other also while idle). The spoke's
 journal says `TCP fallback: dialling the hub over TLS` when it turns to the fallback and
 `TCP fallback: connected to the hub` once TLS is up; `cannot reach the hub` instead means the
-port is closed on the way (the hub's firewall, or a cloud firewall in front of it).
+port is closed on the way (the hub's firewall, or a cloud firewall in front of it). A hub that
+cannot accept a fallback connection (too many open files, say) logs `TCP fallback cannot take a
+connection; trying again until it can` once per run of failures and retries, at most 1 s apart.
 
 A spoke on the TCP fallback tries UDP again by itself (amendment A60): after 30 minutes on TCP it
 dials the hub's endpoint, and if nothing comes back within two keepalives it is on TCP again at
@@ -466,6 +475,10 @@ node ...`. Each change is versioned, audited and pushed to the affected agents a
 | move a node to another mesh IP | `node set laptop --mesh-ip 10.77.2.9`, or Mesh IP on its page: peers, its DNS name and its agent follow; the answer lists what does not (a hub's Swarm advertise address, a phone's profile, a firewall zone, object or policy naming the old address) |
 | put a node in firewall groups | `node add laptop --role spoke --groups laptops,office`, `node set laptop --groups laptops`, or Groups on its page |
 
+`node rm` asks before it removes, and `node token` asks for a node seen in the last 5 minutes.
+Without a terminal (`docker exec` without `-it`, a script) they need `--yes`; use `docker exec -it`
+to be asked.
+
 **IPv6** (amendment A46). A mesh carries both families by default: its server's first start
 gives it a random unique local /64 (`meshctl ipv6` shows it, and the Settings page), and every
 node whose family allows IPv6 an address in its role's block beside its IPv4 one. `meshctl ipv6
@@ -509,7 +522,9 @@ an agent belongs to one (a host in two meshes runs two agents).
 With more than one mesh, a command without `--mesh` says which there are. Meshes share no network
 and no DNS domain: a mesh's IPv4 network and IPv6 prefix may not overlap another's, nor its zone
 or extra domains equal, sit inside or hold another's, since agents of two meshes may run on one
-host. On the web UI each mesh's pages are under `/m/<mesh>/`; its Meshes page lists, adds,
+host. A change that would overlap is refused; the refusal names the other mesh and its network or
+domain to an admin and on the host's command line, and says only that it is another mesh's to a
+user who manages single meshes. On the web UI each mesh's pages are under `/m/<mesh>/`; its Meshes page lists, adds,
 renames and removes them.
 
 A host in two meshes runs one agent per mesh (amendment A51): install.sh with each mesh's token
@@ -524,7 +539,7 @@ the agents never meet:
 | WireGuard interface | `wg0` | `wg<s>` (`wg1`) |
 | a hub's default port | 51820/udp | 51820+s (51821) |
 | local UI (`--ui-listen auto`) | 127.0.0.1:7443 | 7443+s (7444) |
-| exit mode | rules 32764/32765, table 51820 | 10*s lower (32754/32755), table 51820+2s (51822) |
+| exit mode | rules 32764/32765, table 51820, `table inet meshctl-exit` | 10*s lower (32754/32755), table 51820+2s (51822), `table inet meshctl<s>-exit` |
 | container network | rules 1000../5200.., table 51821, bridge `meshctl0`, runtime network `meshctl-mesh` | 10*s higher (1010../5210..), table 51821+2s, `meshctl<s>`, `meshctl-mesh<s>` |
 | firewalld | zone `mesh`, policies `meshctl-relay`, `meshctl-exit` | `mesh<s>`, `meshctl<s>-relay`, `meshctl<s>-exit` |
 | mesh firewall | `table inet meshctl` | `table inet meshctl<s>` |
@@ -546,7 +561,10 @@ when its agent has not reported for 2 minutes AND no node has heard from it for 
 it, which comes at least every keepalive, or a handshake with it): an
 agent that merely stopped, or a hub that cannot reach the hub, moves nothing while its tunnels
 work. It comes back (`relay.restore`) once its agent has reported steadily for 5 minutes, so a
-flapping hub does not bounce the pairs. `meshctl control --hub-down-after 2m` (`MESHCTL_HUB_DOWN_AFTER`) sets the first
+flapping hub does not bounce the pairs. Each mesh is judged on its own: when a mesh's plan has
+errors its hubs cannot be moved, which the control plane logs at every check as `relay failover:
+not every hub was checked or moved; the next check tries again` with the hub, the mesh and the
+plan's errors, and the other meshes fail over as usual. `meshctl control --hub-down-after 2m` (`MESHCTL_HUB_DOWN_AFTER`) sets the first
 threshold (the others follow it; `0` turns failover off) and must stay above the agents'
 heartbeat (`agent run --status-every`, 20 s). The down hub stays every node's peer, so traffic to
 the hub itself resumes on its own. Failover needs the server: run it on a host other than the
@@ -599,11 +617,16 @@ reinstall.sh (reinstall.ps1) says what is installed and asks what to do:
   (update.sh upgrades every mesh on the host at once, section 13). Other
   meshes' agents on a Linux host run the meshctl they started with until restarted; the script
   names them. On Windows every running mesh's service stops while the binary is replaced and
-  starts again on the new one.
+  starts again on the new one. It starts again also when a later step of install.ps1 or
+  reinstall.ps1 fails (a warning names one that does not start). The one exception: when
+  reinstall.ps1's `fresh` has deleted the mesh's data and installing meshctl or the join then
+  fails, that mesh's service stays stopped; the other meshes' services start again.
 - `rejoin`: join again with a new token, which gives the node new keys; its data stays where it
   is. `node token <name>` and the token page print this command, with `--action rejoin --token`
   (Linux) or `$env:MESHCTL_ACTION = 'rejoin'` and `$env:MESHCTL_TOKEN` (Windows). A failed join
-  (an expired token, the wrong mesh) starts the earlier agent again.
+  (an expired token, the wrong mesh) starts the earlier agent again. On Linux this also covers an
+  agent that was waiting for its restart after a failure: the scripts stop it for the join and
+  start it again if the join fails.
 - `fresh`: `meshctl agent reset`, delete the data, then join with a new token, in
   `/var/lib/meshctl/<mesh>` or `--data <dir>` (Windows: `C:\ProgramData\meshctl\<mesh>`): to
   move the data, or to clear a host whose state went wrong. When that join fails the mesh is left
@@ -629,7 +652,9 @@ On Windows, in an elevated PowerShell:
 $env:MESHCTL_MESH = 'default'; irm https://mesh.example.com/uninstall.ps1 | iex
 ```
 
-uninstall.sh says what is installed, asks, then stops and disables `meshctl-agent@default`, has
+uninstall.sh says what is installed, asks, then stops and disables `meshctl-agent@default` (it
+stops the unit whatever its state, so a crashing agent that is waiting for its restart does not
+come back during the removal; when the stop fails, nothing is deleted), has
 `meshctl agent reset` take its tunnel, routes, rules, firewalld zone and DNS registration off the
 host, and deletes its data dir: `/var/lib/meshctl/default`, or for a `--data` install the
 directory `/etc/meshctl/default.env` records, with the record and the drop-in. It deletes only a
@@ -743,6 +768,11 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Users | (admins) add users, an admin or not; grant and revoke their meshes; make or stop making them admins; disable them, reset their authenticator |
 | Account | change your password (signs you out everywhere) |
 
+Saving the node page's Edit form writes only the fields changed on that page. What was changed
+elsewhere since the page was opened (`meshctl exit off`, `node set --mesh-ip`, another tab) stays.
+If the same field was changed in both places, nothing is saved and the page says what the value is
+now; make the change again.
+
 Forms are in sections and show only the fields that apply to what is chosen: a hub's endpoint
 and port for a hub, the relay hub and keepalive for a spoke or phone, the containers' options for a
 node that can have them, the IPv6 fields for a family that has IPv6. A hidden field is not sent.
@@ -855,6 +885,10 @@ docker exec -it <container> /app/meshctl user reset-totp admin # lost phone: enr
 
 `passwd` and `reset-totp` end the user's sessions.
 
+The control plane's commands take their data directory from `--data`, else MESHCTL_DATA, else
+/data. The `user` commands refuse a directory without mesh.db (the control plane makes it at its
+first start), so `user add` cannot run before the control plane has started once.
+
 Who manages what (amendment A49): an admin manages every mesh, the meshes themselves and the
 users; anyone else manages only the meshes granted to them, and sees no other. A mesh needs no
 user of its own: the control plane's admins (and this host's commands) manage it. The first user
@@ -868,8 +902,13 @@ one enabled admin: the last one can neither lose the role nor be disabled.
 | take it away | `user revoke ops --mesh lab` |
 | make an admin, or stop being one | `user grant ops --admin`, `user revoke ops --admin` (the last admin stays one) |
 | see who manages what | `user list` |
- Five failed sign-ins from one address lock it
-out for 15 minutes; twenty for one username within an hour lock the username.
+
+Five failed sign-ins from one address lock it
+out for 15 minutes; twenty for one username within an hour lock the username. Wrong passwords (a
+wrong current one on the Account page too) and wrong authenticator codes count alike, and only a
+complete sign-in clears the count. Each failure
+and each lockout is a warning in the control plane's log (`failed sign-in`, `sign-in lockout`)
+with the address and, when such a user exists, the username (`(unknown)` otherwise).
 
 ## 10. Backups
 
@@ -917,10 +956,14 @@ it joined since.
 Agents keep their last config (`/var/lib/meshctl/<mesh>/config.json`) and re-apply it at boot without
 the server, so the mesh survives a server outage and reboots, and every node keeps answering
 `.mesh` names -- on the machine the data dir last ran on (`host.json`), never on another
-(amendment A50). Each node also keeps the last view of the mesh it fetched (`mesh.json`, at most
+(amendment A50). When that fails, because the host is not ready yet, the agent tries again every few
+seconds (at most 15 s apart) until it applies. Each node also keeps the last view of the mesh it fetched (`mesh.json`, at most
 5 minutes old when the server went down), which it shows marked with the server's absence. Changes
 simply wait, and so does relay failover: a hub that goes down meanwhile keeps its pairs until the
-server is back. When it is, agents reconnect within a minute.
+server is back. When it is, agents reconnect within a minute. An agent that reaches the control
+plane at a remembered address logs `the control plane's name does not lead to it; using an address
+it was reached at before`, and later `the control plane's name leads to it again` at the next new
+connection by name.
 
 ## 12. Troubleshooting
 
@@ -929,6 +972,8 @@ server is back. When it is, agents reconnect within a minute.
 | Symptom | Cause and fix |
 | --- | --- |
 | `clock_skew` in the agent log | the node's clock is off by more than 60 s; enable NTP (`timedatectl set-ntp true`) |
+| `request refused` in the control plane's log | `code` and `reason` say why; `node_id` is the node the request claims to be and `ip` where it came from |
+| `a node's address families were not stored` in the control plane's log | the mesh's plan has errors, which `err` lists; the node's heartbeats are recorded meanwhile. Repair the setting named there |
 | `node_disabled` | an operator disabled the node; `node enable` it |
 | `token_invalid ... already used` / `expired` | tokens are single-use and live an hour: `node token <name>` |
 | `interface wg0 exists but was not created by meshctl` | a wg-quick setup owns wg0: `wg-quick down wg0` and disable it, then restart the agent |
@@ -943,6 +988,8 @@ server is back. When it is, agents reconnect within a minute.
 | `another agent of this mesh already runs here` | a second agent of the mesh in this network namespace: a copy of the data dir in another directory, or another node of the mesh; stop it |
 | `firewall` listed as degraded | firewalld is missing or stopped; the tunnel works, but Swarm and udp/51820 may be blocked. Install/start firewalld, or open the ports yourself and run the agent with `--no-firewall` |
 | `create WireGuard interface wg0: ... is the wireguard kernel module available?` | `modprobe wireguard`, or run WireGuard in the agent: `agent run --wg-backend userspace` (`auto`, the default, picks it when the module is missing) |
+| `exit mode is off: install the table inet meshctl-exit: ... strict reverse path filtering on <interface> (rp_filter 1) drops every reply` | the host filters strictly and its kernel took no nftables table (amendment A67): `modprobe -a nf_tables nft_ct`, or `sysctl -w net.ipv4.conf.all.rp_filter=2` (kept in /etc/sysctl.d), then choose the exit again |
+| log line `exit mode is as the config has it, but not its mark table` | the table could not be installed on a host that does not filter strictly, or could not be removed with exit off: exit mode works. Keep rp_filter at 0 or 2 there |
 | `MESHCTL_MODE=server is gone` (or `=agent`) | a file from before amendment A48: the control plane sets `MESHCTL_MODE=control`, a node leaves it out |
 | `MESHCTL_MODE must be control or node` | the container's environment has another value: `control` for the control plane, nothing for a node |
 | `... MESHCTL_MODE is not set, so this container runs a node` | a control plane's container without `MESHCTL_MODE=control`: set it |
@@ -966,22 +1013,29 @@ server is back. When it is, agents reconnect within a minute.
 | `vps-1 and vps-2 do not reach each other` (or `vps-1 hears nothing from vps-2`) | both hubs report and hear other nodes, but not each other (amendment A59): something between them drops WireGuard -- a firewall without the other's udp port, a wrong endpoint, a NAT. `meshctl node show vps-1` lists each peer `alive` or when it was last seen |
 | a peer shows `last seen ...` on a node's page | the node has received nothing from it for two of its keepalives (39 s at the default): that peer is down, or the path between them is; a spoke with keepalive 0 sends nothing while idle. An agent before amendment A63 also shows it for a healthy hub while the link is idle, and logs `endpoint failover` for it: update the agent |
 | no internet, and no `.mesh` name but over the mesh, after `meshctl exit <hub>` | the exit is dead or does not forward: `meshctl exit off`, or another exit, works all the same (amendment A62). An agent before that has to be cut loose first: turn the node's exit off in the web UI, stop its service, delete `config.json` and `config.json.sig` in its data dir, start the service |
+| the agent logs `the exit hub is silent and there is no other way to reach it` (or `a hub is silent ...`) | nothing came from that hub for two keepalives (39 s at the default) and it has one endpoint only: the hub is down or the path to it is. For the exit, choose another one or `meshctl exit off`. `a hub that was silent is heard again` follows when it is back. One line each time it changes |
+| a Windows laptop in exit mode has no internet after it changed networks | the agent normally follows the new network at once and logs `exit mode: the host's default route moved; the tunnel follows it`; when it missed the change, the drift check repairs it within 5 minutes, and "Restart tunnel" in the local UI does so at once. When the repair fails, the agent logs `exit mode: the tunnel's socket could not follow the host's default route; the drift check tries again` with the reason; `meshctl status` does not show it |
 | a peer chip tagged `TCP`, or `Connection: TCP fallback to vps-1` on a node's page | the spoke's network drops WireGuard over UDP, and it reaches the hub through the TCP fallback (amendment A57, "Networks that block WireGuard" above). It works; it clears once the spoke is back on a network that passes UDP. Degraded `tcp` on the hub instead means its agent cannot take TLS on the port: another program listens there |
 | `exit "vps-3" is not exit-capable` | allow it first: `node set vps-3 --can-exit` |
 | `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a hub; exits are for spokes |
 | `apply step exit: ... operation not permitted` | the agent lacks root or CAP_NET_ADMIN; run it as the installed service |
+| `cached config not applied, and there is no previous one to put back` in the agent's log | the config the agent keeps did not apply at start; `err` says which step and why (on a laptop, often no default route yet because the Wi-Fi is not up). The agent tries again every few seconds, and `config applied` follows once it works; the same failure is logged once. If it stays, `meshctl status` shows the error |
 | a hub shows `rolled back` | safe apply: no heartbeat was answered within 60 s of a change, so the previous config is back. See what the change did (endpoint, MTU, firewall), fix it, and make the next change |
+| a hub reaches nobody and `meshctl status` shows `apply step policy: ... no table of the agent's is in place, so wg0 has no peers until there is one` | the kernel refused the mesh firewall's table, and a hub does not relay without it (amendment A66). The error says why (no nf_tables in the kernel, no CAP_NET_ADMIN, no memory). Fix it. After a failure at start the agent tries again by itself, at most 15 s apart; on a hub that was already running the drift check does, within 5 minutes. Restarting the agent tries at once |
 | `the server accepted the change, but the agent has not applied it` | `meshctl status` on the node shows the error the apply hit |
 | `the data dir is in use: stop the meshctl control plane first` | `import` ran beside a running control plane; stop it, import, start it |
 | `... secret.key is readable by other users` | the key that seals TOTP secrets lost its mode: `chmod 600 /data/secret.key` |
 | `this request did not come from https://...` in the UI | the UI was opened under another address than `--url`; open it at that URL |
-| `too many failed sign-ins` | wait 15 minutes, or reset the password with `meshctl user passwd` |
+| `too many failed sign-ins` | wait until the time shown (15 minutes for an address, up to an hour for a username); the control plane's log has the address, and the username when such a user exists. The counts are in memory, so restarting the control plane clears them |
+| `the control plane is checking other sign-ins` | one password is checked at a time; send the form again in a few seconds. If it stays, someone is flooding the sign-in: look for `failed sign-in` in the control plane's log |
 | DNS `unavailable` | the host runs no systemd-resolved (AlmaLinux's default): the node answers the others, the host does not use it. See section 6 |
 | a node container stops with `lock the data dir: open /data/agent.lock: permission denied` | its volume was made by an older image and belongs to the control plane's uid 65532; the agent runs as root without `CAP_DAC_OVERRIDE`. Give the volume to root, or remove it if the node never joined (docs/containers.md, "One image, two modes") |
 | `dns` listed as degraded, `is another DNS server using port 53 on this address?` | something else listens on port 53 of the mesh IP or of every address (a DNS app on the NAS); bind it to another address |
 | `DNS record "nas" has the name of a node` | a custom record cannot take a node's name; that name resolves already |
 | `no hub has joined with an endpoint yet` for a phone | a phone's profile lists the hubs it dials; join a hub first |
-| `... cannot be this phone's exit` | the exit must be a joined hub with an endpoint that can be an exit: `node set vps-2 --can-exit` |
+| `... cannot be this phone's exit` | the exit must be a joined hub with an endpoint that can be an exit: `node set vps-2 --can-exit`; or it has no endpoint the phone's `--family` lets it dial: pick another exit, or `node set phone --family dual` |
+| `phone ... can dial none of the hubs` | no hub has an endpoint in a family the phone's `--family` allows, or none shares a mesh address family with it: give a hub such an endpoint (`node set vps-1 --endpoint IP:PORT` or `--endpoint6`), or `node set phone --family dual` |
+| `phone ... cannot dial its relay hub` | the hub it relays through is in the other address family: `node set phone --hub <one of the hubs the message lists>`, or `--family dual` |
 | a phone shows `profile out of date` | the hubs or its hub changed under its static profile: make a new profile and import it |
 | a phone resolves nothing while its tunnel is on | its profile sends every lookup to its hub's resolver: that hub is down, or the phone's hub changed (make a new profile) |
 | `fetch the mesh view failed; will retry` | the server is unreachable (the node shows its cached view meanwhile), or older than the agent and has no mesh view yet: upgrade the server |
@@ -1019,9 +1073,15 @@ irm https://mesh.example.com/update.ps1 | iex
 
 It takes no arguments and no token: it fetches the control plane's release, checked against its
 SHA-256, puts it and the unit in place, writes each installed mesh's record and drop-in again and
-restarts every mesh's agent that runs, each node keeping its keys, data and enrollment. An agent
+restarts every mesh's agent that runs, each node keeping its keys, data and enrollment. On Linux
+this includes an agent that is waiting for its restart after a failure (systemd state
+`activating`). An agent
 that was stopped stays stopped and runs the new release once started. Running it again does no
-harm, so it is also the cure for agents that still run an earlier binary. The token page shows both
+harm, so it is also the cure for agents that still run an earlier binary. update.ps1 starts again
+every agent service it stopped, however it ends; a mesh whose service cannot be updated does not
+stop the others, and the script fails at the end naming those meshes. A service that still does
+not start is named in a warning: fix the cause, then run `Start-Service meshctl-agent-<mesh>` (a
+second run leaves a stopped service stopped). The token page shows both
 commands. A node in a container updates with its image: the samples pin the release, so set the
 tag to the control plane's (`ghcr.io/hafio/vpn-mesh-utility:1.0.1` for v1.0.1), then
 `docker compose up -d` (Swarm: `docker service update --image <image> <service>`).
@@ -1049,8 +1109,9 @@ that it was replaced -- it takes its tunnel, routes, rules, firewalld zone and D
 the host and stops (`agent run` exits 3, which the systemd unit does not restart; on Windows the
 service stops). When a step of that teardown fails, the log says so and `meshctl agent reset`
 (with the agent stopped; `--data` for another mesh's agent) tries again. The node comes back
-when it joins with the new token, with fresh keys: every join makes new ones. The node page asks
-first when the node was seen in the last 5 minutes; `node token` says it was. A copy of an old
+when it joins with the new token, with fresh keys: every join makes new ones. The node page and
+`node token` ask first when the node was seen in the last 5 minutes; without a terminal
+`node token` needs `--yes`. A copy of an old
 data dir, from any earlier join, is told the same, tears down and stops.
 
 **One node, one running copy** (amendment A50). A node runs on one machine at a time, once:

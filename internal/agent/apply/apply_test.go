@@ -776,8 +776,9 @@ func (w *watchingFirewall) Apply(context.Context, *proto.Firewall) (int, error) 
 
 // The mesh firewall (amendment A43): in the kernel before the firewall step
 // lets the mesh through the mesh zone, left alone when unchanged, fatal when
-// it fails; a config without a policy takes the table away once the
-// firewall step closed the zone, and keeps it when that failed.
+// it fails (what is left then is in enforce_test.go); a config without a
+// policy takes the table away once the firewall step closed the zone, and
+// keeps it when that failed.
 func TestMeshFirewallStep(t *testing.T) {
 	r := newRig(t)
 	w := &watchingFirewall{k: r.k}
@@ -881,7 +882,7 @@ func failed(err error, step string) bool {
 // Exit on installs the policy rules; switching exits only moves 0.0.0.0/0
 // between peers, leaving the rules (and every connection) alone; exit off
 // removes them. 0.0.0.0/0 never reaches the main table.
-// The container network (amendment A37) is step 9: before DNS, which then
+// The container network (amendment A37) is step 10: before DNS, which then
 // answers the containers on their gateway too; a failure only degrades,
 // and an agent without a container host says so.
 func TestContainersStep(t *testing.T) {
@@ -1073,7 +1074,7 @@ func (h *exitHost) SetExit(_ string, on bool, direct []netip.Addr) (int, error) 
 	return 1, nil
 }
 
-// Without policy routing, step 6 hands exit mode to the host when it does
+// Without policy routing, step 7 hands exit mode to the host when it does
 // it: on with an exit, off without, nothing on a repeat, and a failure is
 // fatal.
 func TestExitModeThroughTheHost(t *testing.T) {

@@ -79,13 +79,18 @@ if (-not $env:GOTOOLCHAIN -and (Test-Path $goMod)) {
 # Keep captured logs clean: no color / progress from tools.
 $env:NO_COLOR = '1'
 
-# The previous coverage total is the floor (S5). Read it before any task runs,
-# because `cov` truncates its own log when it starts.
+# The coverage floor (S5). Read it before any task runs, because `cov` truncates
+# its own log when it starts. It is the last `floor:` line, inherited or
+# recorded, so a failed run passes it on; a log without one (written before
+# those lines) gives its `total:` line.
 $PrevCov = ''
 $covLog = Join-Path $LogDir 'cov.log'
 if (Test-Path $covLog) {
-  $hits = @(Get-Content $covLog | Where-Object { $_ -match '^total:' })
-  if ($hits.Count -gt 0) { $PrevCov = ($hits[-1] -split '\s+')[-1] }
+  $lines = @(Get-Content $covLog)
+  $floors = @($lines | Where-Object { $_ -cmatch '^floor: [0-9.]+% \((inherited|recorded)\)' })
+  $totals = @($lines | Where-Object { $_ -cmatch '^total:' })
+  if ($floors.Count -gt 0) { $PrevCov = ($floors[-1] -split '\s+')[1] }
+  elseif ($totals.Count -gt 0) { $PrevCov = ($totals[-1] -split '\s+')[-1] }
 }
 
 # --- pretty helpers -----------------------------------------------------------
@@ -138,22 +143,40 @@ function Write-Finish {
   Write-Host $line
 }
 
-# Cap runs a native command, capturing combined output once (never pipe a native
-# command through Tee-Object on 5.1). Appends an ANSI-stripped copy to the log,
-# echoes it, and returns the command's exit code. No param block on purpose:
-# every token lands in $args verbatim instead of being parsed as a parameter.
-# Quote a value with a comma ('HIGH,CRITICAL'): bare, PowerShell parses it as
-# an array and the command gets one argument per element.
+# Cap runs a native command and streams its combined output, line by line as it
+# arrives, to the console and (ANSI-stripped) the log, so a long step shows
+# progress and a cancelled run keeps what it printed. Never Tee-Object (5.1
+# doubles lines and writes UTF-16). Returns the command's exit code. No param
+# block on purpose: every token lands in $args verbatim instead of being parsed
+# as a parameter. Quote a value with a comma ('HIGH,CRITICAL'): bare, PowerShell
+# parses it as an array and the command gets one argument per element.
 function Cap {
   $ErrorActionPreference = 'Continue'
   $exe  = $args[0]
   $rest = @(); if ($args.Count -gt 1) { $rest = $args[1..($args.Count - 1)] }
-  $out  = Use-Utf8 { & $exe @rest 2>&1 | ForEach-Object { Get-Text $_ } | Out-String -Width 4096 }
-  $code = $LASTEXITCODE
-  $clean = $out -replace "\x1b\[[0-9;?]*[a-zA-Z]", ""
-  Add-Content -Path $script:LogFile -Value $clean -Encoding utf8
-  if ($clean.Trim().Length -gt 0) { Write-Host $clean.TrimEnd() }
+  $writer = New-LogWriter
+  try {
+    Use-Utf8 { & $exe @rest 2>&1 | ForEach-Object { Write-ToolLine $writer (Get-Text $_) } } | Out-Null
+    $code = $LASTEXITCODE
+  } finally {
+    $writer.Dispose()
+  }
   return $code
+}
+
+# New-LogWriter appends to the task log, BOM-less UTF-8, flushed per line. The
+# caller disposes it before anything else writes to the log.
+function New-LogWriter {
+  $w = New-Object System.IO.StreamWriter($script:LogFile, $true, (New-Object System.Text.UTF8Encoding($false)))
+  $w.AutoFlush = $true
+  return $w
+}
+
+# Write-ToolLine sends one line of a tool's output to the log and the console.
+function Write-ToolLine($writer, [string]$text) {
+  $line = $text -replace "\x1b\[[0-9;?]*[a-zA-Z]", ""
+  $writer.WriteLine($line)
+  Write-Host $line
 }
 
 # Use-Utf8 runs a scriptblock with native output read as UTF-8, which the tools
@@ -185,19 +208,18 @@ function Cap-Out {
   $exe  = $args[1]
   $rest = @(); if ($args.Count -gt 2) { $rest = $args[2..($args.Count - 1)] }
   $data = New-Object System.Collections.Generic.List[string]
-  $errs = New-Object System.Collections.Generic.List[string]
-  Use-Utf8 {
-    & $exe @rest 2>&1 | ForEach-Object {
-      if ($_ -is [System.Management.Automation.ErrorRecord]) { $errs.Add($_.Exception.Message) } else { $data.Add("$_") }
-    }
+  $writer = New-LogWriter
+  try {
+    Use-Utf8 {
+      & $exe @rest 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-ToolLine $writer $_.Exception.Message } else { $data.Add("$_") }
+      }
+    } | Out-Null
+    $code = $LASTEXITCODE
+  } finally {
+    $writer.Dispose()
   }
-  $code = $LASTEXITCODE
   [System.IO.File]::WriteAllText($file, ($data -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
-  $clean = ($errs -join "`n") -replace "\x1b\[[0-9;?]*[a-zA-Z]", ""
-  if ($clean.Trim().Length -gt 0) {
-    Add-Content -Path $script:LogFile -Value $clean -Encoding utf8
-    Write-Host $clean.TrimEnd()
-  }
   return $code
 }
 
@@ -236,12 +258,22 @@ function Build-Image {
 
 # trivy natively when it is on PATH, otherwise the container. --pull=always
 # matters more than the tag: without it docker reuses whatever :latest resolved
-# to months ago -- unpinned AND stale.
+# to months ago -- unpinned AND stale. The floating container never gets the
+# docker socket: the image just built is saved to a file in a temp dir, which is
+# mounted read-only (Z: readable under SELinux) and removed on every exit path.
 function Invoke-TrivyImage($Ref) {
   if (Get-Command trivy -ErrorAction SilentlyContinue) {
     return (Cap trivy image --quiet --exit-code 1 --severity 'HIGH,CRITICAL' --ignore-unfixed $Ref)
   }
-  return (Cap docker run --rm --pull=always -e NO_COLOR=1 -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --quiet --exit-code 1 --severity 'HIGH,CRITICAL' --ignore-unfixed $Ref)
+  $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('meshctl-trivy-' + [guid]::NewGuid().ToString('N'))
+  try {
+    New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+    $c = Cap docker save -o (Join-Path $dir 'image.tar') $Ref
+    if ($c -ne 0) { return $c }
+    return (Cap docker run --rm --pull=always -e NO_COLOR=1 -v "${dir}:/scan:ro,Z" aquasec/trivy:latest image --input /scan/image.tar --quiet --exit-code 1 --severity 'HIGH,CRITICAL' --ignore-unfixed)
+  } finally {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 # --- tasks --------------------------------------------------------------------
@@ -264,9 +296,12 @@ function Build-One($os, $arch) {
     $tags = 'wintun'
   }
   Step "  $os/$arch -> $out"
-  return (With-Env @{ CGO_ENABLED = '0'; GOOS = $os; GOARCH = $arch } {
-    Cap go build -trimpath -tags $tags -ldflags "-s -w -X main.version=$Version" -o $out ./cmd/meshctl
-  })
+  # -tags only when there is one: Windows PowerShell 5.1 drops an empty argument
+  # to a program, and -tags would then take -ldflags as its value.
+  $goArgs = @('build', '-trimpath')
+  if ($tags) { $goArgs += @('-tags', $tags) }
+  $goArgs += @('-ldflags', "-s -w -X main.version=$Version", '-o', $out, './cmd/meshctl')
+  return (With-Env @{ CGO_ENABLED = '0'; GOOS = $os; GOARCH = $arch } { Cap go @goArgs })
 }
 
 # CI sets TARGET_OS/TARGET_ARCH (from the BUILD_TARGETS repo variable); unset
@@ -314,6 +349,8 @@ $TestTimeout = '3m'
 function Task-test { return (Cap go test @RaceFlag -count=1 "-timeout=$TestTimeout" ./...) }
 
 function Task-cov {
+  # First, so a run that fails or is interrupted still leaves the floor behind.
+  if ($PrevCov) { Note "floor: $PrevCov (inherited)" }
   if (-not (Test-Path $CovDir)) { New-Item -ItemType Directory -Path $CovDir | Out-Null }
   $prof = Join-Path $CovDir 'coverage.out'
   $html = Join-Path $CovDir 'coverage.html'
@@ -330,11 +367,14 @@ function Task-cov {
   $nowPct = ($total -split '\s+')[-1]
   if (-not $PrevCov) {
     Note 'coverage floor: no previous total in logs/cov.log; this run is the baseline'
+    Note "floor: $nowPct (recorded)"
   } elseif ([double]($nowPct.TrimEnd('%')) -lt [double]($PrevCov.TrimEnd('%'))) {
     Warn "coverage DROPPED: $PrevCov -> $nowPct; add tests or state in the change why it moved (S5)"
+    Warn "the floor stays $PrevCov; to accept the drop, delete scripts/logs/cov.log"
     Note "coverage floor: previous $PrevCov, now $nowPct (DROPPED)"
   } else {
     Note "coverage floor: previous $PrevCov, now $nowPct"
+    Note "floor: $nowPct (recorded)"
   }
   Ok "coverage -> $html  ($nowPct)"
   return 0
@@ -413,6 +453,8 @@ function Task-graphify {
 # --- dispatch -----------------------------------------------------------------
 $All  = @('build', 'vet', 'test')
 $Full = @('build', 'vet', 'test', 'cov', 'image', 'scan', 'graphify')
+# Every task name, for the exact check below. Keep in step with the Task-* functions.
+$KnownTasks = @('build', 'dist', 'vet', 'test', 'cov', 'scan', 'image', 'up', 'down', 'regen', 'e2e', 'graphify')
 
 function Show-Usage {
   $raceDesc = ($RaceFlag -join ' ')
@@ -429,7 +471,7 @@ Tasks:
   vet      go vet (host + cross OS), staticcheck (host), gofmt -l
   test     go test $raceDesc -count=1 ./...
   cov      coverage profile -> coverage/coverage.html + printed total, compared
-           with the previous total in logs/cov.log (the floor)
+           with the floor in logs/cov.log (a failed or lower run keeps it)
   scan     govulncheck (fatal on a fixable called vulnerability; no released
            fix warns) + trivy over a freshly built image
   image    docker build -> ${ImageRepo}:<version>
@@ -450,11 +492,11 @@ Logs: $LogDir\<task>.log (each run closes with a timestamped footer)
 
 Set-Location $RepoRoot
 if (-not $Tasks -or $Tasks.Count -eq 0) { Show-Usage; exit 0 }
-if ($Tasks[0] -in @('-h', '--help', 'help')) { Show-Usage; exit 0 }
+if ($Tasks[0] -cin @('-h', '--help', 'help')) { Show-Usage; exit 0 }
 
 $queue = @()
 foreach ($t in $Tasks) {
-  switch ($t) {
+  switch -CaseSensitive ($t) {
     'all'   { $queue += $All }
     'full'  { $queue += $Full }
     default { $queue += $t }
@@ -462,7 +504,9 @@ foreach ($t in $Tasks) {
 }
 
 foreach ($task in $queue) {
-  if (-not (Get-Command "Task-$task" -ErrorAction SilentlyContinue)) {
+  # Exact and case-sensitive, as dev.sh: Get-Command ignores case (BUILD) and
+  # takes wildcards (b*), so it is not used for this.
+  if ($KnownTasks -cnotcontains $task) {
     Die "unknown task: $task (try: $ScriptName help)"
   }
   Step $task

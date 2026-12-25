@@ -66,6 +66,9 @@ type Options struct {
 	Now     func() time.Time
 	// Transport overrides the HTTP transport (tests).
 	Transport http.RoundTripper
+	// Wrap goes around the transport once the client has set it up, to see
+	// how its requests go; nil leaves it as it is.
+	Wrap func(http.RoundTripper) http.RoundTripper
 	// Session is the session to carry on with, from the data dir; nil, or
 	// a released one, waits for Hello.
 	Session *Session
@@ -134,6 +137,9 @@ func newPinging(o Options, idle, wait time.Duration) (*Client, error) {
 		t = t.Clone()
 		t.HTTP2 = &http.HTTP2Config{SendPingTimeout: idle, PingTimeout: wait}
 		tr = t
+	}
+	if o.Wrap != nil {
+		tr = o.Wrap(tr)
 	}
 	c := &Client{
 		base: base, nodeID: o.NodeID, key: o.Key, ua: "meshctl/" + o.Version, now: o.Now, pinned: proto.Pinned{Key: o.ConfigKey, NodeID: o.NodeID, Slot: o.Slot},

@@ -33,7 +33,7 @@ func firewallCommands() []command {
 const maxFirewallFile = 1 << 20
 
 func setupFirewallShow(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	asYAML := fs.Bool("yaml", false, "print the document as YAML, to edit and give to `firewall apply`")
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {
@@ -111,7 +111,7 @@ func setupFirewallShow(fs *flag.FlagSet, e *env) action {
 }
 
 func setupFirewallApply(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 1, "<file>"); err != nil {
 			return err
@@ -146,7 +146,7 @@ func setupFirewallApply(fs *flag.FlagSet, e *env) action {
 }
 
 func setupFirewallCheck(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	at := fs.String("at", "", "judge the flow at this time, in RFC 3339 form such as 2026-10-23T09:30:00+08:00 (default now)")
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 3, "<from> <to> <service>"); err != nil {

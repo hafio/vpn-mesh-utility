@@ -12,7 +12,7 @@ import (
 // setupControl runs the control plane (`meshctl control`; `meshctl server`
 // before amendment A48).
 func setupControl(fs *flag.FlagSet, e *env) action {
-	data := fs.String("data", "/data", "data directory: the database and the admin socket")
+	data := fs.String("data", controlData(e), "data directory: the database and the admin socket (default $MESHCTL_DATA, else /data)")
 	listen := fs.String("listen", ":8080", "address for the agent API, health check and downloads")
 	url := fs.String("url", e.getenv("MESHCTL_URL"), "public origin agents and install.sh use, e.g. https://mesh.example.com (default $MESHCTL_URL)")
 	proxies := fs.String("trusted-proxies", e.getenv("MESHCTL_TRUSTED_PROXIES"),

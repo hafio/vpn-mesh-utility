@@ -510,3 +510,20 @@ func TestJoinIsUnsigned(t *testing.T) {
 		t.Fatal("plain http to a public host was accepted")
 	}
 }
+
+// Wrap goes around the transport after the client has set it up, so the
+// connections of a wrapped one are pinged too.
+func TestWrapGetsTheSetUpTransport(t *testing.T) {
+	var got http.RoundTripper
+	_, err := New(Options{Server: "https://mesh.example.com", Transport: &http.Transport{},
+		Wrap: func(next http.RoundTripper) http.RoundTripper {
+			got = next
+			return next
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr, ok := got.(*http.Transport); !ok || tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout != pingIdle {
+		t.Fatalf("Wrap got %#v", got)
+	}
+}

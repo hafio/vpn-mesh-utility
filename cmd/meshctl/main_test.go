@@ -18,7 +18,8 @@ func testEnv(getenv map[string]string) (*env, *bytes.Buffer, *bytes.Buffer) {
 	var out, errb bytes.Buffer
 	return &env{version: "v9.8.7", stdin: strings.NewReader(""), stdout: &out, stderr: &errb, goos: runtime.GOOS,
 		getenv: func(k string) string { return getenv[k] }, now: func() time.Time { return testfix.Epoch },
-		password: func(string) (string, error) { return "", errors.New("no terminal in tests") }}, &out, &errb
+		password: func(string) (string, error) { return "", errors.New("no terminal in tests") },
+		terminal: func() bool { return false }}, &out, &errb
 }
 
 func runArgs(args ...string) (code int, stdout, stderr string) {

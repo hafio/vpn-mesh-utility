@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -385,12 +386,19 @@ func (u *ui) nodeView(r *http.Request, name string) (nodeData, error) {
 	for _, n := range list.Nodes {
 		if n.Role == string(proto.RoleHub) && n.Name != d.Node.Name {
 			out.Servers = append(out.Servers, n.Name)
-			if n.CanExit {
+			if n.CanExit && (!out.IsPhone || dials(d.Node.Family, n)) {
 				out.Exits = append(out.Exits, n.Name)
 			}
 		}
 	}
 	return out, nil
+}
+
+// dials reports whether a phone of an address family can dial a hub: its
+// profile is refused an exit without an endpoint of its family (amendment
+// A68), so the page does not offer one.
+func dials(family string, hub api.NodeInfo) bool {
+	return (hub.Endpoint != "" && family != proto.FamilyIPv6) || (hub.Endpoint6 != "" && family != proto.FamilyIPv4)
 }
 
 // connection says how a node's WireGuard reaches its peers as it last
@@ -454,7 +462,155 @@ func (u *ui) renderNodeNamed(w http.ResponseWriter, r *http.Request, s auth.Sess
 	u.show(w, r, s, status, "node", "nodes", d.Node.Name, p)
 }
 
-// editNode applies the edit form: the fields a node of its role has.
+// formField is a value of the node's edit form: the name of its field, what
+// a message calls it, the value as the form holds it ("on" or "" for a box)
+// and what a message calls an empty one.
+type formField struct{ Name, Label, Value, Empty string }
+
+// editFields are the edit form's fields for a node of its role and mode,
+// with the values the form shows for it.
+func editFields(n api.NodeInfo, ipv6 bool) []formField {
+	phone, container := n.Role == string(proto.RolePhone), n.Mode == proto.ModeContainer
+	var out []formField
+	text := func(name, label, value, empty string) {
+		out = append(out, formField{name, label, value, empty})
+	}
+	box := func(name, label string, ticked bool) {
+		value := ""
+		if ticked {
+			value = "on"
+		}
+		text(name, label, value, "unticked")
+	}
+	// The IPv6 fields are on the form when the mesh has an IPv6 prefix (M8).
+	if ipv6 {
+		text("ip_family", "Families", cmp.Or(n.Family, proto.FamilyDual), "empty")
+	}
+	text("mesh_ip", "Mesh IP", n.MeshIP, "empty")
+	if ipv6 {
+		text("mesh_ip6", "Mesh IPv6", n.MeshIP6, "empty")
+	}
+	text("mtu", "MTU", strconv.Itoa(n.MTU), "empty")
+	if n.Role == string(proto.RoleHub) {
+		tcp := ""
+		if n.TCPPort != 0 {
+			tcp = strconv.Itoa(n.TCPPort)
+		}
+		text("endpoint", "Endpoint", n.Endpoint, "empty")
+		text("endpoint6", "Endpoint (IPv6)", n.Endpoint6, "empty")
+		text("listen_port", "Listen port", strconv.Itoa(n.ListenPort), "empty")
+		text("tcp_port", "TCP fallback port", tcp, "off")
+		if !container {
+			box("can_exit", "Can be an internet exit", n.CanExit)
+		}
+	} else {
+		text("hub", "Relay hub", n.Hub, "the mesh's default relay hub")
+		// A phone's exit is its profile's, not a setting.
+		if !phone && !container {
+			text("exit", "Internet exit", n.Exit, "off")
+		}
+		// An empty keepalive follows the mesh's (amendment A59).
+		keepalive := ""
+		if n.OwnKeepalive {
+			keepalive = strconv.Itoa(n.Keepalive)
+		}
+		text("keepalive", "Keepalive", keepalive, "the mesh's")
+	}
+	// A container-mode node's containers are always on the mesh.
+	if !phone && !container {
+		box("containers", "Its containers on the mesh", n.ContainerSubnet != "")
+	}
+	if !phone && ipv6 {
+		box("containers6", "Its containers' IPv6", n.ContainerSubnet6 != "")
+	}
+	text("groups", "Groups", strings.Join(n.Groups, ", "), "none")
+	return out
+}
+
+// Shown are the values the edit form shows, which it sends back hidden as
+// was_<name> (amendment A68).
+func (d nodeData) Shown() []formField { return editFields(d.Node, d.IPv6) }
+
+// maxShown bounds a was_<name> value, which is the browser's to send. The
+// longest the form shows is a node in every group a mesh can have
+// (store.MaxSegGroups names of 32 characters): 4350 bytes.
+const maxShown = 8192
+
+// formValue is a posted value as editFields writes it.
+func formValue(name, v string) string {
+	switch name {
+	case "can_exit", "containers", "containers6":
+		if v != "" {
+			return "on"
+		}
+		return ""
+	case "groups":
+		return strings.Join(listOf(v), ", ")
+	}
+	return strings.TrimSpace(v)
+}
+
+// changedFields are the fields the operator changed from what the page
+// showed (was_<name>; a field sent without one is compared with the node as
+// it is), each with its new value. A field left as shown is not written,
+// whatever it has become since. stale says which of the changed ones someone
+// else changed meanwhile, to something else; any of them refuses the save.
+func changedFields(form url.Values, now []formField) (edits map[string]string, stale []string, err error) {
+	edits = map[string]string{}
+	for _, f := range now {
+		posted, was := formValue(f.Name, form.Get(f.Name)), f.Value
+		if shown, ok := form["was_"+f.Name]; ok {
+			v, err := validate.Text("was_"+f.Name, strings.Join(shown, ","), maxShown)
+			if err != nil {
+				return nil, nil, err
+			}
+			was = formValue(f.Name, v)
+		}
+		switch f.Name {
+		case "ip_family", "mesh_ip", "mesh_ip6":
+			// Empty asks for no change (amendment A41); a hidden field is
+			// not sent at all.
+			if posted == "" || f.Name == "mesh_ip6" && form.Get("ip_family") == proto.FamilyIPv4 {
+				continue
+			}
+		case "containers6":
+			// Going IPv4 only takes the containers' IPv6 too, ticked or not.
+			if form.Get("ip_family") == proto.FamilyIPv4 {
+				posted = ""
+			}
+		case "endpoint", "endpoint6":
+			// The page hides the endpoint of a family the hub does not have,
+			// and a hidden field is not sent: no change, unless this save is
+			// what takes the family away.
+			if _, family := edits["ip_family"]; !family && !form.Has(f.Name) {
+				continue
+			}
+		case "groups":
+			if !form.Has("groups") {
+				continue
+			}
+		}
+		switch {
+		case posted == was || posted == f.Value:
+		case was != f.Value:
+			current := f.Value
+			switch current {
+			case "":
+				current = f.Empty
+			case "on":
+				current = "ticked"
+			}
+			stale = append(stale, f.Label+" is now "+current)
+		default:
+			edits[f.Name] = posted
+		}
+	}
+	return edits, stale, nil
+}
+
+// editNode applies the edit form: the fields the operator changed from what
+// the page showed (amendment A68), so that a page left open does not undo
+// what was done meanwhile.
 func (u *ui) editNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 	name := r.PathValue("name")
 	cur, err := u.Nodes.Show(r.Context(), name)
@@ -462,67 +618,48 @@ func (u *ui) editNode(w http.ResponseWriter, r *http.Request, s auth.Session) {
 		u.fail(w, r, s, err)
 		return
 	}
-	var req api.NodeSetRequest
-	mtu, err := atoi("mtu", r.PostFormValue("mtu"))
-	req.MTU = &mtu
-	// A new mesh IP only when the form changes it (amendment A41).
-	if ip := strings.TrimSpace(r.PostFormValue("mesh_ip")); ip != "" && ip != cur.Node.MeshIP {
-		req.MeshIP = &ip
+	ipv6 := r.PostFormValue("ipv6_form") != "" // parses the form
+	edits, stale, err := changedFields(r.PostForm, editFields(cur.Node, ipv6))
+	if len(stale) > 0 {
+		u.renderNode(w, r, s, http.StatusConflict, page{Error: "Not saved: changed while this page was open: " + strings.Join(stale, "; ") +
+			". The page now shows the node as it is; make your change again."})
+		return
 	}
-	// The IPv6 fields are on the form when the mesh has an IPv6 prefix (M8).
-	if r.PostFormValue("ipv6_form") != "" {
-		family := r.PostFormValue("ip_family")
-		if family != "" && family != cur.Node.Family {
-			req.Family = &family
+	str := func(field string) *string {
+		if v, ok := edits[field]; ok {
+			return &v
 		}
-		if ip6 := strings.TrimSpace(r.PostFormValue("mesh_ip6")); ip6 != "" && ip6 != cur.Node.MeshIP6 && family != proto.FamilyIPv4 {
-			req.MeshIP6 = &ip6
-		}
-		// Going IPv4 only takes the containers' IPv6 too, ticked or not.
-		if cur.Node.Role != string(proto.RolePhone) {
-			containers6 := r.PostFormValue("containers6") != "" && family != proto.FamilyIPv4
-			req.Containers6 = &containers6
-		}
+		return nil
 	}
-	if cur.Node.Role == string(proto.RoleHub) {
-		endpoint := strings.TrimSpace(r.PostFormValue("endpoint"))
-		endpoint6 := strings.TrimSpace(r.PostFormValue("endpoint6"))
-		canExit := r.PostFormValue("can_exit") != ""
-		req.Endpoint, req.Endpoint6, req.CanExit = &endpoint, &endpoint6, &canExit
-		if err == nil {
-			var port int
-			port, err = atoi("listen_port", r.PostFormValue("listen_port"))
-			req.ListenPort = &port
+	box := func(field string) *bool {
+		if v, ok := edits[field]; ok {
+			ticked := v != ""
+			return &ticked
 		}
-		if err == nil {
-			var tcp int
-			tcp, err = atoi("tcp_port", r.PostFormValue("tcp_port"))
-			req.TCPPort = &tcp
+		return nil
+	}
+	num := func(field string) *int {
+		v, ok := edits[field]
+		if !ok || err != nil {
+			return nil
 		}
+		var n int
+		n, err = atoi(field, v)
+		return &n
+	}
+	req := api.NodeSetRequest{
+		Family: str("ip_family"), MeshIP: str("mesh_ip"), MeshIP6: str("mesh_ip6"), MTU: num("mtu"),
+		Endpoint: str("endpoint"), Endpoint6: str("endpoint6"), ListenPort: num("listen_port"), TCPPort: num("tcp_port"),
+		CanExit: box("can_exit"), Hub: str("hub"), Exit: str("exit"),
+		Containers: box("containers"), Containers6: box("containers6"),
+	}
+	if ka, ok := edits["keepalive"]; ok && ka == "" {
+		req.KeepaliveDefault = true
 	} else {
-		hub := r.PostFormValue("hub")
-		req.Hub = &hub
-		// A phone's exit is its profile's, not a setting.
-		if cur.Node.Role != string(proto.RolePhone) {
-			exit := r.PostFormValue("exit")
-			req.Exit = &exit
-		}
-		// An empty keepalive follows the mesh's (amendment A59).
-		if ka := strings.TrimSpace(r.PostFormValue("keepalive")); ka == "" {
-			req.KeepaliveDefault = true
-		} else if err == nil {
-			var own int
-			own, err = atoi("keepalive", ka)
-			req.Keepalive = &own
-		}
+		req.Keepalive = num("keepalive")
 	}
-	// A container-mode node's containers are always on the mesh.
-	if cur.Node.Role != string(proto.RolePhone) && cur.Node.Mode != proto.ModeContainer {
-		containers := r.PostFormValue("containers") != ""
-		req.Containers = &containers
-	}
-	if _, ok := r.PostForm["groups"]; ok {
-		groups := listOf(r.PostFormValue("groups"))
+	if v, ok := edits["groups"]; ok {
+		groups := listOf(v)
 		req.Groups = &groups
 	}
 	var ch api.NodeChange
@@ -1117,10 +1254,10 @@ func (u *ui) changePassword(w http.ResponseWriter, r *http.Request, s auth.Sessi
 	if next != r.PostFormValue("new2") {
 		err = &validate.Error{Field: "password", Reason: "the two new passwords differ"}
 	} else {
-		err = u.Auth.ChangePassword(r.Context(), s, r.PostFormValue("current"), next)
+		err = u.Auth.ChangePassword(r.Context(), u.clientIP(r), s, r.PostFormValue("current"), next)
 	}
 	if err != nil {
-		status, msg := message(err)
+		status, msg := u.signInRefusal(w, "password change failed", err)
 		u.show(w, r, s, status, "account", "account", "Your account", page{Error: msg})
 		return
 	}

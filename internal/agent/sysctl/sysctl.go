@@ -3,7 +3,8 @@
 // the container network's forwarding and proxy ARP (amendment A37), and
 // IPv6 forwarding and proxy NDP (M8).
 // It writes /proc/sys directly -- no sysctl binary, no /etc/sysctl.d -- and
-// the agent re-asserts the values on every boot from its cached config.
+// the agent re-asserts the values on every boot from its cached config. It
+// only reads rp_filter, for exit mode (amendment A67).
 package sysctl
 
 import (
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -104,6 +106,29 @@ func (w *Writer) keepRAs() (int, error) {
 		n++
 	}
 	return n, nil
+}
+
+// RPFilter is how the kernel filters the IPv4 packets that come in on iface
+// by the way back to their source: 0 not at all, 1 strictly (it must be
+// iface), 2 loosely (there must be one). It goes by the higher of the
+// interface's rp_filter and that of all.
+func (w *Writer) RPFilter(iface string) (int, error) {
+	if !filepath.IsLocal(iface) || filepath.Base(iface) != iface {
+		return 0, fmt.Errorf("read rp_filter: %q is not an interface's name", iface)
+	}
+	mode := 0
+	for _, scope := range []string{"all", iface} {
+		b, err := os.ReadFile(filepath.Join(w.Root, "net", "ipv4", "conf", scope, "rp_filter"))
+		if err != nil {
+			return 0, fmt.Errorf("read net.ipv4.conf.%s.rp_filter: %w", scope, err)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			return 0, fmt.Errorf("read net.ipv4.conf.%s.rp_filter: %w", scope, err)
+		}
+		mode = max(mode, n)
+	}
+	return mode, nil
 }
 
 // IPv6 reports whether the host can use IPv6 (M8): it has the IPv6 stack,

@@ -192,6 +192,33 @@ func TestSegmentationValidate(t *testing.T) {
 // openAt is a store migrated up to version only.
 func openAt(t *testing.T, version int) *Store {
 	t.Helper()
+	ms, err := loadMigrations(migrationFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return openWith(t, ms[:version])
+}
+
+// openBeforeM8 is a database that a release candidate from before M8 made,
+// migrated to now: its mesh_ip is still NOT NULL (0001's header).
+func openBeforeM8(t *testing.T) *Store {
+	t.Helper()
+	ms, err := loadMigrations(migrationFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms[0].sql = strings.Replace(ms[0].sql, "mesh_ip         TEXT,", "mesh_ip         TEXT    NOT NULL,", 1)
+	s := openWith(t, ms)
+	var notNull int
+	if err := s.db.QueryRow(`SELECT "notnull" FROM pragma_table_info('nodes') WHERE name = 'mesh_ip'`).Scan(&notNull); err != nil || notNull != 1 {
+		t.Fatalf("mesh_ip NOT NULL = %d, %v; this is not the database from before M8", notNull, err)
+	}
+	return s
+}
+
+// openWith is a new store with ms applied.
+func openWith(t *testing.T, ms []migration) *Store {
+	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "mesh.db")+dsnParams)
 	if err != nil {
 		t.Fatal(err)
@@ -199,11 +226,7 @@ func openAt(t *testing.T, version int) *Store {
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, now: testfix.NewClock(testfix.Epoch).Now, log: slog.New(slog.DiscardHandler)}
 	t.Cleanup(func() { _ = s.Close() })
-	ms, err := loadMigrations(migrationFS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.migrateTo(context.Background(), ms[:version]); err != nil {
+	if err := s.migrateTo(context.Background(), ms); err != nil {
 		t.Fatal(err)
 	}
 	return s

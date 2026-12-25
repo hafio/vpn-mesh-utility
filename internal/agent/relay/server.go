@@ -41,6 +41,10 @@ type ServerWant struct {
 	Target netip.AddrPort
 }
 
+// acceptRetryMax is the longest the listener waits after an Accept that
+// failed.
+const acceptRetryMax = time.Second
+
 // NewServer returns a hub's end with the limits of amendment A57.
 func NewServer(log *slog.Logger) *Server {
 	return &Server{MaxConns: 256, Handshake: 10 * time.Second, Idle: 3 * time.Minute, Log: log}
@@ -55,6 +59,7 @@ type listener struct {
 	handshake time.Duration
 	idle      time.Duration
 	log       *slog.Logger
+	stop      chan struct{} // closed when the listener is to stop
 	done      chan struct{} // closed when the accept loop ends
 
 	mu    sync.Mutex
@@ -129,6 +134,7 @@ func (s *Server) Apply(w ServerWant) (int, error) {
 		handshake: s.Handshake,
 		idle:      s.Idle,
 		log:       logger(s.Log),
+		stop:      make(chan struct{}),
 		done:      make(chan struct{}),
 		conns:     map[net.Conn]bool{},
 		spokes:    map[netip.AddrPort]netip.AddrPort{},
@@ -159,6 +165,7 @@ func (s *Server) stopLocked() int {
 		c.Close()
 	}
 	l.mu.Unlock()
+	close(l.stop)
 	l.ln.Close()
 	<-l.done
 	l.wg.Wait()
@@ -179,16 +186,32 @@ func (l *listener) dead() bool {
 	}
 }
 
+// accept takes connections until the listener is closed. Another error (too
+// many open files, say) passes, so it tries again, as net/http does: after 5
+// ms, then twice as long each time, acceptRetryMax at most, or not at all
+// when the listener is stopped meanwhile. Only the first failure of a run is
+// logged.
 func (l *listener) accept() {
 	defer close(l.done)
+	var wait time.Duration
 	for {
 		c, err := l.ln.Accept()
 		if err != nil {
-			if !errors.Is(err, net.ErrClosed) {
-				l.log.Error("TCP fallback stopped taking connections; the next apply starts it again", "err", err)
+			if errors.Is(err, net.ErrClosed) {
+				return
 			}
-			return
+			if wait == 0 {
+				l.log.Error("TCP fallback cannot take a connection; trying again until it can", "addr", l.ln.Addr().String(), "err", err)
+			}
+			wait = min(max(2*wait, 5*time.Millisecond), acceptRetryMax)
+			select {
+			case <-l.stop:
+				return
+			case <-time.After(wait):
+			}
+			continue
 		}
+		wait = 0
 		if l.track(c) {
 			go l.serve(c)
 		}

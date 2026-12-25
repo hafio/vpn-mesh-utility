@@ -63,8 +63,8 @@ local changes, `git rm -r --cached -q . && git reset --hard`.
 | `build` | `dist/meshctl-<os>-<arch>[.exe]` for `TARGET_OS`/`TARGET_ARCH` (unset: the host), `CGO_ENABLED=0`, `-trimpath`, version from `VERSION`, else `git describe`, else `dev` |
 | `vet` | `go vet` for the host and the other shipped OS, `go tool staticcheck` for the host, `gofmt -l` |
 | `test` | `go test -count=1 -timeout=3m ./...`, with `-race` by default in dev.sh (`MESHCTL_RACE=0` turns it off; dev.ps1 defaults it off, `MESHCTL_RACE=1` turns it on). The timeout is per package, so a deadlocked test fails in minutes |
-| `cov` | coverage profile to `coverage/` (same 3 min per-package timeout), printed total, compared with the previous total in `scripts/logs/cov.log` (the floor) |
-| `scan` | `go tool govulncheck -format json` judged by `internal/tools/vulnjudge` (fails on a fixable vulnerability the code calls, warns on one with no fix), then trivy over a freshly built image |
+| `cov` | coverage profile to `coverage/` (same 3 min per-package timeout), printed total, compared with the floor in `scripts/logs/cov.log` (see below) |
+| `scan` | `go tool govulncheck -format json` judged by `internal/tools/vulnjudge` (fails on a fixable vulnerability the code calls, warns on one with no fix), then trivy over a freshly built image (see below) |
 | `image` | `docker build` of the root Dockerfile as `vpn-mesh-utility:<version>` |
 | `up` / `down` | the local dev stack in `deploy/compose.dev.yml` |
 | `dist` | cross-compile linux/amd64, linux/arm64, windows/amd64 (local convenience) |
@@ -73,6 +73,17 @@ local changes, `git rm -r --cached -q . && git reset --hard`.
 | `graphify` | refresh the knowledge graph (local only) |
 | `all` | `build vet test` -- CI runs `all scan` |
 | `full` | `all` + `cov image scan graphify` -- the pre-tag sweep |
+
+The coverage floor is local: a CI runner has no earlier log. Each `cov` run first writes the
+floor it inherited (`floor: N% (inherited)`) and writes its own total
+(`floor: N% (recorded)`) only when it is not lower, so a failed, interrupted or lower run does
+not lower the bar. A drop warns and the task still ends `OK`; to accept it, say why in the
+change and delete `scripts/logs/cov.log`.
+
+`scan` uses `trivy` from `PATH` when there is one. Otherwise it runs `aquasec/trivy:latest`
+(the one deliberate floating tag), which gets no docker socket: the built image is saved with
+`docker save` into a temp directory, mounted read-only and removed afterwards. (The init-devops
+skeleton passes the image's name instead, which a container without the socket cannot find.)
 
 The image half of `image` and `scan` is skipped with a warning when no Linux-container docker
 daemon is reachable (the Windows CI runner, or a user without docker access). A skipped task
@@ -91,16 +102,30 @@ Every doc (README.md and docs/*.md) opens with a `## Contents` section listing i
 
 ## Releases
 
-The GitHub tag is the only version source. Pushing `v1.2.3` runs `.github/workflows/tag.yml`:
-the gates on ubuntu and windows (`ci.yml`), a multi-arch image pushed to
+The GitHub tag is the only version source. Pushing `v1.2.3` runs `.github/workflows/tag.yml`: the
+gates on ubuntu and windows (`ci.yml`), a multi-arch image pushed to
 `ghcr.io/hafio/vpn-mesh-utility:1.2.3`, the binaries for every `BUILD_TARGETS` entry, then a
-GitHub release with `SHA256SUMS.txt`. Nothing runs on an ordinary push or pull request (except
-pull requests that touch CI files), so run `./scripts/dev.sh full` on a clean checkout before
-tagging.
+GitHub release with `SHA256SUMS.txt`. The image is public as soon as it is pushed, as `1.2.3`,
+`1.2`, `1` and, when the tag is the highest `vX.Y.Z`, `latest` (a pre-release gets its own
+version tag only); GitHub's Latest Release moves with `latest`. The trivy step that follows reads
+the linux/amd64 image; if it or a binaries leg fails, there is no GitHub release but those tags
+stay, so push a fixed tag or remove them in GHCR. Nothing runs on an ordinary push or pull
+request (except pull requests that touch CI files), so run `./scripts/dev.sh full` on a clean
+checkout before tagging.
 
-`tag.yml` is the init-devops template with one approved divergence: the image build passes
-`VERSION=<tag>` as a build argument, because the image cross-compiles the binaries it serves at
-`/dl/*` and its build context has no git history.
+`tag.yml` is the init-devops template with these divergences (action versions aside, which
+Dependabot moves):
+
+- the image build passes `VERSION=<tag>` as a build argument, as the template does, because the
+  image cross-compiles the binaries it serves at `/dl/*` and its build context has no git
+  history; it does not pass the template's `COMMIT`, which the Dockerfile does not stamp;
+- the binaries job exports `VERSION=<tag>` too, because `git describe` may name another tag on
+  the same commit (a second release candidate, or a re-run);
+- the `plan` job picks `latest` as the template does but does not refuse tags other than
+  `vX.Y.Z`, so release candidates can be tagged.
+
+The workflows also lack these parts of the current template: the library shape, and `cov` in the
+CI gates (`ci.yml` runs `all scan`).
 
 Repository variable (Settings > Secrets and variables > Actions > Variables):
 
@@ -142,7 +167,9 @@ Steps live in `internal/agent/apply/apply.go` in their fixed order. A step compa
 observed state and returns how many changes it made, so `TestApplyIsIdempotent` keeps holding;
 host access goes through an interface the engine's `Deps` carry, with a fake in
 `internal/agent/agentfake`. Decide whether a failure is fatal (the config is not recorded as
-applied) or degrades (add the step to `proto.DegradableSteps`). A step that must run a program
+applied, and the agent applies the previous one again) or degrades (add the step to
+`proto.DegradableSteps`). A step that lets a hub relay goes after the mesh firewall's (step 4,
+amendment A66). A step that must run a program
 calls `execrun` and adds the program to its allowlist -- nothing else may import `os/exec`. A
 step that remembers what it found on the host (the firewall's zone check) implements
 `apply.Rechecker`, so the drift check's `Engine.Reassert` makes it look again.

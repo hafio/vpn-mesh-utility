@@ -203,6 +203,35 @@ func TestSafeApplyReportsAFailedRollback(t *testing.T) {
 	})
 }
 
+// After a rollback that failed the drift check puts the confirmed config
+// back once the host takes it, not the rejected one.
+func TestDriftCheckFinishesAFailedRollback(t *testing.T) {
+	dir, f := joinedTo(t, version(3))
+	clock := testfix.NewClock(time.Now())
+	r := startWith(t, dir, "", func(d *Deps) {
+		d.Now, d.ConfirmWindow, d.SafeTick = clock.Now, time.Second, 10*time.Millisecond
+		d.ReassertEvery = 20 * time.Millisecond
+	})
+	eventually(t, "v3", func() bool { return r.peers() == 2 })
+
+	f.setStatusDown(true)
+	f.push <- f.set(version(4))
+	eventually(t, "v4 applied and pending", func() bool { return r.peers() == 1 && pendingExists(dir) })
+	r.host.SetFail("Configure")
+	clock.Advance(2 * time.Second)
+	eventually(t, "the rollback attempt", func() bool { return !pendingExists(dir) })
+	if r.peers() != 1 {
+		t.Fatalf("%d peers after a rollback that failed", r.peers())
+	}
+	r.host.SetFail("")
+	eventually(t, "v3 back", func() bool { return r.peers() == 2 })
+	f.setStatusDown(false)
+	eventually(t, "v3 and the rollback in a report without errors", func() bool {
+		rep, ok := f.lastReport()
+		return ok && rep.AppliedVersion == 3 && rep.Rollback != nil && len(rep.Errors) == 0
+	})
+}
+
 // Spokes have no safe apply: a pushed config is cached at once.
 func TestSpokesDoNotArmSafeApply(t *testing.T) {
 	dir, pub := newDir(t)

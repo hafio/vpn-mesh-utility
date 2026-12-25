@@ -205,7 +205,7 @@ func (a *api) names(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.NamesRequest
-	if err := decodeJSON(body, &req); err != nil {
+	if err := decodeSigned(body, &req); err != nil {
 		a.fail(w, r, err)
 		return
 	}

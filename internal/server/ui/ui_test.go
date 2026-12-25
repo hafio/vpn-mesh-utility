@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"flag"
+	"html"
 	"image/png"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -339,6 +341,73 @@ func TestBadSignInsAreRefusedAndThrottled(t *testing.T) {
 	}
 	if w := r.do(http.MethodPost, "/login", "", url.Values{"username": {"admin"}, "password": {password}}); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("after five failures = %d", w.Code)
+	}
+}
+
+// heldDB holds its first transactions until gate closes.
+type heldDB struct {
+	auth.DB
+	hold    atomic.Int32 // how many more it holds
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+func (h *heldDB) Tx(ctx context.Context, fn func(*store.Tx) error) error {
+	if h.hold.Add(-1) >= 0 {
+		h.entered <- struct{}{}
+		<-h.gate
+	}
+	return h.DB.Tx(ctx, fn)
+}
+
+// A sign-in that finds as many others from its address still being checked as
+// a lockout takes is told to try again, not that it failed (amendment A65):
+// 503 with Retry-After, the username kept, nothing in the log. A failure of
+// the control plane's own is logged and not shown.
+func TestABusySignInIsToldToTryAgain(t *testing.T) {
+	r := newRig(t)
+	db := &heldDB{DB: r.st, entered: make(chan struct{}), gate: make(chan struct{})}
+	log := slog.New(slog.NewTextHandler(&r.logs, nil))
+	h, err := New(Deps{DB: r.st, ServerURL: origin, Version: "v1.0.0", Now: r.clock.Now, Log: log,
+		Auth: auth.New(auth.Config{DB: db, Now: r.clock.Now, Params: auth.Params{Time: 1, MemoryKiB: 64, Threads: 1}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.h = h
+	form := url.Values{"username": {"admin"}, "password": {password}}
+	const others = 5
+	db.hold.Store(others)
+	done := make(chan struct{}, others)
+	for range others {
+		go func() {
+			r.do(http.MethodPost, "/login", "", form)
+			done <- struct{}{}
+		}()
+	}
+	for range others {
+		select {
+		case <-db.entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a sign-in did not reach the store")
+		}
+	}
+	w := r.do(http.MethodPost, "/login", "", form)
+	close(db.gate)
+	for range others {
+		<-done
+	}
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "try again in a few seconds") ||
+		!strings.Contains(w.Body.String(), `value="admin"`) {
+		t.Errorf("a sign-in beside %d others = %d %v\n%s", others, w.Code, w.Header(), w.Body)
+	}
+	if r.logs.Len() != 0 {
+		t.Errorf("log:\n%s", r.logs.String())
+	}
+
+	u := &ui{Deps: Deps{Log: log}}
+	if status, msg := u.signInRefusal(httptest.NewRecorder(), "sign-in failed", errDisk); status != http.StatusInternalServerError ||
+		strings.Contains(msg, "mesh.db") || !strings.Contains(r.logs.String(), "mesh.db") {
+		t.Errorf("a failing store = %d %q, log %q", status, msg, r.logs.String())
 	}
 }
 
@@ -1023,6 +1092,219 @@ func TestDualStackPages(t *testing.T) {
 	}
 }
 
+// asShown is the node page's edit form as a browser would send it untouched:
+// every value it shows, each with its hidden was_ copy.
+func (r *rig) asShown(cookie, name string) url.Values {
+	r.t.Helper()
+	body := r.do(http.MethodGet, "/m/default/nodes/"+name, cookie, nil).Body.String()
+	form := url.Values{}
+	for _, m := range regexp.MustCompile(` name="was_([a-z0-9_]+)" value="([^"]*)"`).FindAllStringSubmatch(body, -1) {
+		v := html.UnescapeString(m[2])
+		form.Set("was_"+m[1], v)
+		// An unticked box is not sent.
+		if v != "" || (m[1] != "can_exit" && m[1] != "containers" && m[1] != "containers6") {
+			form.Set(m[1], v)
+		}
+	}
+	if len(form) == 0 {
+		r.t.Fatalf("%s's page carries no shown values:\n%s", name, body)
+	}
+	return form
+}
+
+// A save writes only what the operator changed from what the page showed
+// (amendment A68): what someone else did meanwhile stays, and changing the
+// same field too is refused with its current value.
+func TestAStaleEditKeepsOthersChanges(t *testing.T) {
+	for name, c := range map[string]struct {
+		elsewhere func(*store.Node) // done after the page was opened
+		change    map[string]string // what the operator then changes
+		code      int
+		says      string
+		mtu       int
+		meshIP    string
+		exit      bool
+	}{
+		"an ordinary save": {change: map[string]string{"mtu": "1380", "mesh_ip": "10.77.2.9", "exit": ""},
+			code: http.StatusOK, says: "Saved", mtu: 1380, meshIP: "10.77.2.9"},
+		"the exit turned off meanwhile": {elsewhere: func(n *store.Node) { n.ExitVia = 0 }, change: map[string]string{"mtu": "1380"},
+			code: http.StatusOK, says: "Saved", mtu: 1380, meshIP: "10.77.2.1"},
+		"the mesh IP moved meanwhile": {elsewhere: func(n *store.Node) { n.MeshIP = "10.77.2.7" }, change: map[string]string{"mtu": "1380"},
+			code: http.StatusOK, says: "Saved", mtu: 1380, meshIP: "10.77.2.7", exit: true},
+		"both moved the mesh IP": {elsewhere: func(n *store.Node) { n.MeshIP = "10.77.2.7" },
+			change: map[string]string{"mtu": "1380", "mesh_ip": "10.77.2.9"},
+			code:   http.StatusConflict, says: "Mesh IP is now 10.77.2.7", mtu: 1420, meshIP: "10.77.2.7", exit: true},
+		"both changed the exit": {elsewhere: func(n *store.Node) { n.ExitVia = 0 }, change: map[string]string{"exit": "vps-1"},
+			code: http.StatusConflict, says: "Internet exit is now off", mtu: 1420, meshIP: "10.77.2.1"},
+		"both made the same change": {elsewhere: func(n *store.Node) { n.MTU = 1380 }, change: map[string]string{"mtu": "1380"},
+			code: http.StatusOK, says: "Saved", mtu: 1380, meshIP: "10.77.2.1", exit: true},
+		"a shown value with a control character": {change: map[string]string{"was_mtu": "1420\n", "mtu": "1380"},
+			code: http.StatusBadRequest, says: "control characters", mtu: 1420, meshIP: "10.77.2.1", exit: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.seedServers()
+			cookie, csrf := r.signIn()
+			post := func(path string, form url.Values) *httptest.ResponseRecorder {
+				t.Helper()
+				form.Set("csrf", csrf)
+				return r.do(http.MethodPost, path, cookie, form)
+			}
+			exit := r.asShown(cookie, "vps-2")
+			exit.Set("can_exit", "on")
+			if w := post("/m/default/nodes/vps-2", exit); w.Code != http.StatusOK {
+				t.Fatalf("make vps-2 an exit = %d\n%s", w.Code, w.Body)
+			}
+			if w := post("/m/default/nodes", url.Values{"name": {"laptop"}, "role": {"spoke"}}); w.Code != http.StatusOK {
+				t.Fatalf("add spoke = %d\n%s", w.Code, w.Body)
+			}
+			through := r.asShown(cookie, "laptop")
+			through.Set("exit", "vps-2")
+			if w := post("/m/default/nodes/laptop", through); w.Code != http.StatusOK || r.nodes()[2].ExitVia == 0 {
+				t.Fatalf("exit through vps-2 = %d\n%s", w.Code, w.Body)
+			}
+
+			form := r.asShown(cookie, "laptop")
+			if c.elsewhere != nil {
+				if err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+					n, err := tx.NodeByName("laptop")
+					if err != nil {
+						return err
+					}
+					c.elsewhere(&n)
+					return tx.UpdateNode(n)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			audited := func() int {
+				t.Helper()
+				var log []store.AuditEntry
+				if err := r.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+					var err error
+					log, err = tx.AuditLog(100, 0)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return len(log)
+			}
+			before := audited()
+			for k, v := range c.change {
+				form.Set(k, v)
+			}
+			w := post("/m/default/nodes/laptop", form)
+			if w.Code != c.code || !strings.Contains(w.Body.String(), c.says) {
+				t.Fatalf("save = %d, want %d saying %q\n%s", w.Code, c.code, c.says, w.Body)
+			}
+			n := r.nodes()[2]
+			if n.MTU != c.mtu || n.MeshIP != c.meshIP || (n.ExitVia != 0) != c.exit {
+				t.Errorf("after the save: MTU %d, mesh IP %s, exit %d; want %d, %s, an exit %v", n.MTU, n.MeshIP, n.ExitVia, c.mtu, c.meshIP, c.exit)
+			}
+			if c.code != http.StatusOK && audited() != before {
+				t.Error("a refused save was audited: the node was set")
+			}
+		})
+	}
+}
+
+// What the form sends and leaves out, field by field.
+func TestChangedFields(t *testing.T) {
+	spoke := api.NodeInfo{Name: "nas", Role: "spoke", MeshIP: "10.77.1.1", MeshIP6: "fd10:77::1:1", MTU: 1420, ContainerSubnet6: "fd10:77::8100:0/112",
+		Groups: []string{"lab", "office"}}
+	for name, c := range map[string]struct {
+		form  url.Values
+		want  map[string]string
+		stale []string
+	}{
+		"fields not sent are left alone, but for the unticked box": {form: url.Values{"mtu": {"1420"}},
+			want: map[string]string{"containers6": ""}},
+		"groups written another way": {form: url.Values{"mtu": {"1420"}, "containers6": {"on"}, "groups": {"lab office"}},
+			want: map[string]string{}},
+		"going IPv4 only": {form: url.Values{"mtu": {"1420"}, "ip_family": {"ipv4"}, "mesh_ip6": {"fd10:77::1:9"}, "containers6": {"on"}},
+			want: map[string]string{"ip_family": "ipv4", "containers6": ""}},
+		"a box someone else unticked, left as shown": {form: url.Values{"mtu": {"1420"}, "containers6": {"on"}, "containers": {"on"}, "was_containers": {"on"}},
+			want: map[string]string{}},
+		"groups both changed apart": {form: url.Values{"mtu": {"1420"}, "containers6": {"on"}, "groups": {""}, "was_groups": {"lab"}},
+			want: map[string]string{}, stale: []string{"Groups is now lab, office"}},
+	} {
+		edits, stale, err := changedFields(c.form, editFields(spoke, true))
+		if err != nil || !maps.Equal(edits, c.want) || !slices.Equal(stale, c.stale) {
+			t.Errorf("%s: edits %v, stale %q, err %v; want %v, %q", name, edits, stale, err, c.want, c.stale)
+		}
+	}
+
+	// The page of an IPv4-only hub hides its IPv6 endpoint, so the browser
+	// sends the was_ copy alone: the endpoint stays, also when it changed
+	// meanwhile. The save that makes the hub IPv4 only takes it away.
+	hub := api.NodeInfo{Name: "vps-1", Role: "hub", Family: "ipv4", ListenPort: 51820, MTU: 1420, Endpoint6: "[2001:db8::10]:51820"}
+	form := url.Values{"ip_family": {"ipv4"}, "was_ip_family": {"ipv4"}, "endpoint": {""}, "was_endpoint6": {"[2001:db8::9]:51820"},
+		"listen_port": {"51820"}, "mtu": {"1380"}, "was_mtu": {"1420"}}
+	edits, stale, err := changedFields(form, editFields(hub, true))
+	if err != nil || !maps.Equal(edits, map[string]string{"mtu": "1380"}) || len(stale) != 0 {
+		t.Errorf("a hidden endpoint: edits %v, stale %q, err %v; want the MTU alone", edits, stale, err)
+	}
+	hub.Family = "dual"
+	form.Set("was_ip_family", "dual")
+	form.Set("was_endpoint6", hub.Endpoint6)
+	edits, stale, err = changedFields(form, editFields(hub, true))
+	if err != nil || !maps.Equal(edits, map[string]string{"ip_family": "ipv4", "endpoint6": "", "mtu": "1380"}) || len(stale) != 0 {
+		t.Errorf("a hub made IPv4 only: edits %v, stale %q, err %v; want its family, IPv6 endpoint and MTU", edits, stale, err)
+	}
+
+	// A node in every group a mesh can have still saves.
+	groups := make([]string, store.MaxSegGroups)
+	for i := range groups {
+		groups[i] = strings.Repeat("g", 29) + strconv.Itoa(100+i)
+	}
+	spoke.Groups = groups
+	all := strings.Join(groups, ", ")
+	form = url.Values{"mtu": {"1420"}, "containers6": {"on"}, "groups": {all}, "was_groups": {all}}
+	if edits, stale, err := changedFields(form, editFields(spoke, true)); err != nil || len(edits)+len(stale) != 0 {
+		t.Errorf("a node in %d groups left as shown: edits %v, stale %q, err %v", len(groups), edits, stale, err)
+	}
+}
+
+// Every field of a node's edit form has its was_ copy, whatever the node's
+// role and mode: a field without one is a field editFields does not know, so
+// a change of it would never be saved.
+func TestEditFormCopiesEveryField(t *testing.T) {
+	pages, err := newRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reForm := regexp.MustCompile(`(?s)<form method="post" action="[^"]*/nodes/n" class="grid">.*?</form>`)
+	reName := regexp.MustCompile(` name="([^"]+)"`)
+	for _, n := range []api.NodeInfo{
+		{Name: "n", Role: "hub", Mode: proto.ModeHost},
+		{Name: "n", Role: "hub", Mode: proto.ModeContainer},
+		{Name: "n", Role: "spoke", Mode: proto.ModeHost},
+		{Name: "n", Role: "spoke", Mode: proto.ModeContainer},
+		{Name: "n", Role: "phone", Mode: proto.ModeHost},
+	} {
+		for _, ipv6 := range []bool{false, true} {
+			body, err := pages.render("node", page{CSRF: "c", Data: nodeData{Node: n, IPv6: ipv6, IsServer: n.Role == "hub",
+				IsSpoke: n.Role == "spoke", IsPhone: n.Role == "phone", InContainer: n.Mode == proto.ModeContainer}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields, copies []string
+			for _, m := range reName.FindAllStringSubmatch(reForm.FindString(string(body)), -1) {
+				if was, ok := strings.CutPrefix(m[1], "was_"); ok {
+					copies = append(copies, was)
+				} else if m[1] != "csrf" && m[1] != "ipv6_form" {
+					fields = append(fields, m[1])
+				}
+			}
+			slices.Sort(fields)
+			slices.Sort(copies)
+			if len(fields) == 0 || !slices.Equal(fields, copies) {
+				t.Errorf("a %s in %s mode, IPv6 %v: the form has %q, its was_ copies %q", n.Role, n.Mode, ipv6, fields, copies)
+			}
+		}
+	}
+}
+
 // A spoke's edit form sets its hub, exit and keepalive; its page offers the
 // servers as hubs and the can_exit ones as exits. Refused edits change nothing.
 func TestEditSpoke(t *testing.T) {
@@ -1195,6 +1477,33 @@ func TestRollbackThatAddsNodesNeedsConfirmation(t *testing.T) {
 	w = r.do(http.MethodPost, "/m/default/versions/3/rollback", cookie, url.Values{"csrf": {csrf}})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "already matches") {
 		t.Fatalf("a rollback to the current version = %d\n%s", w.Code, w.Body)
+	}
+}
+
+// A version that only puts a node's containers on the mesh shows that as
+// its change, and the version before it offers the rollback that takes them
+// off again.
+func TestRollbackOfContainersAlone(t *testing.T) {
+	r := newRig(t)
+	r.seedServers()
+	cookie, csrf := r.signIn()
+	edit := url.Values{"endpoint": {testfix.VPS2.Endpoint}, "listen_port": {"51820"}, "mtu": {"1420"}, "containers": {"on"}, "csrf": {csrf}}
+	if w := r.do(http.MethodPost, "/m/default/nodes/vps-2", cookie, edit); w.Code != http.StatusOK || r.nodes()[1].ContainerSubnet != testfix.ContainerSubnet {
+		t.Fatalf("containers on = %d, subnet %q\n%s", w.Code, r.nodes()[1].ContainerSubnet, w.Body)
+	}
+	body := r.do(http.MethodGet, "/m/default/versions/2", cookie, nil).Body.String()
+	if !strings.Contains(body, "<li>vps-2: container_subnet (none) -&gt; "+testfix.ContainerSubnet+"</li>") || strings.Contains(body, "No changes.") ||
+		!strings.Contains(body, "The mesh matches this version now.") {
+		t.Fatalf("the version that put the containers on the mesh:\n%s", body)
+	}
+	body = r.do(http.MethodGet, "/m/default/versions/1", cookie, nil).Body.String()
+	if !strings.Contains(body, "<li>vps-2: container_subnet "+testfix.ContainerSubnet+" -&gt; (none)</li>") ||
+		!strings.Contains(body, "Roll back to v1</button>") || strings.Contains(body, "The mesh matches this version now.") {
+		t.Fatalf("the version before it offers no rollback:\n%s", body)
+	}
+	w := r.do(http.MethodPost, "/m/default/versions/1/rollback", cookie, url.Values{"csrf": {csrf}})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/m/default/versions/3" || r.nodes()[1].ContainerSubnet != "" {
+		t.Fatalf("the rollback = %d %s, subnet %q", w.Code, w.Header().Get("Location"), r.nodes()[1].ContainerSubnet)
 	}
 }
 

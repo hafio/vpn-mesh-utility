@@ -99,7 +99,7 @@ meshctl agent run [flags]
 | `--no-firewall` | `false` | leave the host firewall alone (you open the WireGuard port and the Swarm ports yourself) |
 | `--runtime-socket` | `auto` | the container runtime's API socket the containers' names are read from (GET only): auto (Docker's, then Podman's), off, or a path |
 | `--socket` |  | local API socket (default: /run/meshctl/&lt;mesh&gt;.sock for a mesh installed on this host, else &lt;data&gt;/agent.sock; on Windows \\.\pipe\meshctl-agent, with -&lt;slot&gt; for a mesh in another slot) |
-| `--status-every` | `20s` | how often the agent reports to the server; the server's --hub-down-after must be longer on a hub |
+| `--status-every` | `20s` | how often the agent reports to the server: it can only shorten the control plane's heartbeat (20 s), which replaces a longer value; the server's --hub-down-after must be longer on a hub |
 | `--ui-listen` | `auto` | the local UI's loopback address, auto (127.0.0.1:7443, plus the mesh's slot) or off; meshctl ui prints a sign-in link |
 | `--wg-backend` | `auto` | WireGuard backend: auto (kernel when the module is there), kernel or userspace (wireguard-go on /dev/net/tun) |
 
@@ -113,7 +113,7 @@ meshctl control [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | data directory: the database and the admin socket |
+| `--data` | `/data` | data directory: the database and the admin socket (default $MESHCTL_DATA, else /data) |
 | `--dist` |  | directory with the binaries and SHA256SUMS served at /dl/ (default $MESHCTL_DIST_DIR) |
 | `--hub-down-after` | `2m0s` | relay failover: a hub silent this long, that no node has heard from for half as long again, has its pairs relayed by another hub; 0 turns it off |
 | `--listen` | `:8080` | address for the agent API, health check and downloads |
@@ -160,7 +160,7 @@ meshctl export [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 | `--mesh` |  | the mesh to export; needed when the control plane has more than one |
 | `--out` |  | write to this file (mode 0600) instead of stdout |
 
@@ -174,7 +174,7 @@ meshctl firewall apply <file> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -189,7 +189,7 @@ meshctl firewall check <from> <to> <service> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--at` |  | judge the flow at this time, in RFC 3339 form such as 2026-10-23T09:30:00+08:00 (default now) |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -203,7 +203,7 @@ meshctl firewall show [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 | `--yaml` | `false` | print the document as YAML, to edit and give to `firewall apply` |
@@ -252,7 +252,7 @@ meshctl import <file> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (the server must be stopped) |
+| `--data` | `/data` | the server's data directory (the server must be stopped; default $MESHCTL_DATA, else /data) |
 | `--mesh` |  | the mesh to replace, created when it does not exist; needed when the control plane has more than one |
 
 ## meshctl ipv6
@@ -265,7 +265,7 @@ meshctl ipv6 [<prefix>|auto|off] [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -294,7 +294,7 @@ meshctl mesh add <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--dns-zone` |  | the mesh's DNS zone (default: the mesh's name) |
 | `--ipv6` | `auto` | the mesh's IPv6 prefix: a /48 to /64, auto (a random unique local /64) or off |
 | `--json` | `false` | print the server's answer as JSON |
@@ -310,7 +310,7 @@ meshctl mesh list [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 
 ## meshctl mesh rm
@@ -323,7 +323,7 @@ meshctl mesh rm <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 
 ## meshctl mesh set
@@ -336,7 +336,7 @@ meshctl mesh set <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--default-hub` |  | the hub spokes and phones without a hub relay through ("" for none) |
 | `--default-mtu` | `0` | the MTU of nodes that set none |
 | `--dns-extra-domains` |  | extra DNS domains every node resolves through the mesh, comma separated ("" for none) |
@@ -358,7 +358,7 @@ meshctl mesh show <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 
 ## meshctl node add
@@ -375,7 +375,7 @@ meshctl node add <name> [flags]
 | `--can-exit` | `false` | hubs: may be chosen as an internet exit |
 | `--containers` | `false` | host mode: put the node's containers on the mesh too (container mode always does) |
 | `--containers6` | `false` | put the containers' IPv6 on the mesh too (needs --containers or container mode) |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--endpoint` |  | hubs: public IPv4:port (default: what the agent detects at join) |
 | `--endpoint6` |  | hubs: public [IPv6]:port (spokes dial it when IPv4 does not work) |
 | `--family` |  | dual (default: IPv4 and, once the mesh has an IPv6 prefix, IPv6), ipv4 or ipv6: the node's mesh addresses and the endpoints it dials |
@@ -402,7 +402,7 @@ meshctl node disable <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -416,7 +416,7 @@ meshctl node enable <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -430,7 +430,7 @@ meshctl node list [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -444,7 +444,7 @@ meshctl node phone <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--exit` |  | send all of the phone's traffic through this exit hub (default: only mesh traffic uses the tunnel) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
@@ -459,7 +459,7 @@ meshctl node retry-udp <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -473,9 +473,10 @@ meshctl node rm <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
+| `--yes` | `false` | remove without asking; needed without a terminal |
 
 ## meshctl node set
 
@@ -490,7 +491,7 @@ meshctl node set <name> [flags]
 | `--can-exit` | `false` | hubs: may be chosen as an internet exit (--can-exit=false to revoke) |
 | `--containers` | `false` | host mode: put the node's containers on the mesh (--containers=false takes them off) |
 | `--containers6` | `false` | put the containers' IPv6 on the mesh (--containers6=false takes it off) |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--endpoint` |  | hubs: public IPv4:port, or none to clear it |
 | `--endpoint6` |  | hubs: public [IPv6]:port, or none to clear it |
 | `--exit` |  | spokes: exit hub, or off |
@@ -516,7 +517,7 @@ meshctl node show <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
 
@@ -530,9 +531,10 @@ meshctl node token <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory (holds admin.sock) |
+| `--data` | `/data` | the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data) |
 | `--json` | `false` | print the server's answer as JSON |
 | `--mesh` |  | the mesh to work on; needed when the control plane has more than one (meshctl mesh list) |
+| `--yes` | `false` | do not ask about a node seen in the last 5 minutes; needed for one without a terminal |
 
 ## meshctl start
 
@@ -601,7 +603,7 @@ meshctl user add <name> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--admin` | `false` | an admin manages every mesh, the meshes themselves and the users (the first user always is one) |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 | `--mesh` |  | the mesh the user manages, alone (not for the first user, an admin; meshctl user grant adds more) |
 
 ## meshctl user grant
@@ -615,7 +617,7 @@ meshctl user grant <name> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--admin` | `false` | the admin role instead of a mesh |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 | `--mesh` |  | the mesh to grant or take away |
 
 ## meshctl user list
@@ -628,7 +630,7 @@ meshctl user list [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 
 ## meshctl user passwd
 
@@ -640,7 +642,7 @@ meshctl user passwd <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 
 ## meshctl user reset-totp
 
@@ -652,7 +654,7 @@ meshctl user reset-totp <name> [flags]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 
 ## meshctl user revoke
 
@@ -665,7 +667,7 @@ meshctl user revoke <name> [flags]
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--admin` | `false` | the admin role instead of a mesh |
-| `--data` | `/data` | the server's data directory |
+| `--data` | `/data` | the server's data directory (default $MESHCTL_DATA, else /data) |
 | `--mesh` |  | the mesh to grant or take away |
 
 ## meshctl version

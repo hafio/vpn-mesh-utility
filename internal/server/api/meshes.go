@@ -244,7 +244,7 @@ func (s *Nodes) AddMesh(ctx context.Context, by Actor, req MeshAddRequest) (Mesh
 		if err := tx.SetSegmentation(store.Segmentation{Policies: []store.SegPolicy{store.DefaultPolicy()}}); err != nil {
 			return err
 		}
-		if err := checkApart(tx); err != nil {
+		if err := checkApart(tx, by); err != nil {
 			return err
 		}
 		detail := map[string]any{"uuid": m.UUID, "slot": m.Slot, "mesh_cidr": values[store.SettingMeshCIDR],
@@ -555,18 +555,25 @@ func spacesOf(tx *store.Tx, meshes []store.Mesh) ([]meshSpace, error) {
 	return out, nil
 }
 
-// clash is what a shares with b, "" for nothing.
-func clash(a, b meshSpace) string {
+// clash is what a shares with b, "" for nothing. Only a named clash says
+// which mesh b is and what of b's it is.
+func clash(a, b meshSpace, named bool) string {
+	theirs := func(what any) string {
+		if !named {
+			return "another mesh's"
+		}
+		return fmt.Sprintf("mesh %s's %v", b.name, what)
+	}
 	switch {
 	case a.v4.IsValid() && b.v4.IsValid() && a.v4.Overlaps(b.v4):
-		return fmt.Sprintf("its IPv4 network %s overlaps mesh %s's %s", a.v4, b.name, b.v4)
+		return fmt.Sprintf("its IPv4 network %s overlaps %s", a.v4, theirs(b.v4))
 	case a.v6.IsValid() && b.v6.IsValid() && a.v6.Overlaps(b.v6):
-		return fmt.Sprintf("its IPv6 prefix %s overlaps mesh %s's %s", a.v6, b.name, b.v6)
+		return fmt.Sprintf("its IPv6 prefix %s overlaps %s", a.v6, theirs(b.v6))
 	}
 	for _, d := range a.domains {
 		for _, e := range b.domains {
 			if d == e || strings.HasSuffix(d, "."+e) || strings.HasSuffix(e, "."+d) {
-				return fmt.Sprintf("its DNS domain %s is mesh %s's %s, inside it or around it", d, b.name, e)
+				return fmt.Sprintf("its DNS domain %s is %s, inside it or around it", d, theirs(e))
 			}
 		}
 	}
@@ -575,8 +582,8 @@ func clash(a, b meshSpace) string {
 
 // checkApart refuses tx's mesh when it shares a network or a DNS domain
 // with another mesh: agents of two meshes may share a host, its routes and
-// its resolver.
-func checkApart(tx *store.MeshTx) error {
+// its resolver. Only one who may know every mesh is told which it is.
+func checkApart(tx *store.MeshTx, by Actor) error {
 	meshes, err := tx.Meshes()
 	if err != nil {
 		return err
@@ -590,15 +597,25 @@ func checkApart(tx *store.MeshTx) error {
 		return fmt.Errorf("mesh %d: %w", tx.MeshID(), store.ErrNotFound)
 	}
 	for j, other := range spaces {
-		if j == i {
+		if j == i || clash(spaces[i], other, false) == "" {
 			continue
 		}
-		if why := clash(spaces[i], other); why != "" {
-			return errorf(http.StatusConflict, proto.CodeConflict, "mesh %s: %s; meshes of one control plane share no network and no DNS domain",
-				spaces[i].name, why)
-		}
+		return errorf(http.StatusConflict, proto.CodeConflict, "mesh %s: %s; meshes of one control plane share no network and no DNS domain",
+			spaces[i].name, clash(spaces[i], other, knowsMeshes(tx.Tx, by)))
 	}
 	return nil
+}
+
+// knowsMeshes reports whether by may read of every mesh: an admin, the
+// host's commands, and the control plane itself, whose errors only its log
+// gets. Anyone else manages the meshes granted to them and learns of no
+// other (amendment A49), so an error reading the user counts as no.
+func knowsMeshes(tx *store.Tx, by Actor) bool {
+	if by.UserID == 0 {
+		return by.Name == actorCLI || by.Name == "system"
+	}
+	u, err := tx.UserByID(by.UserID)
+	return err == nil && u.Admin
 }
 
 func (a *api) adminMeshes(w http.ResponseWriter, r *http.Request) {

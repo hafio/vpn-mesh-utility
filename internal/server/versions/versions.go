@@ -5,12 +5,14 @@
 package versions
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 )
 
@@ -66,7 +68,8 @@ func keepalive(own *int) string {
 	return strconv.Itoa(*own)
 }
 
-// fields is the display order of a node's desired fields.
+// fields is the display order of a node's desired fields: all of them,
+// since a change of one that is missing here reads as no change at all.
 func fields(n store.SnapNode, names map[int64]string) [][2]string {
 	return [][2]string{
 		{"name", n.Name},
@@ -87,6 +90,8 @@ func fields(n store.SnapNode, names map[int64]string) [][2]string {
 		{"disabled", strconv.FormatBool(n.Disabled)},
 		{"wg_public_key", fingerprint(n.WGPubKey)},
 		{"identity_public_key", fingerprint(n.IdentityPubKey)},
+		{"mode", cmp.Or(n.Mode, proto.ModeHost)}, // empty in a snapshot for host mode
+		{"container_subnet", n.ContainerSubnet},
 		{"container_subnet6", n.ContainerSubnet6},
 	}
 }

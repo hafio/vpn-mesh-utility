@@ -379,7 +379,8 @@ func (f *Firewall) Rechecked() int {
 type Kernel struct {
 	mu sync.Mutex
 	// Table is the ruleset installed and Mark its fingerprint; Mark is ""
-	// without a table. Set Mark alone to stand for a table of another.
+	// without a table. Set Mark alone to stand for another policy's table, to
+	// policy.Unmarked for one that is not the agent's.
 	Table *policy.Ruleset
 	Mark  string
 	// Replaces and Forgets count the calls; Forgotten is the flows each
@@ -428,6 +429,22 @@ func (k *Kernel) Holds() (*policy.Ruleset, string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.Table, k.Mark
+}
+
+// Flush takes the table away, as a reboot or `nft flush ruleset` would,
+// safely while an agent runs.
+func (k *Kernel) Flush() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.Table, k.Mark = nil, ""
+}
+
+// SetReplaceErr makes every Replace fail from now on (nil for none), safely
+// while an agent runs.
+func (k *Kernel) SetReplaceErr(err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.ReplaceErr = err
 }
 
 // DNS is a fake DNS step. It records what each apply asked for, counts a
@@ -520,25 +537,40 @@ func (d *DNS) IsClosed() bool {
 	return d.Closed
 }
 
-// Policy is a fake exitmode.Policy: the agent's rules and table routes.
+// Policy is a fake exitmode.Policy: the agents' rules, table routes and mark
+// tables.
 type Policy struct {
 	mu     sync.Mutex
 	rules  []exitmode.Rule
 	routes []exitmode.Route
+	marks  map[proto.Slot]exitmode.MarkState
 	// NoIPv6 is a host without IPv6; V6Unrouted one whose kernel has
 	// IPv6 but no IPv6 policy routing.
 	NoIPv6, V6Unrouted bool
+	// Uplink is the interface of the default route, none when empty, and
+	// RPFilter its reverse path filtering (ReversePath).
+	Uplink   string
+	RPFilter int
 	// Calls lists the mutating calls in order ("add IPv4 rule 32764: ...").
 	Calls []string
 	// Fail makes every mutating call fail, or with FailOn only the named
-	// method, which may also be Rules or Routes.
+	// method, which may also be one that reads: Rules, Routes, Marks or
+	// ReversePath.
 	Fail   error
 	FailOn string
 }
 
+// SetFail sets Fail (nil for none), safely while an agent is running.
+func (p *Policy) SetFail(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Fail = err
+}
+
 // failure is the error method returns, if any.
 func (p *Policy) failure(method string) error {
-	if p.FailOn == method || p.FailOn == "" && method != "Rules" && method != "Routes" {
+	reads := []string{"Rules", "Routes", "Marks", "ReversePath"}
+	if p.FailOn == method || p.FailOn == "" && !slices.Contains(reads, method) {
 		return p.Fail
 	}
 	return nil
@@ -614,6 +646,63 @@ func (p *Policy) AddRoute(r exitmode.Route) error {
 	}
 	p.mu.Unlock()
 	return mutate(p, "AddRoute", &p.routes, r)
+}
+
+func (p *Policy) Marks(s proto.Slot) (exitmode.MarkState, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.failure("Marks"); err != nil {
+		return exitmode.MarksNone, err
+	}
+	return p.marks[s], nil
+}
+
+// AddMarks replaces slot s's mark table, whatever is there, as a batch that
+// deletes it first does.
+func (p *Policy) AddMarks(s proto.Slot) error {
+	return p.setMarks("AddMarks", s, exitmode.MarksReady)
+}
+
+func (p *Policy) DelMarks(s proto.Slot) error {
+	return p.setMarks("DelMarks", s, exitmode.MarksNone)
+}
+
+func (p *Policy) setMarks(method string, s proto.Slot, m exitmode.MarkState) error {
+	op, show := strings.ToLower(method[:3]), "table inet "+exitmode.MarkTable(s)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.failure(method); err != nil {
+		return err
+	}
+	if op == "del" && p.marks[s] == exitmode.MarksNone {
+		return fmt.Errorf("remove the %s: no such file or directory", show)
+	}
+	if p.marks == nil {
+		p.marks = map[proto.Slot]exitmode.MarkState{}
+	}
+	p.marks[s] = m
+	p.Calls = append(p.Calls, op+" "+show)
+	return nil
+}
+
+func (p *Policy) ReversePath() (string, int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.failure("ReversePath"); err != nil {
+		return "", 0, err
+	}
+	return p.Uplink, p.RPFilter, nil
+}
+
+// InstallMarks has slot s's mark table be in state m as if something else
+// had made it so.
+func (p *Policy) InstallMarks(s proto.Slot, m exitmode.MarkState) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.marks == nil {
+		p.marks = map[proto.Slot]exitmode.MarkState{}
+	}
+	p.marks[s] = m
 }
 
 // Install puts a rule in place as if something else had added it.

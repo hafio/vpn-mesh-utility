@@ -148,7 +148,7 @@ func TestNodeLifecycle(t *testing.T) {
 	if !strings.Contains(out, "join token") {
 		t.Fatalf("token must print the enrollment:\n%s", out)
 	}
-	if code, out, _ = runArgs("node", "rm", "laptop", "--data", data); code != exitOK || !strings.Contains(out, "removed laptop") {
+	if code, out, _ = runArgs("node", "rm", "laptop", "--yes", "--data", data); code != exitOK || !strings.Contains(out, "removed laptop") {
 		t.Fatalf("rm: %d %s", code, out)
 	}
 	code, _, errOut = runArgs("node", "add", "x", "--role", "router", "--data", data)
@@ -814,8 +814,23 @@ func runWith(e *env, args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
+// emptyDB is a data dir with a database and no user, as the control plane's
+// first start leaves it.
+func emptyDB(t *testing.T) string {
+	t.Helper()
+	dir := shortDir(t)
+	st, err := store.Open(context.Background(), filepath.Join(dir, server.DBFile), store.Options{Now: testfix.NewClock(testfix.Epoch).Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestUserCommands(t *testing.T) {
-	data := shortDir(t)
+	data := emptyDB(t)
 	e, _, _ := testEnv(nil)
 	if code, _, errOut := runWith(e, "user", "add", "admin", "--data", data); code != exitFailure || !strings.Contains(errOut, "terminal") {
 		t.Fatalf("without a terminal: %d %s", code, errOut)
@@ -855,7 +870,7 @@ func TestUserCommands(t *testing.T) {
 // user is an admin (never one for a single mesh), the last admin stays one,
 // and grant and revoke take a mesh or the admin role, not both.
 func TestUserAccessCommands(t *testing.T) {
-	data := shortDir(t)
+	data := emptyDB(t)
 	e, _, _ := testEnv(nil)
 	run := func(want int, args ...string) string {
 		t.Helper()
@@ -925,7 +940,7 @@ func TestUserAccessCommands(t *testing.T) {
 	}
 
 	// The first user is an admin, never one for a single mesh.
-	data = shortDir(t)
+	data = emptyDB(t)
 	if out := run(exitFailure, "user", "add", "lab", "--mesh", "default"); !strings.Contains(out, "first user becomes one") {
 		t.Fatalf("a first user for one mesh:\n%s", out)
 	}

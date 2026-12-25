@@ -44,12 +44,15 @@ if (Test-Joined $mesh) {
 }
 
 $tmp = Get-Download
+# Whatever runs now and does not at the end starts again, however the script
+# ends: Install-Binary stops every agent on the PC.
+$running = @(Get-RunningAgents)
 try {
-    $stopped = @(Install-Binary $tmp)
+    Install-Binary $tmp
+    Join-Mesh $mesh $token $env:MESHCTL_NAME ''
+    Register-Agent $mesh
 } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
+    Restore-Agents $running
 }
-Join-Mesh $mesh $token $env:MESHCTL_NAME $stopped ''
-Register-Agent $mesh
-$stopped | Where-Object { $_.Name -ne "meshctl-agent-$mesh" } | Start-Service
 }

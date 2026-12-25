@@ -68,7 +68,7 @@ name that is not a mesh name is 400 before the database (`--mesh` on the CLI).
 | `POST /admin/v1/nodes/{name}/disable` | take a node out of every peer list; its stream is closed |
 | `POST /admin/v1/nodes/{name}/enable` | put it back |
 | `POST /admin/v1/nodes/{name}/token` | issue a new join token, revoking unused ones |
-| `POST /admin/v1/nodes/{name}/phone` | a phone's WireGuard profile with a new key pair; `{"exit": "<hub>"}` (optional) sends its internet through that exit; the answer is the only copy of the private key (`meshctl node phone`) |
+| `POST /admin/v1/nodes/{name}/phone` | a phone's WireGuard profile with a new key pair; `{"exit": "<hub>"}` (optional) sends its internet through that exit; the answer is the only copy of the private key (`meshctl node phone`); 409 `conflict`, with the phone's key kept, when the phone can dial no hub, not its relay hub, or not the chosen exit (an endpoint its `ip_family` dials and a mesh address family both have, amendment A68) |
 | `POST /admin/v1/nodes/{name}/udp-retry` | ask the agents on the TCP fallback to try UDP again (amendment A60): a spoke each hub its last report reaches over TCP, a hub each spoke whose last report reaches it so; sent on their event streams, best effort; the answer is `asked`, each agent with its `hubs` and `reached` (false when its stream was not open); audited `node.udp_retry`; 409 when no such link is on TCP or the node is disabled, 400 for a phone (`meshctl node retry-udp`) |
 | `GET /admin/v1/segmentation` | the mesh firewall (amendment A43): the document (groups, address and service objects, zones, policies), the rules it compiles to, each zone's addresses and inbound/outbound rules, and the plan's warnings (`meshctl firewall show`) |
 | `PUT /admin/v1/segmentation` | replace the whole document; checked against the mesh like every change (`meshctl firewall apply`) |
@@ -117,6 +117,11 @@ The first four need no database read. A signature is remembered only after it ve
 the replay cache is full of live entries the server answers 503 `rate_limited` rather than evict
 one (an evicted signature would become replayable).
 
+The body of a signed request may hold fields the control plane does not know: it leaves them out
+and takes the rest (amendment A68), so an agent of a newer release than its control plane keeps
+its heartbeats. A field of the wrong type, a body that is not one JSON object, or data after it is
+400 `bad_request`. Join and the admin API refuse an unknown field with 400.
+
 The agent sends its requests one at a time and gives each 15 s, less than a heartbeat, so one that
 hangs costs one status report. Its requests and its event stream share one HTTP/2 connection: when
 nothing has arrived on it for 10 s the agent pings it, and closes it when no answer comes within
@@ -136,6 +141,9 @@ Agents branch on `code`, never on `message`. Codes: `bad_request`, `unauthorized
 `rate_limited`, `too_large`, `internal`, `replaced`, and for sessions (amendment A50) `wait`, `session`,
 `duplicate` and `foreign`. Messages say what failed and what to do; they never contain a token, a
 key, a session or a ticket. A 500 says only "internal error"; the detail is in the server log.
+The server's log lines `request refused` and `request failed` carry `node_id`, the node the
+signed headers name (claimed, not proven, when the request is refused), and `ip`, the client's
+address past the `--trusted-proxies`; a request on the admin socket has neither.
 
 **Signed answers** (amendment A50). The control plane signs with its key (`<data>/config.key`,
 Ed25519, pinned by the agent at join):
@@ -401,7 +409,10 @@ goes through the reconciler as the node (`node.families`, amendment A46): the pl
 family the host cannot use out for that node -- its address, endpoint and containers in that
 family -- so no peer routes it there and DNS does not name it there, unless the node cannot do
 without it (no other family, or a hub or a container network, which need IPv4); either way the
-plan warns, and it is never refused for it. The answer carries the
+plan warns, and it is never refused for it. When the change cannot be stored for another reason
+(the mesh's plan has errors, or the store fails), the control plane logs `a node's address
+families were not stored; its next heartbeat tries again` with the node, the families and the
+cause, and records the heartbeat all the same. The answer carries the
 node's current version and hash, so an agent that missed an event catches up here; on a hub
 node it is also what confirms a safe apply (below). It also carries `control_version`, the
 control plane's build (amendment A61; absent from older control planes). The agent checks it as a
@@ -413,7 +424,8 @@ its local status (below).
 
 `POST /api/v1/agent/prefs` takes `{"exit": "vps-2"}` (`""` turns exit off), `{"keepalive": 15}`
 (`{"keepalive_default": true}` goes back to the mesh's, amendment A59) or `{"mtu": 1380}`, any
-combination, and nothing else. The server applies it through the same
+combination. A field the control plane does not know is left out (amendment A68); a request with
+nothing it knows to change is 400. The server applies it through the same
 write path as `meshctl node set`, audited as `node.set` with actor `node:<id>`, so it is a new
 config version pushed to every node it changes. Only a spoke chooses an exit or a keepalive (400
 otherwise); an exit that is not exit-capable is a plan error (409); an unknown one is 404. The
@@ -489,7 +501,10 @@ hearing from it -- a packet received from it (`rx_age`, amendment A59) or, from 
 handshake with it -- for 1.5 times that, `relay.restore` once its heartbeat has been steady for 2.5
 times that. The down mark (`nodes.down_since`) is operational state, never in a snapshot; the
 planner then relays each pair of spokes that used the hub through the other spoke's hub, else the
-default hub, else the lowest-id hub that is up. A phone keeps its hub.
+default hub, else the lowest-id hub that is up. A phone keeps its hub. A hub is watched whichever
+family its endpoint is in (amendment A46). Each move is its own write in its hub's mesh: one that
+a mesh refuses because its plan has errors is logged with the hub and the mesh, the other meshes'
+hubs move all the same, and the next check tries it again.
 
 ## Apply (agent)
 
@@ -498,8 +513,9 @@ so the first mesh's configs hash as before), and an agent refuses one for a slot
 one it joined (step 1). Every name below is slot 0's; the agent of slot s uses `wg<s>`, exit
 mode's rules 10*s lower and table 51820+2s, the container network's rules 10*s higher and table
 51821+2s, the bridge `meshctl<s>` and runtime network `meshctl-mesh<s>`, the firewalld zone
-`mesh<s>` and policies `meshctl<s>-relay|exit` (a config's rules name the zone `mesh`), the table
-`inet meshctl<s>` and its interfaces' sysctl keys -- and lists, changes and removes only its
+`mesh<s>` and policies `meshctl<s>-relay|exit` (a config's rules name the zone `mesh`), the tables
+`inet meshctl<s>` (the mesh firewall, hubs) and `inet meshctl<s>-exit` (exit mode's mark table,
+amendment A67) and its interfaces' sysctl keys -- and lists, changes and removes only its
 own (`internal/proto/slot.go`). The fwmark is every slot's. On Windows the slot also names the
 local API's pipe (`\\.\pipe\meshctl-agent-<s>`), the wintun adapter's GUID and the NRPT keys,
 and exit mode stays off while another meshctl adapter holds the split default routes. Exit mode stays off while another
@@ -513,11 +529,11 @@ The agent applies a config in fixed steps, each comparing desired with observed 
 | 1 | validate the whole config | fatal; nothing touched |
 | 2 | interface: create `wg0` with alias `meshctl` (never adopt one without it), MTU, up | fatal |
 | 3 | address: the node's /32 and /128 (either may be absent, M8) are the only addresses; the host's IPv6 link-local ones are left alone, and the IPv6 one skips duplicate address detection | fatal |
-| 4 | WireGuard: key, port, fwmark, then per-peer changes (no full replace) | fatal |
-| 5 | routes: every AllowedIP of both families except 0.0.0.0/0 and ::/0, protocol 201 | fatal |
-| 6 | exit mode: policy rules and table 51820 (below), or their removal; on Windows direct routes, a bound socket and split default routes (amendments A35, A62) | fatal |
-| 7 | sysctls (relay and exit hubs, container networks); before IPv6 forwarding, every interface taking router advertisements (`accept_ra` 1) moves to `accept_ra` 2, so it keeps its IPv6 default route | fatal |
-| 8 | the mesh firewall (hubs, amendment A43, below): the `policy` as the table `inet meshctl`, before step 9 lets the mesh through the mesh zone | fatal; a config without a policy removes the table after step 9, and keeps it while step 9 fails (degraded `policy` when the removal fails) |
+| 4 | the mesh firewall (hubs, amendment A43, below): the `policy` as the table `inet meshctl`, before step 5 gives wg0 the peers it filters and step 9 lets the mesh through the mesh zone (amendment A66) | fatal; the table that was there goes on filtering the peers it was made for; with none of the agent's in place, every peer is taken off wg0 (or wg0 removed when they cannot be), so nothing is relayed unfiltered. A config without a policy removes the table after step 9, and keeps it while step 9 fails (degraded `policy` when the removal fails) |
+| 5 | WireGuard: key, port, fwmark, then per-peer changes (no full replace) | fatal |
+| 6 | routes: every AllowedIP of both families except 0.0.0.0/0 and ::/0, protocol 201 | fatal |
+| 7 | exit mode: the mark table, policy rules and table 51820 (below), or their removal; on Windows direct routes, a bound socket and split default routes (amendments A35, A62, A67) | fatal; without a mark table fatal only under strict reverse path filtering, else one warning in the log |
+| 8 | sysctls (relay and exit hubs, container networks); before IPv6 forwarding, every interface taking router advertisements (`accept_ra` 1) moves to `accept_ra` 2, so it keeps its IPv6 default route | fatal |
 | 9 | firewall (hubs, firewalld; an unzoned containers' bridge goes into the mesh zone) | degraded; the tunnel stays up |
 | 10 | containers (amendment A37, below) | degraded; the tunnel stays up |
 | 11 | DNS: the resolver on the mesh IP and the containers' gateway, then the host's registration (systemd-resolved; NRPT on Windows) | degraded; the tunnel stays up |
@@ -531,10 +547,25 @@ the server then plans the node without IPv6 (Status, above). An IPv6-only node c
 host: step 1 fails and says so. The hash it reports is of the config as sent.
 
 A config is cached (`config.json`) only after steps 1-8 succeed, and re-applied at boot, once the
-agent holds its local API socket and before the server is contacted. A config that failed is not retried until a newer one arrives or five
-minutes pass.
+agent holds its local API socket and before the server is contacted. A config the control plane
+sent that failed is not retried until a newer one arrives or five minutes pass. The cached config
+that failed at boot is (amendment A66), since the agent may start before its host is ready, as a
+laptop's service does before the Wi-Fi has a default route: after 1 s, 2 s, 4 s and so on, at
+most 15 s apart, until it or a config from the control plane applies. The control plane's copy of
+the same config is tried once when it arrives, without waiting for the next try. A cached config
+never replaces one that has applied, and the same failure is logged once.
 
-**The mesh firewall** (step 8, `internal/agent/policy`). A hub compiles its `policy` into one
+When a step after validation fails, the agent applies the previous config again at once, not at
+the next drift check (amendment A66), and reports the failure; the log says `config not applied;
+the previous one is back in place`, or `config not applied, and the previous one could not be put
+back; the drift check tries again`. A config that fails validation touched nothing: `config not
+applied; the previous one stays in place`. A first config from the control plane has no previous
+one to put back (`config not applied, and there is no previous one to put back`). Neither has the
+cached config that fails at start, which is tried again every few seconds: `cached config not
+applied, and there is no previous one to put back; it is tried again every few seconds until it,
+or one from the control plane, applies`.
+
+**The mesh firewall** (step 4, `internal/agent/policy`). A hub compiles its `policy` into one
 nftables table of its own, `table inet meshctl` (both families, M8; an agent's older `table ip
 meshctl` is deleted in the same transaction), in its own network namespace (the host's, or a
 container-mode hub's): base chains on forward, input and output accept established and related
@@ -546,7 +577,8 @@ then drop. Addresses and ports are anonymous interval sets; the only string in t
 first rule's comment, `meshctl policy <fingerprint>`, by which the agent sees whether the kernel
 holds the table it installed. A different table is replaced whole in one transaction, and the
 connection tracking of flows between two mesh addresses is then deleted, so open connections
-are judged by the new policy at their next packet. The step runs at every apply and every drift
+are judged by the new policy at their next packet. A table that cannot be read is replaced too.
+The table names no interface but loopback, so it is installed before the peers it filters. The step runs at every apply and every drift
 check; an unchanged table costs one read. `nft list table inet meshctl` shows it. With the mesh's IPv6 prefix
 (`policy.mesh6`), a policy rule becomes one rule per family it names -- `meta nfproto ipv4` with `ip
 saddr`/`ip daddr`, `meta nfproto ipv6` with `ip6 saddr`/`ip6 daddr` -- and ping is ICMP echo or
@@ -589,8 +621,9 @@ addresses do.
 **The drift check** applies the config on the interface again every 5 minutes, after the firewall
 step forgets what it saw: zone, interface binding (at runtime too), the recorded rules at
 runtime, the policies. Whatever changed underneath the agent -- wg0 moved to another zone, a rule
-removed by hand, a route or the interface deleted -- is put back and logged; an unchanged host
-costs only the checks.
+removed by hand, a route or the interface deleted, or, in exit mode on Windows, the tunnel's
+socket left on an interface the host has moved away from or still dropping its packets -- is put
+back and logged; an unchanged host costs only the checks.
 
 **DNS** (step 11): the resolver binds UDP and TCP 53 on the node's mesh IP -- and on its IPv6 one
 too when it has both (M8) -- and answers the zone authoritatively: A and AAAA records (both for
@@ -607,7 +640,7 @@ e2e lab, a container without the host's network) does not register: the host's r
 its interface index as one of the host's own interfaces.
 
 **Exit mode** (spokes, spec S7.3) is wg-quick's policy routing. The planner puts `0.0.0.0/0` on
-the exit hub's peer; step 6 adds, for IPv4 and IPv6:
+the exit hub's peer; step 7 adds, for IPv4 and IPv6:
 
 | Priority | Rule |
 | --- | --- |
@@ -627,31 +660,63 @@ there is none, never sent into the tunnel). Every specific route of the main tab
 own UDP carries fwmark 51820 and takes the normal path. Switching exits moves `0.0.0.0/0` between
 peers and leaves the rules alone, so no connection drops; exit off removes them. The rules and
 routes carry protocol 201, so only the agent's own are ever listed or removed (amendment A27).
+The replies come in without a mark, and a host with strict reverse path filtering (rp_filter 1,
+the default of RHEL and its kin) would drop them, since by the rules above the way back to their
+source is the tunnel. So the agent keeps the mark with the connection, as wg-quick does
+(amendment A67): `table inet meshctl-exit` has the chain `mark_save` (postrouting, priority
+mangle: `meta mark 0xca6c ct mark set meta mark`) and `mark_restore` (prerouting, priority
+mangle: `ct mark 0xca6c meta mark set ct mark`), for both families and every protocol, so also
+for the TCP fallback and the control plane. The kernel heeds the mark there with `src_valid_mark`
+1, which every config with an exit sets. The table goes in before the routes and rules and is
+removed after them. The comment on its rules tells the agent that the table is as it makes it;
+one that is changed or missing is made anew at the next apply or drift check. If it cannot be
+installed (no nf_tables), which the agent finds out by listing the tables before it sends any,
+the agent looks at the rp_filter of the default route's interface (the higher of its own and
+`all`): with 1 exit mode is taken off and the step fails, saying to load `nf_tables` and `nft_ct`
+or to set rp_filter to 2; with 0 or 2, or when that cannot be told, exit mode goes on without it,
+and the log says so once (`exit mode is as the config has it, but not its mark table`) until the
+table is there.
 A kernel with IPv6 but without IPv6 policy routing (it refuses IPv6 rule dumps with EAFNOSUPPORT,
-as some NAS kernels built without IPV6_MULTIPLE_TABLES do) has no IPv6 rules to manage: step 6
+as some NAS kernels built without IPV6_MULTIPLE_TABLES do) has no IPv6 rules to manage: step 7
 handles IPv4 alone, and with an exit on it is degraded (`exit`), not fatal, since IPv6 can then
 neither go through the exit nor be held back (amendment A45).
 
 On Windows, which has no policy routing, direct routes keep the tunnel's own traffic out of the
-tunnel (amendment A62): before the split default routes go in, step 6 adds a host route to each
+tunnel (amendment A62): before the split default routes go in, step 7 adds a host route to each
 address in the peers' `endpoint` and `fallback`, and to the control plane's, through the gateway
 the host would use without the tunnel. Their metric, 20100 + slot, marks them, and only those are
 ever changed or removed: they move when the host's default route does, and go with exit off, when
 the agent stops, and at the next apply or `agent reset` after one that was killed. An address the
 host has a more specific route to already (the LAN, an operator's own /32) gets none. The bound
 socket is the second line: it also drops the tunnel's IPv4 packets while the host has no default
-route.
+route. A change of the host's default route lifts that and binds the socket again; so does every
+apply, the drift check and the local UI's restart tunnel included, which compare the interfaces
+the socket is bound to with those of the host's default routes, in case the last notice came
+before the new network's interface was connected. A socket that cannot be bound again then is
+logged as an error, not fatal to the apply, and tried again at the next one; meanwhile it stays
+on its old interface or keeps dropping its packets. Turning exit mode on still fails when the
+socket cannot be bound. Turning it off is done once the split default routes are gone: a socket
+that cannot be released or a direct route that cannot be removed then is logged (`exit mode: off,
+but not all of it could be cleaned up`) and tried again at the next apply, since as a failure it
+would bring the previous config back with its exit (amendment A66).
 
 **Reaching the control plane in exit mode** (amendment A62). Only the control plane can turn an
 exit off, so the agent's connections to it go past the tunnel: a spoke's carry the fwmark on
-Linux and take the direct route on Windows. Exit mode sends the host's DNS through the tunnel
+Linux, and their replies get it back from the mark table (above), and take the direct route on
+Windows. Exit mode sends the host's DNS through the tunnel
 too, so the agent remembers the addresses it last reached the control plane at (4 at most, the
 most recent first, in `server.json`); when the name does not lead there within 5 s it dials
-those, 3 s each. TLS checks the control plane's name either way. A process that may not set the
+those, 3 s each. TLS checks the control plane's name either way. An address is remembered only
+once a connection to it has carried a request, which with https is after TLS verified the control
+plane's name (amendment A69); one whose TLS handshake fails moves behind the others, so the next
+dial tries another first. The one exception is the look-up made before a cached exit when nothing
+is remembered yet. The agent logs one info line when it starts to use a remembered address
+because the name does not lead to the control plane, and one when the name works again. A process that may not set the
 fwmark (no CAP_NET_ADMIN) dials plainly and logs so once, and an HTTP proxy from the agent's
 environment is dialled plainly too, so through the exit. When the address changes while an exit is
 on, the agent applies its config again, which moves the direct route on Windows. An agent with a cached exit and no
-remembered address looks the name up before it applies the config.
+remembered address looks the name up before it applies the config, and before each later try of a
+cached config that failed at boot.
 
 **Endpoint failover** (M8, amendment A59). A hub peer may come with a `fallback` endpoint in the
 other family. At every heartbeat the agent samples each peer's received bytes and looks at each
@@ -663,7 +728,9 @@ from when the endpoint was set, the agent dials the other one instead, and back 
 re-apply keeps the choice until a config gives the peer other endpoints. A config without
 `hub_keepalive` comes from a control plane whose hubs send no keepalive and answer only at their
 handshakes, every two minutes: the agent then waits 3 minutes. A laptop on an IPv4-only network
-thus reaches a hub over IPv4, one behind IPv6-only access over IPv6, without a setting.
+thus reaches a hub over IPv4, one behind IPv6-only access over IPv6, without a setting. This does
+not depend on the control plane: the agent does it, and asks the hubs (amendment A63), at every
+heartbeat also while it has no session or a status report hangs. Only the report waits.
 
 A keepalive alone does not show that a quiet hub is there (amendment A63): WireGuard starts its
 keepalive timer again at any packet, sent or received, so of two ends that keep each other alive
@@ -676,6 +743,13 @@ longer, down to whole heartbeats (every 20 s for a keepalive of 25), so a hub is
 before it counts as dead. A hub that failover has just moved gets one at once, and one that has yet to show that
 UDP carries it after the TCP fallback (below) at every heartbeat. Both ends then hear each other
 once a keepalive, with nothing in the config and nothing asked of the hub's release.
+
+A hub with no other way (no `fallback`, no `tcp_port`) stays on its endpoint. When it is dead the
+agent logs one warning, `a hub is silent and there is no other way to reach it`, or for the exit
+`the exit hub is silent and there is no other way to reach it: this node has no internet until it
+answers ...`, and one info line, `a hub that was silent is heard again`, when it is back; each has
+the attributes hub, endpoint and exit, once per change and not per heartbeat. A silent hub that is
+then made the exit is logged once more, as the exit.
 
 A spoke's hub peer with a `tcp_port` (amendment A57) has one way more: its endpoint, its
 `fallback`, then WireGuard over TLS to the endpoint's address on the `tcp_port`, then the endpoint
@@ -705,9 +779,12 @@ previous one is applied at once and written to `config.pending.json`; `config.js
 confirmed config. A successful answer to a status report sent after the apply confirms it (the
 pending config becomes `config.json`). Without one within 60 s the agent puts the confirmed config
 back, reports `rollback {from, to, reason}` in every heartbeat, and does not apply the rejected
-config again until the server's config differs. An agent that stops while a config is pending
-boots from the confirmed one and reports the rollback the same way. A config read from the cache
-at boot, and a node's first config, never arm it.
+config again until the server's config differs. When putting the confirmed config back fails too,
+the failure is reported with the rollback, and the drift check goes on trying the confirmed
+config, never the rejected one (amendment A66). An agent that stops while a config is pending
+boots from the confirmed one and reports the rollback the same way. A config that fails to apply
+never arms it: the one before it goes back at once. A config read from the cache at boot, and a
+node's first config, never arm it.
 
 **Teardown** (amendment A50). A run the control plane ended with a signed refusal, and `meshctl
 agent reset` on a stopped agent, take off the host what the steps made for the agent's slot, in
@@ -715,10 +792,12 @@ reverse: the DNS registration (resolved's link, or the slot's NRPT rules, also o
 process made), the container network (its rules, blackhole routes and IPv6 drops, and in host
 mode the bridge `meshctl0` with its addresses and proxy entries; in container mode the runtime's
 interface stays), firewalld's recorded rules, then the slot's policies and zone with one reload,
-the table `inet meshctl`, exit mode's rules and table, the routes, and the interface (the kernel
+the table `inet meshctl`, exit mode's rules, table and mark table, the routes, and the interface (the kernel
 link deleted, the userspace device closed). Sysctls stay, as a stop leaves them. An interface of
 that name the agent did not make is left alone, with its DNS and routes. Every step is tried and
-the failures are reported together; the data dir -- enrollment, keys, caches -- stays. `agent
+the failures are reported together; the data dir -- enrollment, keys, caches -- stays. A refused
+agent finds the container network's IPv6 drops from the config it applied, or from the cached one
+when that failed to apply at start. `agent
 reset` reads the cached config for the container network's IPv6 drops and needs the data dir to
 itself (`agent.lock`). A plain stop tears nothing down: the next start brings the mesh back from
 the cache.

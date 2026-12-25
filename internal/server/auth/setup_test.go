@@ -1,11 +1,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
@@ -133,5 +136,59 @@ func TestFirstAdminAfterTheCLI(t *testing.T) {
 	}
 	if us, err := svc.Users(ctx); err != nil || len(us) != 1 {
 		t.Fatalf("users = %+v, %v", us, err)
+	}
+}
+
+// The right setup code takes back only its own attempt: the failures before
+// it go on counting until the new admin's sign-in is complete. Making the
+// admin is one hash, outside the store, and wrong codes are logged without
+// any code and without the username typed beside them (amendment A65).
+func TestTheSetupCodeDoesNotForgiveFailures(t *testing.T) {
+	ctx := context.Background()
+	svc, st := emptyService(t)
+	var logs bytes.Buffer
+	svc.log = slog.New(slog.NewTextHandler(&logs, nil))
+	old, err := svc.SetupCode(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := svc.SetupCode(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes := watchHashes(t, svc, st)
+	for i := range ipFailures - 1 {
+		if _, err := svc.FirstAdmin(ctx, ip, old, "boss", password); !errors.Is(err, ErrSetupCode) {
+			t.Fatalf("wrong code %d = %v", i+1, err)
+		}
+	}
+	if n := hashes.Load(); n != 0 {
+		t.Fatalf("wrong setup codes cost %d hashes", n)
+	}
+	if _, err := svc.FirstAdmin(ctx, ip, code, "boss", password); err != nil {
+		t.Fatalf("the right code after %d wrong ones = %v", ipFailures-1, err)
+	}
+	if n := hashes.Load(); n != 1 {
+		t.Fatalf("the first admin cost %d hashes, want 1", n)
+	}
+	const line = `level=WARN msg="failed sign-in" step="setup code" user=(unknown) ip=192.0.2.1`
+	if n := strings.Count(logs.String(), line+"\n"); n != ipFailures-1 {
+		t.Errorf("%d log lines end in %q, want %d", n, line, ipFailures-1)
+	}
+	for what, c := range map[string]string{"wrong": old, "right": code} {
+		if strings.Contains(logs.String(), c) || strings.Contains(logs.String(), strings.ReplaceAll(c, "-", "")) {
+			t.Errorf("the %s setup code reached the log", what)
+		}
+	}
+	if strings.Contains(logs.String(), "boss") {
+		t.Errorf("the username typed on the setup page reached the log:\n%s", logs.String())
+	}
+
+	if _, err := svc.Login(ctx, ip, "boss", "wrong horse battery"); !errors.Is(err, ErrBadLogin) {
+		t.Fatalf("a wrong password = %v", err)
+	}
+	var le *LockoutError
+	if _, err := svc.Login(ctx, ip, "boss", password); !errors.As(err, &le) {
+		t.Fatalf("after %d failures around the setup = %v, want a lockout", ipFailures, err)
 	}
 }

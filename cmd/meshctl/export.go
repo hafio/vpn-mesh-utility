@@ -16,7 +16,7 @@ import (
 )
 
 func setupExport(fs *flag.FlagSet, e *env) action {
-	data := fs.String("data", "/data", "the server's data directory")
+	data := fs.String("data", controlData(e), "the server's data directory (default $MESHCTL_DATA, else /data)")
 	out := fs.String("out", "", "write to this file (mode 0600) instead of stdout")
 	mesh := fs.String("mesh", "", "the mesh to export; needed when the control plane has more than one")
 	return func(ctx context.Context, args []string) error {

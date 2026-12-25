@@ -33,14 +33,26 @@ if (-not $installed) {
 }
 foreach ($mesh in $installed) { Show-Mesh $mesh | Out-Null }
 
-$running = @(Get-Service -Name 'meshctl-agent-*' -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name })
 $tmp = Get-Download
+# Taken before Install-Binary stops them: whatever ran and does not at the
+# end starts again, however the script ends, so no agent is left stopped.
+$running = @(Get-RunningAgents)
+$failed = @()
 try {
-    $stopped = @(Install-Binary $tmp)
+    Install-Binary $tmp
+    foreach ($mesh in $installed) {
+        try {
+            Register-Agent $mesh ($running -contains "meshctl-agent-$mesh")
+        } catch {
+            Write-Warning "mesh ${mesh}: $($_.Exception.Message)"
+            $failed += $mesh
+        }
+    }
 } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
+    Restore-Agents $running
 }
-foreach ($mesh in $installed) { Register-Agent $mesh ($running -contains "meshctl-agent-$mesh") }
-# What Install-Binary stopped and is no installed mesh's starts again.
-$stopped | Where-Object { $installed -notcontains ($_.Name -replace '^meshctl-agent-', '') } | Start-Service
+if ($failed) {
+    Fail "updating the service failed for mesh $($failed -join ', ') (above): fix that and run this again"
+}
 }

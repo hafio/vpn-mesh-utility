@@ -40,9 +40,6 @@ type nftKernel struct {
 // follows.
 const markPrefix = "meshctl policy "
 
-// unmarked is what Installed reports for a table without our mark.
-const unmarked = "unmarked"
-
 // legacyTable is the table agents before dual stack (M8) kept, in the ip
 // family: it goes when the inet one comes, so no stale policy filters on.
 var legacyTable = &nftables.Table{Family: nftables.TableFamilyIPv4, Name: TableName}
@@ -69,27 +66,32 @@ func (k nftKernel) Installed() (string, error) {
 		found = found || t.Name == k.table.Name
 	}
 	if k.hasLegacy(c) {
-		return unmarked, nil // replaced, the legacy table with it
+		return Unmarked, nil // replaced, the legacy table with it
 	}
 	if !found {
 		return "", nil
 	}
 	rules, err := c.GetRules(k.table, &nftables.Chain{Name: chainForward, Table: k.table})
 	if err != nil || len(rules) == 0 {
-		return unmarked, nil // its chain is gone: replace it all
+		return Unmarked, nil // its chain is gone: replace it all
 	}
 	if s, ok := userdata.GetString(rules[0].UserData, userdata.TypeComment); ok {
 		if fp, ok := strings.CutPrefix(s, markPrefix); ok {
 			return fp, nil
 		}
 	}
-	return unmarked, nil
+	return Unmarked, nil
 }
 
 func (k nftKernel) Replace(rs *Ruleset, fingerprint string) error {
 	c, err := conn()
 	if err != nil {
 		return err
+	}
+	// A kernel without nf_tables answers a whole batch with one error, and
+	// Flush waits for one per message: ask for the tables first.
+	if _, err := c.ListTablesOfFamily(nftables.TableFamilyINet); err != nil {
+		return fmt.Errorf("commit the table %s: list the nftables tables: %w", k.table.Name, err)
 	}
 	b := build(rs, fingerprint, k.table)
 	if k.hasLegacy(c) {

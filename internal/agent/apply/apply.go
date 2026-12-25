@@ -3,9 +3,12 @@
 // desired with observed state and changes only the difference, so applying
 // the same config twice changes nothing (TestApplyIsIdempotent).
 //
-// Steps 1-8 are fatal: if one fails the config is not recorded as applied and
-// the agent reports the error. Step 8 is a server's mesh firewall (amendment
-// A43), installed before step 9 lets the mesh through firewalld's mesh zone.
+// Steps 1-8 are fatal: if one fails the config is not recorded as applied,
+// and the agent reports the error and applies the previous config again.
+// Step 4 is a server's mesh firewall (amendment A43), installed before step 5
+// gives the interface the peers it filters and step 9 lets the mesh through
+// firewalld's mesh zone; when it fails with no table in place, the node is
+// left without peers (enforce, amendment A66).
 // Steps 9-12 (firewall, the container network, DNS, a hub's TCP fallback)
 // are optional: a failure is reported as degraded and the tunnel stays up.
 //
@@ -216,6 +219,9 @@ func (e *StepError) Unwrap() error { return e.Err }
 // UDPRetry, or that an operator asks it to try UDP again with (RetryUDP),
 // is dialled on its endpoint too (amendment A60), and, once dead there, on
 // its TCP fallback again, not on its fallback.
+//
+// A hub with one way stays on it: the log says when it falls silent and when
+// it is heard again (hearing).
 const (
 	heartbeatSlack  = time.Second
 	legacyDeadAfter = 3 * time.Minute
@@ -230,8 +236,8 @@ type Engine struct {
 	mu sync.Mutex
 	// dnsOff is the node's own `meshctl dns off`.
 	dnsOff bool
-	// dial is each dialling peer that has a way to fail over to (M8,
-	// amendment A57), by key.
+	// dial is each peer the node dials and keeps alive (M8, amendment A57),
+	// by key.
 	dial map[wg.Key]*dialing
 	// hubKeepalive is the applied config's HubKeepalive (amendment A59).
 	hubKeepalive int
@@ -249,6 +255,9 @@ type Engine struct {
 	// names6 are the mesh's containers' IPv6 addresses (the mesh view's
 	// names, M8), sorted, which the containers' side answers for too.
 	names6 []netip.Addr
+	// unmarked is whether the last apply found exit mode's mark table not as
+	// it should be (markTable).
+	unmarked bool
 }
 
 // dialing is how a peer the node keeps alive is reached (the constants
@@ -270,6 +279,9 @@ type dialing struct {
 	// UDP again (amendment A60): dead there, it goes back to TCP. retryNow
 	// asks Failover to do so at its next call (RetryUDP).
 	retry, retryNow bool
+	// exit is whether the peer is the config's exit, silent whether hearing
+	// last logged it as silent.
+	exit, silent bool
 }
 
 // isTCP reports whether way at is the TCP fallback.
@@ -383,8 +395,6 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 	if err != nil {
 		return fail(StepValidate, err)
 	}
-	e.keepEndpoints(cfg, &dev)
-	e.asks = askings(cfg)
 	want, err := routes.Desired(cfg)
 	if err != nil {
 		return fail(StepValidate, err)
@@ -409,14 +419,22 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 		res.PolicyNext = rules.Next
 	}
 
-	// 2-5. Interface, address, WireGuard, routes.
+	// 2-6. Interface, address, the mesh firewall, WireGuard, routes. The mesh
+	// firewall's table matches addresses, not the interface, so it can be in
+	// the kernel before the first peer it filters; it waits for the interface
+	// step, which stops the apply where the interface is not the agent's.
 	steps := []struct {
 		name string
 		run  func() (int, error)
 	}{
 		{StepInterface, func() (int, error) { return wg.SyncLink(e.d.Host, e.d.Iface, cfg.Interface.MTU) }},
 		{StepAddress, func() (int, error) { return wg.SyncAddrs(e.d.Host, e.d.Iface, addrs) }},
-		{StepPeers, func() (int, error) { return wg.SyncDevice(e.d.Host, e.d.Iface, dev) }},
+		{StepPolicy, func() (int, error) { return e.enforce(rules) }},
+		{StepPeers, func() (int, error) {
+			e.keepEndpoints(cfg, &dev)
+			e.asks = askings(cfg)
+			return wg.SyncDevice(e.d.Host, e.d.Iface, dev)
+		}},
 		{StepRoutes, func() (int, error) { return routes.Sync(e.d.Routes, e.d.Iface, want) }},
 	}
 	for _, s := range steps {
@@ -427,8 +445,8 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 		}
 	}
 
-	// 6. Exit mode: the policy rules follow the config, so exit off (every
-	// server's case) removes rules a previous config left.
+	// 7. Exit mode: the policy rules and the mark table follow the config, so
+	// exit off (every server's case) removes what a previous config left.
 	// Where the platform has no policy routing (Windows), the host does it.
 	// The exit carries IPv6 when its peer has ::/0 (M8; never on a host
 	// without IPv6, forHost took it away).
@@ -448,6 +466,7 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 	case e.d.Exit != nil:
 		n, err := exitmode.Sync(e.d.Exit, e.d.Slot, e.d.Iface, exitOn, via6)
 		res.Changes += n
+		e.markTable(err)
 		switch {
 		case errors.Is(err, exitmode.ErrIPv6Unguarded):
 			// IPv4 is in place; only the host's IPv6 is not (amendment A45).
@@ -456,6 +475,8 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 			e.d.Log.Warn("exit mode carries IPv4 only", "err", err)
 		case errors.Is(err, exitmode.ErrExitTaken):
 			taken(err)
+		case errors.Is(err, exitmode.ErrMarkTable):
+			// Exit mode is as the config has it; markTable logged the rest.
 		case err != nil:
 			return fail(StepExit, err)
 		}
@@ -472,7 +493,7 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 		return fail(StepExit, fmt.Errorf("exit via %q was requested, but this agent has no policy routing; turn it off with `meshctl exit off`", cfg.Exit.Via))
 	}
 
-	// 7. The planner asks for sysctls only when the node relays or exits,
+	// 8. The planner asks for sysctls only when the node relays or exits,
 	// so a failure here would break the mesh: fatal.
 	if len(cfg.Sysctl) > 0 {
 		n, err := e.d.Sysctl.Apply(cfg.Sysctl)
@@ -482,18 +503,6 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 		}
 	}
 
-	// 8. The mesh firewall: fatal, so a server never runs a config whose
-	// policy it does not enforce (safe apply puts the previous one back).
-	if rules != nil {
-		if e.d.MeshFirewall == nil {
-			return fail(StepPolicy, errors.New("this node enforces no mesh firewall, but its config has a policy (only hubs do)"))
-		}
-		n, err := e.d.MeshFirewall.Sync(rules)
-		res.Changes += n
-		if err != nil {
-			return fail(StepPolicy, err)
-		}
-	}
 	// 9. Firewall: optional.
 	firewallFailed := false
 	if e.d.Firewall != nil {
@@ -574,6 +583,49 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 		res.Errors = append(res.Errors, "tcp: this agent runs no TCP fallback; spokes reach the hub over UDP only")
 	}
 	return res, nil
+}
+
+// enforce is the mesh firewall's step: it puts rules' table in the kernel,
+// and is fatal, so a server never gets the peers of a config whose policy it
+// does not enforce (amendment A66). When it fails, the table that was there
+// goes on filtering the peers it was made for; with none known to be there
+// (policy.ErrNoTable) nothing would filter what the node relays, so its
+// peers are taken off the interface, or the interface goes when they cannot
+// be: the node is out of the mesh until an apply succeeds. nil rules leave
+// the table to the end of the firewall step. The caller holds mu.
+func (e *Engine) enforce(rules *policy.Ruleset) (int, error) {
+	switch {
+	case rules == nil:
+		return 0, nil
+	case e.d.MeshFirewall == nil:
+		return 0, errors.New("this node enforces no mesh firewall, but its config has a policy (only hubs do)")
+	}
+	n, err := e.d.MeshFirewall.Sync(rules)
+	if !errors.Is(err, policy.ErrNoTable) {
+		return n, err
+	}
+	iface := e.d.Iface
+	e.dial, e.left, e.asks = map[wg.Key]*dialing{}, map[wg.Key]*tcpLeft{}, nil // nobody is dialled or asked
+	_, peersErr := e.dropPeers()
+	if peersErr == nil {
+		return n, fmt.Errorf("%w, so %s has no peers until there is one", err, iface)
+	}
+	if linkErr := e.d.Host.DeleteLink(iface); linkErr != nil {
+		return n, fmt.Errorf("%w, and this node may relay mesh traffic unfiltered: its peers could not be taken off %s (%w), nor could %s be removed (%w); "+
+			"remove it by hand (`ip link del %s`)", err, iface, peersErr, iface, linkErr, iface)
+	}
+	return n, fmt.Errorf("%w, so %s was removed, as its peers could not be taken off it (%w)", err, iface, peersErr)
+}
+
+// markTable logs that exit mode is as the config has it without its mark
+// table as it should be (exitmode.ErrMarkTable, amendment A67): once, until an
+// apply finds that over. The caller holds mu.
+func (e *Engine) markTable(err error) {
+	unmarked := errors.Is(err, exitmode.ErrMarkTable)
+	if unmarked && !e.unmarked {
+		e.d.Log.Warn("exit mode is as the config has it, but not its mark table", "err", err)
+	}
+	e.unmarked = unmarked
 }
 
 // forHost is cfg as this host can carry it (M8). A host that can use IPv6
@@ -691,9 +743,6 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 		if tcp {
 			ways = append(ways, netip.AddrPortFrom(primary.Addr(), uint16(p.TCPPort)))
 		}
-		if len(ways) == 1 {
-			continue // nothing to fail over to
-		}
 		seen[k] = true
 		d := e.dial[k]
 		if d == nil || d.tcp != tcp || !slices.Equal(d.ways, ways) {
@@ -701,7 +750,11 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 			d = &dialing{name: p.Name, ways: ways, tcp: tcp, since: now}
 			e.dial[k] = d
 		}
-		d.keepalive = p.Keepalive
+		exit := cfg.Exit != nil && cfg.Exit.Via == p.Name
+		if exit && !d.exit {
+			d.silent = false // its silence costs more now: hearing says it again, as the exit's
+		}
+		d.keepalive, d.exit = p.Keepalive, exit
 		if d.at == 0 {
 			continue
 		}
@@ -726,7 +779,8 @@ func (e *Engine) keepEndpoints(cfg proto.NodeConfig, dev *wg.Device) {
 // fallback's tunnels, so the agent calls it at every heartbeat. It returns
 // what it moved, "<peer> to <endpoint>" ("/tcp" after the TCP fallback's,
 // " (UDP retry)" after an endpoint tried again), sorted, and with it what
-// failed: a tunnel that did not open leaves its peer on its endpoint.
+// failed: a tunnel that did not open leaves its peer on its endpoint. A hub
+// it has no other way to is only watched (hearing).
 func (e *Engine) Failover() ([]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -753,6 +807,9 @@ func (e *Engine) Failover() ([]string, error) {
 			last = d.since
 		}
 		dead := now.Sub(last) >= e.deadAfter(d)
+		if len(d.ways) == 1 {
+			e.hearing(d, dead)
+		}
 		switch {
 		case d.isTCP(d.at) && lost[k.String()]:
 			next[k] = 0
@@ -820,6 +877,27 @@ func (e *Engine) Failover() ([]string, error) {
 		}
 	}
 	return moved, err
+}
+
+// hearing logs that d, a hub with one way, is dead, and that it is heard
+// again: each once, when it changes. There is no move to log for it, and the
+// mesh, or with the exit the internet, is gone meanwhile. The caller holds
+// mu.
+func (e *Engine) hearing(d *dialing, dead bool) {
+	if dead == d.silent {
+		return
+	}
+	d.silent = dead
+	log := e.d.Log.With("hub", d.name, "endpoint", d.ways[0].String(), "exit", d.exit)
+	switch {
+	case !dead:
+		log.Info("a hub that was silent is heard again")
+	case d.exit:
+		log.Warn("the exit hub is silent and there is no other way to reach it: this node has no internet until it answers, " +
+			"or until another exit or none is chosen (`meshctl exit <hub>`, `meshctl exit off`)")
+	default:
+		log.Warn("a hub is silent and there is no other way to reach it")
+	}
 }
 
 // RetryUDP has each named hub that the node reaches over its TCP fallback
@@ -997,7 +1075,9 @@ func (e *Engine) dropPeers() (int, error) {
 }
 
 // Close stops what the steps run beside the interface (the resolver, the
-// TCP fallback), when the agent stops.
+// TCP fallback), when the agent stops. What the steps made on the host stays,
+// exit mode's rules and with them its mark table: a kernel tunnel carries on
+// without the agent, and the next apply finds both.
 func (e *Engine) Close(ctx context.Context) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1021,11 +1101,11 @@ func (e *Engine) closeTCP() {
 // Teardown takes off the host what the steps made for the slot (amendment
 // A50), in the reverse order of an apply: the TCP fallback, the DNS
 // registration, the container network, firewalld's zone, policies and
-// rules, the mesh firewall's table, exit mode, the routes and the
-// interface. Sysctls stay, as a stop leaves them. Every step is tried and
-// the failures are joined; a host the agent never applied to is left as it
-// is, and so is an interface of that name the agent did not make, with its
-// DNS and routes.
+// rules, the mesh firewall's table, exit mode with its mark table, the
+// routes and the interface. Sysctls stay, as a stop leaves them. Every step is
+// tried and the failures are joined; a host the agent never applied to is
+// left as it is, and so is an interface of that name the agent did not make,
+// with its DNS and routes.
 // cfg is the last config applied, if one is known: it says whether the
 // container network is the agent's own namespace and where its IPv6 drops
 // are. It returns how many changes it made.

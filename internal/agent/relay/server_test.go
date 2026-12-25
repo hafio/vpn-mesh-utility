@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
+	"log/slog"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -204,5 +207,83 @@ func TestServerApply(t *testing.T) {
 	}
 	if n, err := s.Apply(ServerWant{}); n != 1 || err != nil || s.Addr().IsValid() {
 		t.Fatalf("off: %d %v %s", n, err, s.Addr())
+	}
+}
+
+// flakyListener fails its first fails Accepts, as a host out of file
+// descriptors does, and notes every Accept in asked.
+type flakyListener struct {
+	net.Listener
+	fails int
+	asked chan struct{}
+}
+
+func (f *flakyListener) Accept() (net.Conn, error) {
+	f.asked <- struct{}{}
+	if f.fails > 0 {
+		f.fails--
+		return nil, errors.New("accept: too many open files")
+	}
+	return f.Listener.Accept()
+}
+
+// flakyHub is a hub's end whose listener fails its first fails Accepts, and
+// what gets a value at every Accept.
+func flakyHub(t *testing.T, wg *net.UDPConn, log *slog.Logger, fails int) (*Server, <-chan struct{}) {
+	t.Helper()
+	cert, err := certificate(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{}, 64)
+	s := NewServer(log)
+	s.l = &listener{ln: &flakyListener{Listener: ln, fails: fails, asked: asked}, want: ServerWant{Target: addrOf(wg)},
+		tls: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13},
+		max: s.MaxConns, handshake: s.Handshake, idle: s.Idle, log: s.Log,
+		stop:   make(chan struct{}),
+		done:   make(chan struct{}),
+		conns:  map[net.Conn]bool{},
+		spokes: map[netip.AddrPort]netip.AddrPort{}}
+	go s.l.accept()
+	t.Cleanup(s.Close)
+	return s, asked
+}
+
+// An Accept that fails does not end the listener: it tries again and takes
+// the spokes that follow, and a run of failures is logged once.
+func TestServerAcceptsAgainAfterAFailure(t *testing.T) {
+	wg := udpPeer(t)
+	var logs bytes.Buffer
+	s, _ := flakyHub(t, wg, slog.New(slog.NewTextHandler(&logs, nil)), 3)
+	l := s.l
+	c := spokeConn(t, s.Addr(), []byte(hello))
+	sendFrame(t, c, datagram(148, 'a'))
+	if got, _, ok := recv(t, wg, 2*time.Second); !ok || !bytes.Equal(got, datagram(148, 'a')) {
+		t.Fatalf("after failed Accepts: %v %q", ok, got)
+	}
+	if l.dead() {
+		t.Fatal("the listener gave up")
+	}
+	s.Close()
+	if n := strings.Count(logs.String(), "cannot take a connection"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, logs.String())
+	}
+}
+
+// A listener that is stopped while it waits after a failed Accept ends there:
+// it does not wait the rest out, nor ask again.
+func TestServerStopsDuringTheWaitToAccept(t *testing.T) {
+	const fails = 8 // the wait after the eighth is 640 ms
+	s, asked := flakyHub(t, udpPeer(t), slog.New(slog.DiscardHandler), fails)
+	for range fails {
+		<-asked
+	}
+	s.Close()
+	if n := len(asked); n != 0 {
+		t.Fatalf("%d more Accepts after the stop", n)
 	}
 }

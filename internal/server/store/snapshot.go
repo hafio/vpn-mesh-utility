@@ -206,6 +206,17 @@ func (t *MeshTx) Restore(s Snapshot) error {
 		}
 		exists[n.ID] = true
 	}
+	// Since s was taken, an address, a container subnet or a name may have
+	// moved from one node to another, and the unique indexes are checked at
+	// every row: free them all before pass 1, which writes every row left
+	// here. mesh_ip gets a placeholder of the row's own, not NULL: a database
+	// from before M8 still has it NOT NULL (0001). No address and no node
+	// name looks like either placeholder.
+	if _, err := t.exec(`UPDATE nodes SET name = 'restore:' || id, mesh_ip = 'restore-' || id, mesh_ip6 = NULL,
+			container_subnet = '', container_subnet6 = ''
+		WHERE mesh_id = ?`, t.mesh); err != nil {
+		return fmt.Errorf("restore: free the nodes' names and addresses: %w", err)
+	}
 	// Pass 1: rows without cross-references (a node may point at one that is
 	// restored later in the list).
 	for _, n := range s.Nodes {

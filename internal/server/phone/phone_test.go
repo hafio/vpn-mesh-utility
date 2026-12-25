@@ -101,6 +101,7 @@ func TestRenderRefuses(t *testing.T) {
 		"dns6 without ipv6": func(p *Profile) { p.DNS6 = netip.MustParseAddr(testfix.VPS1.MeshIP6) },
 		"exit not a choice": func(p *Profile) { p.Exit = testfix.VPS1.Name },
 		"no exit choices":   func(p *Profile) { p.Config.Exit, p.Exit = nil, testfix.VPS2.Name },
+		"exit not a peer":   func(p *Profile) { p.Config.Peers, p.Exit = p.Config.Peers[:1], testfix.VPS2.Name },
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {

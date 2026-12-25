@@ -82,6 +82,9 @@
 <h2>Edit</h2>
 <form method="post" action="{{$.Base}}/nodes/{{.Node.Name}}" class="grid">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{- range .Shown}}
+<input type="hidden" name="was_{{.Name}}" value="{{.Value}}">
+{{- end}}
 {{- if .IPv6}}
 <input type="hidden" name="ipv6_form" value="1">
 {{- end}}

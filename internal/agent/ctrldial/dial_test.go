@@ -2,10 +2,14 @@ package ctrldial
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"slices"
@@ -50,6 +54,16 @@ func (f *fakeNet) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 	return nil, errDown
 }
 
+// dialProved dials and has the connection prove to be the control plane's,
+// as a request over it does (Watch).
+func dialProved(ctx context.Context, d *Dialer, addr string) (net.Conn, error) {
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err == nil {
+		d.proved(conn)
+	}
+	return conn, err
+}
+
 func addrs(s ...string) []netip.Addr {
 	var out []netip.Addr
 	for _, a := range s {
@@ -76,7 +90,7 @@ func TestNameDialIsRememberedAndKeptOnChange(t *testing.T) {
 		{"192.0.2.1:443", addrs("192.0.2.1", "192.0.2.2"), 3},
 	} {
 		f.up[addr] = c.remote
-		if _, err := d.DialContext(context.Background(), "tcp", addr); err != nil {
+		if _, err := dialProved(context.Background(), d, addr); err != nil {
 			t.Fatalf("dial %d: %v", i, err)
 		}
 		if got := d.Addrs(); !slices.Equal(got, c.want) || len(kept) != c.keeps || !slices.Equal(kept[len(kept)-1], c.want) {
@@ -97,7 +111,7 @@ func TestRememberedAddressWhenTheNameFails(t *testing.T) {
 		fail: map[string]error{name + ":8443": errDNS},
 	}
 	d := New(Options{Host: name, Dial: f.dial, Plain: f.dial, Known: addrs("192.0.2.1", "2001:db8::2")})
-	conn, err := d.DialContext(context.Background(), "tcp", name+":8443")
+	conn, err := dialProved(context.Background(), d, name+":8443")
 	if err != nil || conn.RemoteAddr().String() != "[2001:db8::2]:8443" {
 		t.Fatalf("dial = %v, %v", conn, err)
 	}
@@ -160,7 +174,7 @@ func TestAnotherHostIsDialledPlainly(t *testing.T) {
 	marked := &fakeNet{}
 	plain := &fakeNet{up: map[string]string{"proxy.example.com:3128": "192.0.2.9:3128"}}
 	d := New(Options{Host: name, Dial: marked.dial, Plain: plain.dial, Keep: func(a []netip.Addr) { t.Errorf("kept %v", a) }})
-	if _, err := d.DialContext(context.Background(), "tcp", "proxy.example.com:3128"); err != nil {
+	if _, err := dialProved(context.Background(), d, "proxy.example.com:3128"); err != nil {
 		t.Fatal(err)
 	}
 	if len(marked.calls) != 0 || len(plain.calls) != 1 || len(d.Addrs()) != 0 {
@@ -174,7 +188,7 @@ func TestAtMostFourAreRemembered(t *testing.T) {
 	d := New(Options{Host: name, Dial: f.dial, Plain: f.dial})
 	for i := 1; i <= 6; i++ {
 		f.up[name+":443"] = fmt.Sprintf("192.0.2.%d:443", i)
-		if _, err := d.DialContext(context.Background(), "tcp", name+":443"); err != nil {
+		if _, err := dialProved(context.Background(), d, name+":443"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -229,7 +243,7 @@ func TestAddressAsHost(t *testing.T) {
 	if got := d.Addrs(); !slices.Equal(got, addrs("2001:db8::1")) {
 		t.Fatalf("before a dial: %v", got)
 	}
-	if _, err := d.DialContext(context.Background(), "tcp", "[2001:db8::1]:443"); err != nil {
+	if _, err := dialProved(context.Background(), d, "[2001:db8::1]:443"); err != nil {
 		t.Fatal(err)
 	}
 	if got := d.Addrs(); !slices.Equal(got, addrs("2001:db8::1")) || len(f.calls) != 1 {
@@ -249,5 +263,177 @@ func TestCancelledStopsTrying(t *testing.T) {
 	d := New(Options{Host: name, Dial: dial, Plain: dial, Known: addrs("192.0.2.1", "192.0.2.2")})
 	if _, err := d.DialContext(ctx, "tcp", name+":443"); !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Fatalf("%d calls, %v", calls, err)
+	}
+}
+
+// elsewhereConn is a connection to a test server that says it goes where it
+// was asked to.
+type elsewhereConn struct {
+	net.Conn
+	remote netip.AddrPort
+}
+
+func (c elsewhereConn) RemoteAddr() net.Addr { return net.TCPAddrFromAddrPort(c.remote) }
+
+// routes answers dials with real connections: an address it holds leads to
+// the listener at the value, any other is down, and a name is not found.
+type routes map[string]string
+
+func (r routes) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	ap, perr := netip.ParseAddrPort(addr)
+	to, ok := r[addr]
+	switch {
+	case !ok && perr != nil:
+		return nil, errDNS
+	case !ok:
+		return nil, errDown
+	case perr != nil: // the name, which leads where the listener is
+		ap = netip.MustParseAddrPort("203.0.113.9:443")
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, network, to)
+	if err != nil {
+		return nil, err
+	}
+	return elsewhereConn{Conn: conn, remote: ap}, nil
+}
+
+// portal is a listener that takes every TCP connection and speaks no TLS, as
+// a captive portal does.
+func portal(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("HTTP/1.1 302 Found\r\n\r\n"))
+			c.Close()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// controlPlane is a TLS server whose certificate carries *.example.com,
+// which counts the requests it gets, and a client of it that d dials for and
+// watches.
+func controlPlane(t *testing.T, http2 bool, served *int) (string, func(d *Dialer) *http.Client) {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { *served++ }))
+	srv.EnableHTTP2 = http2
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv.Listener.Addr().String(), func(d *Dialer) *http.Client {
+		tr := srv.Client().Transport.(*http.Transport).Clone()
+		tr.DialContext = d.DialContext
+		t.Cleanup(tr.CloseIdleConnections)
+		return &http.Client{Transport: d.Watch(tr)}
+	}
+}
+
+func get(c *http.Client, url string) error {
+	resp, err := c.Get(url)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// An address is remembered only once TLS has proved it the control plane's:
+// one that takes the connection and fails the handshake is not, and one
+// already remembered goes behind the others, so the next dial reaches the
+// control plane.
+func TestOnlyWhatPassesTLSIsRemembered(t *testing.T) {
+	for _, http2 := range []bool{false, true} {
+		t.Run(fmt.Sprintf("http2 %v", http2), func(t *testing.T) {
+			served := 0
+			good, client := controlPlane(t, http2, &served)
+			bad := portal(t)
+
+			f := routes{"192.0.2.1:443": bad, "192.0.2.2:443": good}
+			var logs strings.Builder
+			d := New(Options{Host: name, Dial: f.dial, Plain: f.dial, Known: addrs("192.0.2.1", "192.0.2.2"),
+				Log: slog.New(slog.NewTextHandler(&logs, nil))})
+			c := client(d)
+			if err := get(c, "https://"+name+"/"); err == nil {
+				t.Fatal("a request went through without TLS")
+			}
+			if got := d.Addrs(); !slices.Equal(got, addrs("192.0.2.2", "192.0.2.1")) || served != 0 || logs.Len() != 0 {
+				t.Fatalf("after the failed handshake: %v, %d served, log %q", got, served, logs.String())
+			}
+			if err := get(c, "https://"+name+"/"); err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Addrs(); !slices.Equal(got, addrs("192.0.2.2", "192.0.2.1")) || served != 1 {
+				t.Fatalf("after the next request: %v, %d served", got, served)
+			}
+
+			// The name leads to a portal: where it led is not remembered.
+			f = routes{name + ":443": bad}
+			d = New(Options{Host: name, Dial: f.dial, Plain: f.dial, Known: addrs("192.0.2.2"),
+				Keep: func(a []netip.Addr) { t.Errorf("kept %v", a) }})
+			if err := get(client(d), "https://"+name+"/"); err == nil {
+				t.Fatal("a request went through without TLS")
+			}
+			// Nor is a server whose certificate is for another name.
+			const other = "mesh.example.net"
+			f = routes{other + ":443": good}
+			d = New(Options{Host: other, Dial: f.dial, Plain: f.dial,
+				Keep: func(a []netip.Addr) { t.Errorf("kept %v", a) }})
+			var wrong x509.HostnameError
+			if err := get(client(d), "https://"+other+"/"); !errors.As(err, &wrong) || served != 1 {
+				t.Fatalf("a certificate for another name: %v, %d served", err, served)
+			}
+			// The same server under its own name is.
+			f = routes{name + ":443": good}
+			d = New(Options{Host: name, Dial: f.dial, Plain: f.dial})
+			if err := get(client(d), "https://"+name+"/"); err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Addrs(); !slices.Equal(got, addrs("203.0.113.9")) {
+				t.Fatalf("after a verified connection: %v", got)
+			}
+		})
+	}
+}
+
+// Using a remembered address because the name does not lead to the control
+// plane is logged once, when it starts, and once when the name works again.
+func TestFallingBackIsLoggedOnce(t *testing.T) {
+	served := 0
+	good, client := controlPlane(t, false, &served)
+	f := routes{"192.0.2.2:443": good}
+	var logs strings.Builder
+	d := New(Options{Host: name, Dial: f.dial, Plain: f.dial, Known: addrs("192.0.2.2"),
+		Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	c := client(d)
+	c.Transport.(watched).next.(*http.Transport).DisableKeepAlives = true // a dial for every request
+	for i, step := range []struct {
+		nameUp        bool
+		without, back int
+	}{
+		{false, 1, 0},
+		{false, 1, 0},
+		{true, 1, 1},
+		{true, 1, 1},
+		{false, 2, 1},
+	} {
+		delete(f, name+":443")
+		if step.nameUp {
+			f[name+":443"] = good
+		}
+		if err := get(c, "https://"+name+"/"); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		without := strings.Count(logs.String(), "does not lead to it")
+		back := strings.Count(logs.String(), "leads to it again")
+		if without != step.without || back != step.back {
+			t.Fatalf("request %d: %d and %d lines:\n%s", i, without, back, logs.String())
+		}
 	}
 }

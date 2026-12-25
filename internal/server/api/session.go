@@ -156,7 +156,7 @@ func (a *api) hello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.HelloRequest
-	if err := decodeJSON(body, &req); err != nil {
+	if err := decodeSigned(body, &req); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -266,7 +266,7 @@ func (a *api) alive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.AliveRequest
-	if err := decodeJSON(body, &req); err != nil {
+	if err := decodeSigned(body, &req); err != nil {
 		a.fail(w, r, err)
 		return
 	}

@@ -16,17 +16,20 @@
 // too, so IPv6 goes through the exit as IPv4 does. A kernel
 // with IPv6 but without IPv6 policy routing (some NAS kernels) has no rules
 // to manage: exit mode then carries IPv4 only and says so (amendment A45).
+// The replies to what carries the fwmark get it back from a small nftables
+// table (marks.go, amendment A67).
 //
 // Switching exits only moves 0.0.0.0/0 between peers; the rules stay, so
 // nothing reconnects. Every rule and route here carries protocol 201, like
 // the agent's mesh routes, so Sync lists, and therefore removes, only its own
 // (amendment A27).
 //
-// The agent of a mesh in slot s (amendment A49) uses priorities 10*s lower
-// and table 51820+2s, on its own interface; the fwmark is every slot's, so
-// the other meshes' tunnels never go through an exit. One mesh at a time
-// carries a host's internet: Sync turns exit mode on only while no other
-// slot's rules are there, and says so (ErrExitTaken).
+// The agent of a mesh in slot s (amendment A49) uses priorities 10*s lower,
+// table 51820+2s and a mark table of its own (MarkTable), on its own
+// interface; the fwmark is every slot's, so the other meshes' tunnels never
+// go through an exit. One mesh at a time carries a host's internet: Sync
+// turns exit mode on only while no other slot's rules are there, and says so
+// (ErrExitTaken).
 package exitmode
 
 import (
@@ -112,8 +115,8 @@ func (r Route) String() string {
 }
 
 // Policy is the host's policy routing as the agents see it: every slot's
-// exit-mode rules (protocol 201 at a priority SlotOf knows) and the
-// protocol 201 default routes of a table.
+// exit-mode rules (protocol 201 at a priority SlotOf knows), the protocol 201
+// default routes of a table, and the slots' mark tables.
 type Policy interface {
 	Rules() ([]Rule, error)
 	AddRule(r Rule) error
@@ -123,6 +126,14 @@ type Policy interface {
 	// one per family.
 	AddRoute(r Route) error
 	DelRoute(r Route) error
+	// Marks is the state of slot s's mark table. AddMarks installs it, in
+	// place of one of that name; DelMarks removes one that is there.
+	Marks(s proto.Slot) (MarkState, error)
+	AddMarks(s proto.Slot) error
+	DelMarks(s proto.Slot) error
+	// ReversePath is the interface of the host's IPv4 default route, ""
+	// without one, and the rp_filter the kernel goes by there.
+	ReversePath() (string, int, error)
 	// IPv6 is what the host has of IPv6.
 	IPv6() V6Support
 }
@@ -204,11 +215,17 @@ func Desired(s proto.Slot, link string, on, ipv6, via6 bool) ([]Rule, []Route) {
 	return rules, routes
 }
 
-// Sync makes slot s's rules and table routes exactly what exit mode needs.
-// Routes are added before rules, so the table is ready when traffic is sent
-// to it, and rules are removed before routes. It returns how many changes it
-// made, and ErrIPv6Unguarded once IPv4 is in place on a host whose IPv6 it
-// cannot hold back. via6 is an exit that carries IPv6 (M8).
+// Sync makes slot s's rules, table routes and mark table exactly what exit
+// mode needs. The mark table comes first and goes last, so no rule is there
+// without it; routes are added before rules, so the table is ready when
+// traffic is sent to it, and rules are removed before routes. It returns how
+// many changes it made, and ErrIPv6Unguarded once IPv4 is in place on a host
+// whose IPv6 it cannot hold back. via6 is an exit that carries IPv6 (M8).
+//
+// Where the mark table cannot be installed and replies would be dropped
+// without it, exit mode is turned off and the error says why; where they
+// would not, exit mode is in place and the error wraps ErrMarkTable, beside
+// ErrIPv6Unguarded if that holds too (withoutMarks).
 //
 // Another slot's rules are never touched. While they are there, exit mode
 // stays off (and the error wraps ErrExitTaken, naming that slot's
@@ -231,16 +248,30 @@ func Sync(p Policy, s proto.Slot, link string, on, via6 bool) (int, error) {
 			others = append(others, rs)
 		}
 	}
-	var taken error
-	if holder, ok := Holder(s, len(haveRules) > 0, others); on && ok {
-		on, taken = false, Taken(holder)
-	}
-	wantRules, wantRoutes := Desired(s, link, on, v6 == V6Policy, via6)
 	haveRoutes, err := p.Routes(s.RouteTable())
 	if err != nil {
 		return 0, err
 	}
+	marks, err := p.Marks(s)
+	if err != nil {
+		// A kernel without nf_tables, most likely: with exit mode on
+		// AddMarks says so, and with it off there is nothing to remove.
+		marks = MarksNone
+	}
+	var off error // why exit mode is off, though asked for
+	if holder, ok := Holder(s, len(haveRules) > 0, others); on && ok {
+		on, off = false, Taken(holder)
+	}
 	n := 0
+	var unmarked error // an ErrMarkTable
+	if on && marks != MarksReady {
+		if err := p.AddMarks(s); err == nil {
+			n++
+		} else if unmarked, off = withoutMarks(p, err); off != nil {
+			on = false
+		}
+	}
+	wantRules, wantRoutes := Desired(s, link, on, v6 == V6Policy, via6)
 	for _, r := range wantRoutes {
 		if !slices.Contains(haveRoutes, r) {
 			if err := p.AddRoute(r); err != nil {
@@ -274,8 +305,20 @@ func Sync(p Policy, s proto.Slot, link string, on, via6 bool) (int, error) {
 			n++
 		}
 	}
-	if on && v6 == V6Unrouted {
+	if !on && marks != MarksNone {
+		if err := p.DelMarks(s); err != nil {
+			unmarked = fmt.Errorf("%w: %w; without exit mode's rules it does nothing, and the next apply tries again", ErrMarkTable, err)
+		} else {
+			n++
+		}
+	}
+	switch {
+	case off != nil:
+		return n, off // more than a mark table that stays, which does nothing
+	case on && v6 == V6Unrouted && unmarked != nil:
+		return n, fmt.Errorf("%w; %w", ErrIPv6Unguarded, unmarked)
+	case on && v6 == V6Unrouted:
 		return n, ErrIPv6Unguarded
 	}
-	return n, taken
+	return n, unmarked
 }

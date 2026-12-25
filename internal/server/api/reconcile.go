@@ -99,7 +99,7 @@ func (r *Reconciler) Apply(ctx context.Context, c Change, mutate func(*store.Mes
 				return err
 			}
 		}
-		if err := checkApart(tx); err != nil {
+		if err := checkApart(tx, Actor{Name: c.Actor, UserID: c.UserID}); err != nil {
 			return err
 		}
 		in, nodes, err := LoadInput(tx)

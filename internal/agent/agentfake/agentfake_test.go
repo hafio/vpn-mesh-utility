@@ -274,7 +274,7 @@ func TestPolicyHasKernelSemantics(t *testing.T) {
 	// Fail alone fails every mutating call; with FailOn only that method,
 	// which may be a read.
 	boom := errors.New("operation not permitted")
-	p.Fail = boom
+	p.SetFail(boom)
 	if _, err := p.Rules(); err != nil {
 		t.Fatalf("Fail alone failed a read: %v", err)
 	}
@@ -287,6 +287,54 @@ func TestPolicyHasKernelSemantics(t *testing.T) {
 	}
 	if err := p.DelRule(rule); err != nil {
 		t.Fatalf("FailOn Routes failed DelRule: %v", err)
+	}
+}
+
+// The mark tables of the fake: an add replaces the slot's own, a delete of one
+// that is not there fails, another slot's is not touched, and the reads and
+// the uplink answer as they were set or fail when told to.
+func TestPolicyHoldsMarkTables(t *testing.T) {
+	p := &Policy{Uplink: "eth0", RPFilter: 1}
+	if err := p.DelMarks(0); err == nil || !strings.Contains(err.Error(), "no such file") {
+		t.Fatalf("DelMarks of a missing table = %v", err)
+	}
+	p.InstallMarks(0, exitmode.MarksOther)
+	p.InstallMarks(1, exitmode.MarksReady)
+	if err := p.AddMarks(0); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := p.Marks(0); m != exitmode.MarksReady || err != nil {
+		t.Fatalf("after AddMarks: %d, %v", m, err)
+	}
+	if err := p.DelMarks(0); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := p.Marks(0)
+	if other, _ := p.Marks(1); own != exitmode.MarksNone || other != exitmode.MarksReady {
+		t.Fatalf("after DelMarks: %d, another slot's %d", own, other)
+	}
+	if want := []string{"add table inet meshctl-exit", "del table inet meshctl-exit"}; !slices.Equal(p.Calls, want) {
+		t.Fatalf("Calls = %q, want %q", p.Calls, want)
+	}
+	if iface, mode, err := p.ReversePath(); iface != "eth0" || mode != 1 || err != nil {
+		t.Fatalf("ReversePath = %q, %d, %v", iface, mode, err)
+	}
+
+	boom := errors.New("operation not permitted")
+	p.SetFail(boom)
+	if _, err := p.Marks(1); err != nil {
+		t.Fatalf("Fail alone failed a read: %v", err)
+	}
+	if err := p.AddMarks(0); !errors.Is(err, boom) {
+		t.Fatalf("AddMarks with Fail = %v", err)
+	}
+	p.FailOn = "Marks"
+	if _, err := p.Marks(1); !errors.Is(err, boom) {
+		t.Fatalf("Marks with FailOn = %v", err)
+	}
+	p.FailOn = "ReversePath"
+	if _, _, err := p.ReversePath(); !errors.Is(err, boom) {
+		t.Fatalf("ReversePath with FailOn = %v", err)
 	}
 }
 
@@ -456,7 +504,8 @@ func TestNetHasKernelSemantics(t *testing.T) {
 }
 
 // The mesh firewall's kernel holds one table by fingerprint, replaces and
-// removes it, counts deleted flows, and fails each call on request.
+// removes it, loses it to a flush, counts deleted flows, and fails each call
+// on request.
 func TestKernelHoldsOneTable(t *testing.T) {
 	k := &Kernel{Forgotten: 2}
 	if mark, err := k.Installed(); mark != "" || err != nil {
@@ -478,12 +527,20 @@ func TestKernelHoldsOneTable(t *testing.T) {
 	if mark, _ := k.Installed(); mark != "" {
 		t.Fatalf("after Remove the kernel holds %q", mark)
 	}
+	if err := k.Replace(rs, "abc"); err != nil {
+		t.Fatal(err)
+	}
+	k.Flush()
+	if table, mark := k.Holds(); table != nil || mark != "" || k.Replaces != 2 {
+		t.Fatalf("after Flush: %v %q %d", table, mark, k.Replaces)
+	}
 	boom := errors.New("boom")
-	k.ReadErr, k.ReplaceErr, k.RemoveErr, k.ForgetErr = boom, boom, boom, boom
+	k.SetReplaceErr(boom)
+	k.ReadErr, k.RemoveErr, k.ForgetErr = boom, boom, boom
 	if _, err := k.Installed(); !errors.Is(err, boom) {
 		t.Fatal("ReadErr ignored")
 	}
-	if err := k.Replace(rs, "def"); !errors.Is(err, boom) || k.Replaces != 1 {
+	if err := k.Replace(rs, "def"); !errors.Is(err, boom) || k.Replaces != 2 {
 		t.Fatal("ReplaceErr ignored, or it replaced anyway")
 	}
 	if err := k.Remove(); !errors.Is(err, boom) {

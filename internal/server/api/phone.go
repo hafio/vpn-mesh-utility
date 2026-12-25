@@ -1,15 +1,18 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/phone"
+	"github.com/hafio/vpn-mesh-utility/internal/server/planner"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/validate"
 )
@@ -30,9 +33,57 @@ func (a *api) adminPhone(s *Nodes, w http.ResponseWriter, r *http.Request) {
 }
 
 // reachable is a server the planner puts in other nodes' peer lists: joined,
-// enabled, with an endpoint (amendment A17).
+// enabled, with an endpoint (amendment A17) of either family (A46). Whether
+// a phone can dial it is checkProfile's to say.
 func reachable(n store.Node) bool {
-	return n.Role == string(proto.RoleHub) && n.Enrolled && !n.Disabled && n.WGPubKey != "" && n.Endpoint != ""
+	return n.Role == string(proto.RoleHub) && n.Enrolled && !n.Disabled && n.WGPubKey != "" && (n.Endpoint != "" || n.Endpoint6 != "")
+}
+
+// checkProfile refuses the profile phone n would get, before its new key
+// takes the old one's place, when the phone could not use it (amendment
+// A68). The planner judges each hub against the phone: its config lists the
+// hubs with an endpoint its ip_family dials and a mesh address family it
+// shares, and the relay hub the planner picks carries the mesh only when it
+// is one of them. So must the exit be, or the profile would name an exit
+// and send nothing through it. n is the phone as it would be stored.
+func checkProfile(tx *store.MeshTx, n store.Node, exit string) error {
+	in, _, err := LoadInput(tx)
+	if err != nil {
+		return err
+	}
+	for i := range in.Nodes {
+		if in.Nodes[i].ID == n.ID {
+			in.Nodes[i] = plannerNode(n)
+		}
+	}
+	configs, _, err := planner.Compute(in)
+	if err != nil {
+		return nil // the reconciler plans the same mesh next and says what is wrong with it
+	}
+	cfg := configs[n.ID]
+	hubs := make([]string, len(cfg.Peers))
+	for i, p := range cfg.Peers {
+		hubs[i] = p.Name
+	}
+	family := cmp.Or(n.Family, proto.FamilyDual)
+	_, relayed := phone.Hub(cfg)
+	switch {
+	case len(hubs) == 0:
+		return errorf(http.StatusConflict, proto.CodeConflict,
+			"phone %q can dial none of the hubs: none has an endpoint its ip_family (%s) lets it dial, or none shares a mesh address family with it; "+
+				"give a hub an endpoint of that family (`meshctl node set <hub> --endpoint IP:PORT`, or --endpoint6), or the phone both families "+
+				"(`meshctl node set %s --family dual`)", n.Name, family, n.Name)
+	case !relayed:
+		return errorf(http.StatusConflict, proto.CodeConflict,
+			"phone %q cannot dial its relay hub, which has no endpoint its ip_family (%s) lets it dial, or shares no mesh address family with it; "+
+				"it can dial %s: make one of them its relay hub (`meshctl node set %s --hub %s`)", n.Name, family, strings.Join(hubs, ", "), n.Name, hubs[0])
+	case exit != "" && !slices.Contains(hubs, exit):
+		return errorf(http.StatusConflict, proto.CodeConflict,
+			"%s cannot be this phone's exit: it has no endpoint the phone's ip_family (%s) lets it dial, or shares no mesh address family with it; "+
+				"pick another exit, give %s an endpoint of that family, or the phone both families (`meshctl node set %s --family dual`)",
+			exit, family, exit, n.Name)
+	}
+	return nil
 }
 
 // Phone makes a phone's WireGuard profile with a new key pair. An empty
@@ -87,6 +138,9 @@ func (s *Nodes) Phone(ctx context.Context, by Actor, name string, req PhoneReque
 		id = n.ID
 		c.Detail = map[string]any{"exit": req.Exit, "rekey": n.Enrolled}
 		n.WGPubKey, n.Enrolled = pub, true
+		if err := checkProfile(tx, n, req.Exit); err != nil {
+			return err
+		}
 		return tx.UpdateNode(n)
 	})
 	if err != nil {
@@ -156,11 +210,23 @@ func withHandshake(tx *store.MeshTx, info *NodeInfo) error {
 
 // phoneDNS is the hub's resolver as a phone's profile names it: the hub's
 // IPv4 mesh IP for a phone with IPv4, else its IPv6 one, and the IPv6 one
-// beside it for a phone with both (M8).
+// beside it for a phone with both (M8) -- each only when the hub's peer
+// carries it: the plan leaves out a family the hub's host cannot use, and
+// lookups sent there would go past the tunnel.
 func phoneDNS(cfg proto.NodeConfig, hub store.Node) (netip.Addr, netip.Addr, error) {
-	v4, err4 := netip.ParseAddr(hub.MeshIP)
-	v6, err6 := netip.ParseAddr(hub.MeshIP6)
-	has4, has6 := cfg.Interface.Address != "" && err4 == nil, cfg.Interface.Address6 != "" && err6 == nil
+	carried := func(a netip.Addr) bool {
+		for _, p := range cfg.Peers {
+			for _, s := range p.AllowedIPs {
+				if pf, err := netip.ParsePrefix(s); p.Name == hub.Name && err == nil && pf.Contains(a) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	v4, _ := netip.ParseAddr(hub.MeshIP) // "" is the zero Addr, which no peer carries
+	v6, _ := netip.ParseAddr(hub.MeshIP6)
+	has4, has6 := cfg.Interface.Address != "" && carried(v4), cfg.Interface.Address6 != "" && carried(v6)
 	switch {
 	case has4 && has6:
 		return v4, v6, nil

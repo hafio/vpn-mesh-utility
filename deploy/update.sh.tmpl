@@ -61,7 +61,7 @@ main() {
     paths
     if [ "$systemd" = no ]; then
       echo "systemd is not running here: restart the agent of $mesh (meshctl agent run --mesh $mesh) to run meshctl $VERSION"
-    elif systemctl is-active --quiet "$service"; then
+    elif live "$service"; then
       systemctl restart "$service"
       echo "restarted $service on meshctl $VERSION"
     else

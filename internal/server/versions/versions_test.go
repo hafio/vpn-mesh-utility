@@ -2,8 +2,10 @@ package versions
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
@@ -91,6 +93,66 @@ func TestCompareShowsAKeepalive(t *testing.T) {
 	want := []NodeDiff{{Name: "nas", Fields: []FieldChange{{Field: "keepalive", From: "default", To: "30"}}}}
 	if !reflect.DeepEqual(d.ChangedNodes, want) {
 		t.Fatalf("Compare = %+v, want %+v", d.ChangedNodes, want)
+	}
+}
+
+// Containers turned on or off are a change by themselves, and so is a
+// node's mode, which a snapshot leaves empty for host mode (amendment A37).
+func TestCompareShowsAContainerNetwork(t *testing.T) {
+	off := server(testfix.VPS2)
+	on, boxed, host := off, off, off
+	on.ContainerSubnet = testfix.ContainerSubnet
+	boxed.Mode, boxed.ContainerSubnet = proto.ModeContainer, testfix.ContainerSubnet
+	host.Mode = proto.ModeHost
+	for _, c := range []struct {
+		name     string
+		from, to store.SnapNode
+		want     []FieldChange
+	}{
+		{"containers on", off, on, []FieldChange{{Field: "container_subnet", To: testfix.ContainerSubnet}}},
+		{"containers off", on, off, []FieldChange{{Field: "container_subnet", From: testfix.ContainerSubnet}}},
+		{"another mode", on, boxed, []FieldChange{{Field: "mode", From: "host", To: "container"}}},
+		{"host mode by name", off, host, nil},
+	} {
+		d := Compare(snap(server(testfix.VPS1), c.from), snap(server(testfix.VPS1), c.to))
+		var got []FieldChange
+		for _, n := range d.ChangedNodes {
+			got = append(got, n.Fields...)
+		}
+		if !reflect.DeepEqual(got, c.want) || d.Empty() != (c.want == nil) {
+			t.Errorf("%s: Compare = %+v, want %+v", c.name, d, c.want)
+		}
+	}
+}
+
+// Every desired field of a node is one Compare sees, so a version that
+// changes nothing else never reads as no change. What the agent reports of
+// its host is no desired state: a rollback leaves it alone (amendment A50).
+func TestCompareSeesEveryDesiredField(t *testing.T) {
+	reported := []string{"OS", "Arch", "Hostname", "WGBackend"}
+	own := 30
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[store.SnapNode]()) {
+		if f.Name == "ID" || f.Name == "CreatedAt" || slices.Contains(reported, f.Name) {
+			continue
+		}
+		from := store.SnapNode{ID: testfix.NAS.ID, Name: "nas"}
+		to := from
+		switch v := reflect.ValueOf(&to).Elem().FieldByIndex(f.Index); v.Kind() {
+		case reflect.String:
+			v.SetString("changed")
+		case reflect.Bool:
+			v.SetBool(true)
+		case reflect.Int, reflect.Int64:
+			v.SetInt(testfix.VPS1.ID) // a reference needs the id of a node
+		case reflect.Pointer:
+			v.Set(reflect.ValueOf(&own))
+		default:
+			t.Fatalf("SnapNode.%s is a %s; teach this test to change one", f.Name, v.Kind())
+		}
+		d := Compare(snap(server(testfix.VPS1), from), snap(server(testfix.VPS1), to))
+		if len(d.ChangedNodes) != 1 || len(d.ChangedNodes[0].Fields) != 1 {
+			t.Errorf("a change of SnapNode.%s alone: Compare = %+v, want one changed field", f.Name, d)
+		}
 	}
 }
 

@@ -459,12 +459,14 @@ func (rs *Ruleset) Fingerprint() string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// Unmarked is what Installed reports for a table without the agent's mark.
+const Unmarked = "unmarked"
+
 // Kernel holds the table: nftables and conntrack over netlink on Linux
 // (NewKernel).
 type Kernel interface {
 	// Installed is the fingerprint the table in the kernel carries, "" when
-	// there is no table, and something no fingerprint equals when it has
-	// none of ours.
+	// there is no table, and Unmarked when it has none of ours.
 	Installed() (string, error)
 	// Replace makes rs the whole table, marked with fingerprint, in one
 	// transaction: the kernel holds the old table or the new one.
@@ -487,15 +489,29 @@ type Enforcer struct {
 // ErrNoKernel is the refusal of a platform without nftables.
 var ErrNoKernel = errors.New("the mesh firewall needs Linux nftables, and hubs run on Linux")
 
+// ErrNoTable is in a Sync's error when it failed and no table of the
+// agent's is known to be in the kernel: nothing filters the mesh's traffic
+// on this node. Without it, the table that was there still does.
+var ErrNoTable = errors.New("no table of the agent's is in place")
+
 // Sync makes the kernel hold rs -- or no table, for nil -- and reports
 // what it changed. A table already holding rs is left alone; any other is
 // replaced whole, and the mesh flows the old one let through are judged
-// again by the new one.
+// again by the new one. One that cannot be read is replaced too, since that
+// needs no read. A failure leaves the table that was there, or is an
+// ErrNoTable.
 func (e *Enforcer) Sync(rs *Ruleset) (int, error) {
 	table := cmp.Or(e.Table, TableName)
-	have, err := e.K.Installed()
-	if err != nil {
-		return 0, fmt.Errorf("mesh firewall: read the table %s: %w", table, err)
+	log := e.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	have, readErr := e.K.Installed()
+	if readErr != nil {
+		if rs == nil {
+			return 0, fmt.Errorf("mesh firewall: read the table %s: %w", table, readErr)
+		}
+		have = Unmarked
 	}
 	if rs == nil {
 		if have == "" {
@@ -511,13 +527,19 @@ func (e *Enforcer) Sync(rs *Ruleset) (int, error) {
 		return 0, nil
 	}
 	if err := e.K.Replace(rs, want); err != nil {
-		return 0, fmt.Errorf("mesh firewall: install the table %s (%d rules): %w", table, rs.Count(), err)
+		err = fmt.Errorf("mesh firewall: install the table %s (%d rules): %w", table, rs.Count(), err)
+		if readErr != nil {
+			err = fmt.Errorf("%w (nor could it be read: %w)", err, readErr)
+		}
+		if have == "" || have == Unmarked {
+			err = fmt.Errorf("%w; %w", err, ErrNoTable)
+		}
+		return 0, err
+	}
+	if readErr != nil {
+		log.Warn("mesh firewall: the table could not be read, so it was installed again", "table", table, "err", readErr)
 	}
 	if have != "" {
-		log := e.Log
-		if log == nil {
-			log = slog.New(slog.DiscardHandler)
-		}
 		for _, mesh := range []netip.Prefix{rs.Mesh, rs.Mesh6} {
 			if !mesh.IsValid() {
 				continue

@@ -321,6 +321,15 @@ describe() {
   echo "mesh $mesh is installed here: node ${node:-?} of $(field server), data in $dir, ${ver:-no $BIN}, $service ${active:-unknown}"
 }
 
+# live is true when the instance $1 runs or is about to: a unit waiting for
+# its restart is activating, which `is-active --quiet` does not count.
+live() {
+  case "$(systemctl is-active "$1" 2>/dev/null || true)" in
+    active | activating | reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # interactive is true when there is a terminal to ask on (the script itself
 # arrives on stdin).
 interactive() { (exec </dev/tty) 2>/dev/null; }
@@ -371,13 +380,16 @@ start() {
   echo "started $service"
 }
 
-# join stops the mesh's agent when it runs, joins with the token in the
-# mesh's data dir (--data when given), records where that is and starts the
-# agent. A failed join changes no record and starts again what it stopped.
+# join stops the mesh's agent, one waiting for its restart too, joins with
+# the token in the mesh's data dir (--data when given), records where that is
+# and starts the agent. A failed join changes no record and starts again an
+# agent that ran or was about to.
 join() {
   running=no
-  if [ "$systemd" = yes ] && systemctl is-active --quiet "$service"; then
-    running=yes
+  if [ "$systemd" = yes ]; then
+    if live "$service"; then
+      running=yes
+    fi
     systemctl stop "$service"
   fi
   [ -z "$data" ] || dir="$data"
@@ -430,9 +442,11 @@ locate() {
 # Nothing is deleted when the reset fails.
 remove() {
   if [ "$systemd" = yes ]; then
-    if systemctl is-active --quiet "$service"; then
-      systemctl stop "$service"
-    fi
+    # Stopped whatever is-active says: stop also cancels the restart a unit
+    # waits for, and does nothing to a stopped one. Without the unit
+    # template there may be nothing to stop.
+    systemctl stop "$service" || [ ! -e "$UNIT" ] ||
+      die "stopping $service failed (above): fix that and run this again; nothing was deleted"
     if systemctl is-enabled --quiet "$service" 2>/dev/null; then
       systemctl disable "$service" >/dev/null
     fi
@@ -498,7 +512,7 @@ main() {
     paths
     if [ "$systemd" = no ]; then
       echo "systemd is not running here: restart the agent of $mesh (meshctl agent run --mesh $mesh) to run meshctl $VERSION"
-    elif systemctl is-active --quiet "$service"; then
+    elif live "$service"; then
       systemctl restart "$service"
       echo "restarted $service on meshctl $VERSION"
     else

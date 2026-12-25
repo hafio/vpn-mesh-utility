@@ -44,6 +44,25 @@ func setIPv6(t *testing.T, h *harness, prefix string) (IPv6View, int, proto.Erro
 	return v, code, eb
 }
 
+// seedDual is seed for the reference nodes, joined, in a mesh with
+// MeshCIDR6: each has both mesh addresses and its IPv6 endpoint, and edit
+// changes it before it is stored.
+func (h *harness) seedDual(t *testing.T, edit func(*store.Node), nodes ...testfix.Node) {
+	t.Helper()
+	if err := h.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+		return tx.SetSetting(store.SettingMeshCIDR6, testfix.MeshCIDR6)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out := make([]store.Node, len(nodes))
+	for i, f := range nodes {
+		out[i] = storeNode(f, true)
+		out[i].MeshIP6, out[i].Endpoint6 = f.MeshIP6, f.Endpoint6
+		edit(&out[i])
+	}
+	h.seed(t, out...)
+}
+
 func TestSetIPv6(t *testing.T) {
 	h := newHarness(t)
 	h.seed(t, storeNode(testfix.VPS1, true), storeNode(testfix.VPS2, true), storeNode(testfix.VPS3, true),

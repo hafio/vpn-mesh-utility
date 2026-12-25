@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -42,16 +44,16 @@ func nodeCommands() []command {
 
 // adminFlags registers --data, --json and --mesh and returns the admin
 // client constructor, for the mesh --mesh names (amendment A49).
-func adminFlags(fs *flag.FlagSet) (func() *api.AdminClient, *bool) {
-	client, asJSON := socketFlagsOnly(fs)
+func adminFlags(fs *flag.FlagSet, e *env) (func() *api.AdminClient, *bool) {
+	client, asJSON := socketFlagsOnly(fs, e)
 	mesh := fs.String("mesh", "", "the mesh to work on; needed when the control plane has more than one (meshctl mesh list)")
 	return func() *api.AdminClient { return client().In(*mesh) }, asJSON
 }
 
 // socketFlagsOnly registers --data and --json and returns the admin client
 // constructor.
-func socketFlagsOnly(fs *flag.FlagSet) (func() *api.AdminClient, *bool) {
-	data := fs.String("data", "/data", "the server's data directory (holds admin.sock)")
+func socketFlagsOnly(fs *flag.FlagSet, e *env) (func() *api.AdminClient, *bool) {
+	data := fs.String("data", controlData(e), "the server's data directory (holds admin.sock; default $MESHCTL_DATA, else /data)")
 	asJSON := fs.Bool("json", false, "print the server's answer as JSON")
 	return func() *api.AdminClient { return api.NewAdminClient(filepath.Join(*data, server.AdminSocket)) }, asJSON
 }
@@ -75,7 +77,7 @@ func printJSON(w io.Writer, v any) error {
 }
 
 func setupNodeAdd(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	role := fs.String("role", "", "hub, spoke or phone (required; server, the role's name before amendment A58, is still accepted)")
 	ip := fs.String("ip", "", "fixed mesh IP (default: the lowest free one in the role's block)")
 	endpoint := fs.String("endpoint", "", "hubs: public IPv4:port (default: what the agent detects at join)")
@@ -166,7 +168,7 @@ func printWarnings(w io.Writer, ws []string) {
 }
 
 func setupNodeList(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {
 			return err
@@ -225,7 +227,7 @@ func nodeState(n api.NodeInfo) string {
 // phone's private key, which the server does not keep; the notes go to
 // stderr, so `> phone.conf` saves the profile alone.
 func setupNodePhone(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	exit := fs.String("exit", "", "send all of the phone's traffic through this exit hub (default: only mesh traffic uses the tunnel)")
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
@@ -247,7 +249,7 @@ func setupNodePhone(fs *flag.FlagSet, e *env) action {
 }
 
 func setupNodeShow(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	return func(ctx context.Context, args []string) error {
 		name, err := nodeName(args)
 		if err != nil {
@@ -413,7 +415,7 @@ func keepaliveRow(n api.NodeInfo) string {
 }
 
 func setupNodeSet(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	endpoint := fs.String("endpoint", "", "hubs: public IPv4:port, or "+clearEndpoint+" to clear it")
 	listenPort := fs.Int("listen-port", 0, "hubs: WireGuard UDP port")
 	hub := fs.String("hub", "", "spokes and phones: relay hub, or "+clearHub+" for the default hub")
@@ -498,16 +500,29 @@ func cleared(v, keyword string) *string {
 	return &v
 }
 
-// nodeAction is the shared shape of disable, enable, rm and token.
+// nodeAction is the shared shape of disable, enable, rm and token. rm and
+// token ask first where they cut a node off, or need --yes (amendment A70).
 func nodeAction(verb string) func(fs *flag.FlagSet, e *env) action {
 	return func(fs *flag.FlagSet, e *env) action {
-		client, asJSON := adminFlags(fs)
+		client, asJSON := adminFlags(fs, e)
+		yes := new(bool)
+		switch verb {
+		case "rm":
+			fs.BoolVar(yes, "yes", false, "remove without asking; needed without a terminal")
+		case "token":
+			fs.BoolVar(yes, "yes", false, "do not ask about a node seen in the last 5 minutes; needed for one without a terminal")
+		}
 		return func(ctx context.Context, args []string) error {
 			name, err := nodeName(args)
 			if err != nil {
 				return err
 			}
 			c := client()
+			if !*yes {
+				if err := confirmCut(ctx, e, c, verb, name); err != nil {
+					return err
+				}
+			}
 			call := map[string]func() (api.NodeChange, error){
 				"disable": func() (api.NodeChange, error) { return c.Disable(ctx, name) },
 				"enable":  func() (api.NodeChange, error) { return c.Enable(ctx, name) },
@@ -518,6 +533,64 @@ func nodeAction(verb string) func(fs *flag.FlagSet, e *env) action {
 			return printChange(e.stdout, e.now().Location(), *asJSON, done, call)
 		}
 	}
+}
+
+// confirmCut asks before rm, and before token for a node seen within
+// api.RecentlySeen, as the web UI does (amendments A50, A70). The other
+// verbs cut nothing off for good and pass.
+func confirmCut(ctx context.Context, e *env, c *api.AdminClient, verb, name string) error {
+	switch verb {
+	case "rm":
+		return confirm(ctx, e, "removing "+name+" cuts it off for good: every peer drops it", "Remove "+name+"?")
+	case "token":
+		d, err := c.Show(ctx, name)
+		if err != nil {
+			return err
+		}
+		ago := e.now().Sub(time.Unix(d.Node.LastSeen, 0))
+		if !d.Node.Enrolled || d.Node.LastSeen == 0 || ago >= api.RecentlySeen {
+			return nil
+		}
+		return confirm(ctx, e, fmt.Sprintf("%s was seen %s ago, so it is probably running, and a new token cuts it off at once",
+			name, ago.Round(time.Second)), "Issue one?")
+	}
+	return nil
+}
+
+// confirm asks on the terminal whether to go on, after saying what the
+// command does; anything but y or yes stops it. Without a terminal there is
+// nobody to ask, so the command needs --yes, as uninstall.sh does.
+func confirm(ctx context.Context, e *env, what, question string) error {
+	if !e.terminal() {
+		return usagef("%s; there is no terminal to ask on, so nothing was changed: pass --yes to go ahead", what)
+	}
+	fmt.Fprintf(e.stderr, "%s. %s [y/N] ", what, question)
+	// main catches Ctrl-C and a read takes no context, so wait for either; a
+	// read that is left behind ends with the process.
+	type answer struct {
+		line string
+		err  error
+	}
+	got, in := make(chan answer, 1), e.stdin
+	go func() {
+		line, err := bufio.NewReader(in).ReadString('\n')
+		got <- answer{line, err}
+	}()
+	var a answer
+	select {
+	case <-ctx.Done():
+		fmt.Fprintln(e.stderr)
+		return fmt.Errorf("interrupted, so nothing was changed: %w", ctx.Err())
+	case a = <-got:
+	}
+	if a.err != nil && !errors.Is(a.err, io.EOF) {
+		return fmt.Errorf("read the answer: %w; nothing was changed, pass --yes to skip the question", a.err)
+	}
+	switch strings.ToLower(strings.TrimSpace(a.line)) {
+	case "y", "yes":
+		return nil
+	}
+	return errors.New("not confirmed, so nothing was changed")
 }
 
 func printChange(w io.Writer, loc *time.Location, asJSON bool, done string, call func() (api.NodeChange, error)) error {

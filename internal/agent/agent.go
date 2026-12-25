@@ -1,11 +1,15 @@
 // Package agent is `meshctl agent`: join (spec S6.1) and run (S6.3).
 //
-// Run applies the cached config at boot without asking the server, then
-// follows the server: an SSE stream pushes new versions, a 60 s poll covers a
-// proxy that drops the stream (amendment A16), and a heartbeat every 30 s and
-// after each apply reports status. Applies are serialised by the engine; the
-// sync worker coalesces triggers, so a burst of events costs one fetch. On a
-// server node every pushed change goes through safe apply (safeapply.go).
+// Run applies the cached config at boot without asking the server, and again
+// every few seconds while that fails (startLoop), then follows the server: an
+// SSE stream pushes new versions, a 60 s poll covers a proxy that drops the
+// stream (amendment A16), and a heartbeat every 20 s and after each apply
+// looks after the ways to the hubs, whether or not the server can be
+// reached, and reports status. Applies are serialised by the engine; the
+// sync worker coalesces triggers, so a burst of events costs one fetch. A
+// config that fails to apply is followed at once by the one before it
+// (notApplied); on a server node every pushed change that applied goes
+// through safe apply (safeapply.go).
 // Every 5 minutes the drift check applies the config on the interface again,
 // after the steps that remember the host look again, so a change made
 // underneath the agent (a firewall rule removed, wg0 moved to another zone,
@@ -82,9 +86,13 @@ const (
 	defaultStatus     = 20 * time.Second
 	defaultBackoffMin = time.Second
 	defaultBackoffMax = 60 * time.Second
-	// retryFailed is how long a config that failed to apply is left alone
-	// before the same version is tried again (a newer one is tried at once).
+	// retryFailed is how long a config the server sent that failed to apply
+	// is left alone before the same version is tried again (a newer one is
+	// tried at once).
 	retryFailed = 5 * time.Minute
+	// startRetryMax is the longest wait between two tries of the cached
+	// config that failed to apply at start (startLoop).
+	startRetryMax = 15 * time.Second
 	// controlDialTimeout bounds one plain dial of the control plane, as
 	// http.DefaultTransport does.
 	controlDialTimeout = 30 * time.Second
@@ -155,6 +163,13 @@ type Deps struct {
 	// (amendment A63): internal/agent/probe on the real host, nothing with
 	// Host set.
 	Probe func([]netip.Addr)
+	// ControlDial dials the control plane (amendment A62): by b's way past
+	// the tunnel, or plainly when b is the zero Bypass; nil is a net.Dialer
+	// (controlNetDialer).
+	ControlDial func(ctx context.Context, b relay.Bypass, network, addr string) (net.Conn, error)
+	// ControlLookup resolves the control plane's name before a cached exit
+	// takes the host's DNS; nil asks the host's resolver.
+	ControlLookup func(ctx context.Context, host string) ([]netip.Addr, error)
 
 	PollEvery   time.Duration
 	StatusEvery time.Duration
@@ -239,6 +254,8 @@ type runner struct {
 	log    *slog.Logger
 	// stop ends the run with ErrRefused (serverError).
 	stop context.CancelCauseFunc
+	// control dials the control plane (amendment A62).
+	control *ctrldial.Dialer
 	// backend is the WireGuard backend in use, as reported.
 	backend string
 	// machine and hostname are what a hello says of this host (amendment
@@ -257,6 +274,8 @@ type runner struct {
 	proxyKick    chan struct{}
 	// addrKick says the control plane's addresses changed (amendment A62).
 	addrKick chan struct{}
+	// reportKick has reportLoop send a status report.
+	reportKick chan struct{}
 
 	// cfgMu orders the config transitions -- apply, confirm, rollback -- and
 	// the files that record them.
@@ -275,6 +294,10 @@ type runner struct {
 	families    []string
 	failedHash  string
 	failedAt    time.Time
+	// unapplied is the cached config that failed to apply at start, until
+	// one applies, and unappliedErr why it last did (startLoop).
+	unapplied    *proto.NodeConfig
+	unappliedErr string
 	// controlVersion is the control plane's build, as its last answer to a
 	// heartbeat gave it (amendment A61).
 	controlVersion string
@@ -397,18 +420,18 @@ func Run(ctx context.Context, d Deps) error {
 		d.Transport = through(control)
 	}
 	cl, err := client.New(client.Options{Server: enr.Server, NodeID: enr.NodeID, Key: keys.Identity, ConfigKey: pinned.Key, Slot: slot,
-		Version: d.Version, Now: d.Now, Transport: d.Transport, Session: carry, Keep: keep})
+		Version: d.Version, Now: d.Now, Transport: d.Transport, Wrap: control.Watch, Session: carry, Keep: keep})
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	r := &runner{
-		d: d, dir: dir, enr: enr, pinned: pinned, cl: cl, backend: backend, stop: stop,
+		d: d, dir: dir, enr: enr, pinned: pinned, cl: cl, backend: backend, stop: stop, control: control,
 		machine: hostid.Presented(machine), hostname: hostname(), hostLocal: hostid.Local(machine),
 		log:      d.Log.With("node", enr.Name),
 		syncKick: make(chan struct{}, 1), statusKick: make(chan struct{}, 1), proxyKick: make(chan struct{}, 1),
-		meshKick: make(chan struct{}, 1), namesKick: make(chan struct{}, 1), scheduleKick: make(chan struct{}, 1),
+		meshKick: make(chan struct{}, 1), namesKick: make(chan struct{}, 1), scheduleKick: make(chan struct{}, 1), reportKick: make(chan struct{}, 1),
 		addrKick: addrKick,
 		engine:   d.engine(host, slot, wg.Key(keys.WG), control.Addrs),
 	}
@@ -449,10 +472,7 @@ func Run(ctx context.Context, d Deps) error {
 	r.recoverPending(cfg)
 	switch {
 	case cfg != nil && here && hasSession:
-		if cfg.Exit != nil && cfg.Exit.Via != "" {
-			control.Learn(ctx) // before the exit takes the host's DNS too
-		}
-		r.apply(ctx, *cfg, proto.SignedBody{}, "cache")
+		r.applyCached(ctx, *cfg)
 	case cfg != nil:
 		r.log.Warn("not applying the cached config: this data dir did not last run on this machine; it waits for the control plane")
 	}
@@ -481,7 +501,7 @@ func Run(ctx context.Context, d Deps) error {
 	r.log.Info("meshctl agent running", "server", enr.Server, "node_id", enr.NodeID, "version", d.Version, "wg_backend", backend)
 
 	for _, loop := range []func(context.Context){r.sessionLoop, r.syncLoop, r.eventsLoop, r.pollLoop, r.statusLoop, r.safeLoop, r.reassertLoop,
-		r.meshLoop, r.namesLoop, r.scheduleLoop, r.proxyLoop, r.addrLoop} {
+		r.meshLoop, r.namesLoop, r.scheduleLoop, r.proxyLoop, r.addrLoop, r.reportLoop, r.startLoop} {
 		loops.Add(1)
 		go func() {
 			defer loops.Done()
@@ -621,7 +641,7 @@ func (r *runner) teardown() {
 	ctx, cancel := context.WithTimeout(context.Background(), teardownWait)
 	defer cancel()
 	r.mu.Lock()
-	cfg := r.applied
+	cfg := cmp.Or(r.applied, r.unapplied) // an earlier run may have applied the cached one
 	r.mu.Unlock()
 	n, err := r.engine.Teardown(ctx, cfg)
 	if err != nil {
@@ -713,7 +733,9 @@ func (d *Deps) engine(host wg.Host, slot proto.Slot, key wg.Key, server func() [
 // Linux; on Windows the engine routes its addresses past the tunnel. It
 // finds the control plane without DNS, which exit mode sends through the
 // tunnel too, at the addresses the data dir remembers; changed is called
-// when those change, from within a dial, so it must not wait for one.
+// when those change, from within a request, so it must not wait for one.
+// Only an address that TLS has proved the control plane's is remembered,
+// which the transport's requests tell it (ctrldial.Dialer.Watch).
 func (d *Deps) controlDialer(dir *state.Dir, enr state.Enrollment, changed func()) (*ctrldial.Dialer, error) {
 	u, err := url.Parse(enr.Server)
 	if err != nil {
@@ -723,18 +745,44 @@ func (d *Deps) controlDialer(dir *state.Dir, enr state.Enrollment, changed func(
 	if err != nil {
 		d.Log.Warn("ignoring the control plane's remembered addresses", "err", err)
 	}
-	plain := (&net.Dialer{Timeout: controlDialTimeout}).DialContext
-	dial := plain
-	if enr.Role == proto.RoleSpoke {
-		dial = relay.Bypass{Mark: proto.FwMark}.Dialer().DialContext
+	seam := d.ControlDial
+	if seam == nil {
+		seam = func(ctx context.Context, b relay.Bypass, network, addr string) (net.Conn, error) {
+			return controlNetDialer(b).DialContext(ctx, network, addr)
+		}
 	}
-	return ctrldial.New(ctrldial.Options{Host: u.Hostname(), Dial: dial, Plain: plain, Known: known, Log: d.Log,
+	by := func(b relay.Bypass) func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return seam(ctx, b, network, addr)
+		}
+	}
+	return ctrldial.New(ctrldial.Options{Host: u.Hostname(), Dial: by(controlBypass(enr.Role)), Plain: by(relay.Bypass{}),
+		Lookup: d.ControlLookup, Known: known, Log: d.Log,
 		Keep: func(addrs []netip.Addr) {
 			if err := dir.SaveServerAddrs(u.Hostname(), addrs); err != nil {
 				d.Log.Warn("the control plane's addresses were not saved; a restart needs DNS to find it", "err", err)
 			}
 			changed()
 		}}), nil
+}
+
+// controlBypass is how a node of role dials the control plane (amendment
+// A62): a spoke's connections are marked as the agent's own WireGuard is, so
+// exit mode's rules let them past; a hub has no exit and dials plainly.
+func controlBypass(role proto.Role) relay.Bypass {
+	if role != proto.RoleSpoke {
+		return relay.Bypass{}
+	}
+	return relay.Bypass{Mark: proto.FwMark}
+}
+
+// controlNetDialer is the host's dialer of the control plane by b's way, or
+// plainly when b is the zero Bypass.
+func controlNetDialer(b relay.Bypass) *net.Dialer {
+	if b.Mark == 0 {
+		return &net.Dialer{Timeout: controlDialTimeout}
+	}
+	return b.Dialer()
 }
 
 // addrLoop applies the config again when the control plane's addresses
@@ -904,11 +952,49 @@ func (r *runner) syncLoop(ctx context.Context) {
 	}
 }
 
+// applyCached applies the config the data dir has cached, at start and when
+// that failed (startLoop). A config with an exit has the control plane looked
+// up first, when no address of it is remembered, before the exit takes the
+// host's DNS too (amendment A62).
+func (r *runner) applyCached(ctx context.Context, cfg proto.NodeConfig) {
+	if cfg.Exit != nil && cfg.Exit.Via != "" {
+		r.control.Learn(ctx)
+	}
+	r.apply(ctx, cfg, proto.SignedBody{}, "cache")
+}
+
+// startLoop applies the cached config that failed to apply at start again
+// until it, or one from the server, applies (amendment A66): an agent may
+// start before its host is ready, as a laptop's service does before the Wi-Fi
+// has a default route for exit mode, and the drift check puts back only what
+// was applied. The first try comes after BackoffMin, each later one after
+// twice as long, up to startRetryMax. The server's copy of the same config,
+// which says the network is back, does not wait for the next one.
+func (r *runner) startLoop(ctx context.Context) {
+	wait := r.d.BackoffMin
+	for {
+		r.mu.Lock()
+		cfg := r.unapplied
+		r.mu.Unlock()
+		if cfg == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		r.applyCached(ctx, *cfg)
+		wait = min(2*wait, r.d.BackoffMax, startRetryMax)
+	}
+}
+
 // apply runs the engine and records the outcome; signed is cfg as the
-// control plane signed it, what the cache keeps. A config that failed is not
-// retried until a newer one arrives or retryFailed passes, so a bad config
-// does not loop; one safe apply rolled back is not retried at all until the
-// server's config differs (amendment A15).
+// control plane signed it, what the cache keeps. A config the server sent
+// that failed is not retried until a newer one arrives or retryFailed passes,
+// so a bad config does not loop; the cached one (source "cache") is, by
+// startLoop, and only while no config is applied. One safe apply rolled back
+// is not retried at all until the server's config differs (amendment A15).
 func (r *runner) apply(ctx context.Context, cfg proto.NodeConfig, signed proto.SignedBody, source string) {
 	r.cfgMu.Lock()
 	defer r.cfgMu.Unlock()
@@ -917,28 +1003,30 @@ func (r *runner) apply(ctx context.Context, cfg proto.NodeConfig, signed proto.S
 		r.log.Error("cannot hash config", "err", err)
 		return
 	}
+	cached := source == "cache"
 	r.mu.Lock()
-	failed := hash == r.failedHash && r.d.Now().Sub(r.failedAt) < retryFailed
+	overtaken := cached && r.applied != nil
+	failed := !cached && hash == r.failedHash && r.d.Now().Sub(r.failedAt) < retryFailed
 	rejected := hash == r.rejectedHash
 	r.mu.Unlock()
+	if overtaken {
+		return // one from the server applied while startLoop waited
+	}
 	if failed || rejected {
 		r.log.Debug("not applying a config that failed or was rolled back", "version", cfg.Version, "rolled_back", rejected)
 		return
 	}
 	res, err := r.engine.Apply(ctx, cfg)
-	r.mu.Lock()
 	if err != nil {
-		r.failedHash, r.failedAt = hash, r.d.Now()
-		r.errs = []string{err.Error()}
-		r.mu.Unlock()
-		r.log.Error("config not applied; the previous one stays in place", "version", cfg.Version, "source", source, "err", err)
-		kick(r.statusKick)
+		r.notApplied(ctx, cfg, hash, source, err)
 		return
 	}
+	r.mu.Lock()
 	prev, prevHash := r.applied, r.appliedHash
 	c := cfg
 	r.applied, r.appliedHash, r.appliedAt = &c, res.Hash, r.d.Now()
 	r.failedHash, r.degraded, r.errs, r.dnsState, r.families = "", res.Degraded, res.Errors, res.DNS, res.Families
+	r.unapplied, r.unappliedErr = nil, ""
 	r.setPolicyNext(res.PolicyNext)
 	if source == "server" {
 		r.rejectedHash = "" // the server moved on from the rejected config
@@ -974,6 +1062,63 @@ func (r *runner) apply(ctx context.Context, cfg proto.NodeConfig, signed proto.S
 	r.log.Info("config applied", "version", cfg.Version, "source", source, "changes", res.Changes, "degraded", res.Degraded,
 		"awaiting_confirmation", pending)
 	kick(r.statusKick)
+}
+
+// notApplied records that cfg failed to apply with err, and puts the config
+// before it back at once: the steps before the failing one have changed the
+// host already, and neither safe apply, which only a config that applied
+// arms, nor the drift check, minutes away, undoes them now (amendment A66).
+// A config that failed validation touched nothing. The cached config has none
+// before it: startLoop tries it again, and the same failure is recorded and
+// logged once. The caller holds cfgMu.
+func (r *runner) notApplied(ctx context.Context, cfg proto.NodeConfig, hash, source string, err error) {
+	log := r.log.With("version", cfg.Version, "source", source, "err", err)
+	cached := source == "cache"
+	r.mu.Lock()
+	prev := r.applied
+	if cached {
+		again := r.unapplied != nil && r.unappliedErr == err.Error()
+		r.unapplied, r.unappliedErr = &cfg, err.Error()
+		if again {
+			r.mu.Unlock()
+			log.Debug("the cached config still does not apply; it is tried again")
+			return
+		}
+	} else {
+		r.failedHash, r.failedAt = hash, r.d.Now()
+	}
+	r.errs = []string{err.Error()}
+	r.mu.Unlock()
+	defer kick(r.statusKick)
+	step, _ := apply.IsStepError(err)
+	switch {
+	case cached:
+		log.Error("cached config not applied, and there is no previous one to put back; it is tried again every few seconds " +
+			"until it, or one from the control plane, applies")
+		return
+	case prev == nil:
+		log.Error("config not applied, and there is no previous one to put back")
+		return
+	case step == apply.StepValidate:
+		log.Error("config not applied; the previous one stays in place", "previous", prev.Version)
+		return
+	}
+	res, backErr := r.engine.Apply(ctx, *prev)
+	r.mu.Lock()
+	if backErr != nil {
+		r.errs = append(r.errs, fmt.Sprintf("putting v%d back failed: %v", prev.Version, backErr))
+	} else {
+		r.degraded, r.dnsState, r.families = res.Degraded, res.DNS, res.Families
+		r.errs = append(r.errs, res.Errors...)
+		r.setPolicyNext(res.PolicyNext)
+	}
+	r.mu.Unlock()
+	if backErr != nil {
+		log.Error("config not applied, and the previous one could not be put back; the drift check tries again", "previous", prev.Version,
+			"previous_err", backErr)
+		return
+	}
+	log.Error("config not applied; the previous one is back in place", "previous", prev.Version, "changes", res.Changes)
 }
 
 // recoverPending handles a config safe apply was still waiting on when the
@@ -1062,18 +1207,20 @@ func (r *runner) safeLoop(ctx context.Context) {
 	}
 }
 
-// rollBack puts the last confirmed config back. The caller holds cfgMu.
+// rollBack puts the last confirmed config back; when that fails, it is what
+// the drift check tries again, not the rejected one. The caller holds cfgMu.
 func (r *runner) rollBack(ctx context.Context, p pendingApply) {
 	reason := fmt.Sprintf("no answer from the server within %s of applying v%d", r.d.ConfirmWindow, p.cfg.Version)
-	res, err := r.engine.Apply(ctx, p.prev)
+	prev := p.prev
+	prevHash, _ := prev.Hash() // it was applied, so it hashes
+	res, err := r.engine.Apply(ctx, prev)
 	r.mu.Lock()
+	r.applied, r.appliedHash, r.appliedAt = &prev, prevHash, r.d.Now()
 	r.rejectedHash = p.hash
 	r.rollback = &proto.Rollback{From: p.cfg.Version, To: p.prev.Version, Reason: reason}
 	if err != nil {
 		r.errs = []string{fmt.Sprintf("safe apply: rolling back to v%d failed: %v", p.prev.Version, err)}
 	} else {
-		prev := p.prev
-		r.applied, r.appliedHash, r.appliedAt = &prev, res.Hash, r.d.Now()
 		r.degraded, r.errs, r.dnsState, r.families = res.Degraded, res.Errors, res.DNS, res.Families
 		r.setPolicyNext(res.PolicyNext)
 	}
@@ -1082,7 +1229,7 @@ func (r *runner) rollBack(ctx context.Context, p pendingApply) {
 		r.log.Warn("could not remove the pending config", "err", cerr)
 	}
 	if err != nil {
-		r.log.Error("safe apply: the rollback failed too; check the interface by hand", "from", p.cfg.Version, "to", p.prev.Version, "err", err)
+		r.log.Error("safe apply: the rollback failed too; the drift check tries again", "from", p.cfg.Version, "to", p.prev.Version, "err", err)
 	} else {
 		r.log.Error("safe apply: rolled back", "from", p.cfg.Version, "to", p.prev.Version, "reason", reason)
 	}
@@ -1384,6 +1531,9 @@ func (r *runner) pollLoop(ctx context.Context) {
 	}
 }
 
+// statusLoop is the heartbeat: it looks after the ways to the hubs, then has
+// reportLoop report, so that a control plane that cannot be reached, or is
+// slow to answer, holds up only the report.
 func (r *runner) statusLoop(ctx context.Context) {
 	every := r.d.StatusEvery
 	t := time.NewTicker(every)
@@ -1405,6 +1555,23 @@ func (r *runner) statusLoop(ctx context.Context) {
 		// amendments A57, A59), at every heartbeat, whether the server
 		// answers or not; the same call samples what each peer sent.
 		r.failover()
+		kick(r.reportKick)
+	}
+}
+
+// reportLoop sends the heartbeat's status report. Without a session there is
+// nobody to take one, so none is sent: the hello that gets a session kicks
+// the heartbeat.
+func (r *runner) reportLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.reportKick:
+		}
+		if !r.cl.HasSession() {
+			continue
+		}
 		sentAt := r.d.Now()
 		rep := r.report()
 		resp, err := r.cl.Status(ctx, rep)

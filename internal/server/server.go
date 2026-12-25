@@ -159,7 +159,7 @@ func Run(ctx context.Context, c Config) error {
 	}
 	// The issuer names the mesh in authenticator apps; no ':' (it separates
 	// issuer and account in the otpauth label).
-	users := auth.New(auth.Config{DB: st, Sealer: sealer, Now: c.Now, Issuer: "meshctl " + hostOf(origin)})
+	users := auth.New(auth.Config{DB: st, Sealer: sealer, Now: c.Now, Issuer: "meshctl " + hostOf(origin), Log: c.Log})
 	// No admin yet: the setup page takes the code logged here (amendment
 	// A52), the one secret the control plane logs; it dies with the first
 	// admin and at the next start.

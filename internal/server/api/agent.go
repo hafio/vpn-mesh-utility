@@ -457,7 +457,7 @@ func (a *api) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rep proto.StatusReport
-	if err := decodeJSON(body, &rep); err != nil {
+	if err := decodeSigned(body, &rep); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -466,14 +466,16 @@ func (a *api) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The families the host can use change the plan (M8), so a new set goes
-	// through the reconciler; the heartbeat itself does not.
+	// through the reconciler; the heartbeat itself does not, and is recorded
+	// also when the mesh refuses the change (its plan has errors): the node
+	// is alive all the same, and its next heartbeat tries the change again.
 	if fams := hostFamilies(rep.Families); fams != node.HostFamilies {
 		actor := "node:" + strconv.FormatInt(node.ID, 10)
 		ch := Change{Mesh: node.MeshID, Actor: actor, Action: "node.families", Target: node.Name, Detail: map[string]any{"families": fams}}
 		set := func(tx *store.MeshTx, _ *Change) error { return tx.SetHostFamilies(node.ID, fams) }
 		if _, err := a.Reconciler.Apply(r.Context(), ch, set); err != nil {
-			a.fail(w, r, err)
-			return
+			a.Log.Error("a node's address families were not stored; its next heartbeat tries again",
+				"node", node.Name, "node_id", node.ID, "families", fams, "err", err)
 		}
 	}
 	detail, err := json.Marshal(statusDetail{Errors: rep.Errors, Degraded: rep.Degraded, Rollback: rep.Rollback, DNS: rep.DNS})
@@ -560,7 +562,7 @@ func (a *api) prefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.PrefsRequest
-	if err := decodeJSON(body, &req); err != nil {
+	if err := decodeSigned(body, &req); err != nil {
 		a.fail(w, r, err)
 		return
 	}

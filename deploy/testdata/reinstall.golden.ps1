@@ -129,9 +129,30 @@ function Get-Download {
     $tmp
 }
 
+# Get-RunningAgents names the agent services that run now. A script takes
+# them before it stops any, for Restore-Agents.
+function Get-RunningAgents {
+    Get-Service -Name 'meshctl-agent-*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name }
+}
+
+# Restore-Agents starts each of the services $names that does not run. A
+# script calls it in a finally, after a failure too, so one that does not
+# start is reported and the others still start.
+function Restore-Agents($names) {
+    foreach ($service in @($names)) {
+        try {
+            $svc = Get-Service -Name $service -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -ne 'Running') { Start-Service -Name $service }
+        } catch {
+            Write-Warning "the $service service did not start again ($($_.Exception.Message)): fix that, then run Start-Service $service"
+        }
+    }
+}
+
 # Install-Binary puts the checked download $tmp in Program Files. Every
 # mesh's service runs that one binary, so the ones that run stop while it is
-# replaced; it returns them, for the caller to start again.
+# replaced; the caller's Restore-Agents starts them again.
 function Install-Binary([string]$tmp) {
     if ((Test-Path -LiteralPath $Exe) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $Exe).Hash.ToLowerInvariant() -eq $Sha256) {
         Write-Host "meshctl $Version is in $Exe already"
@@ -143,18 +164,15 @@ function Install-Binary([string]$tmp) {
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Copy-Item -Force -LiteralPath $tmp -Destination $Exe
     } catch {
-        $running | Start-Service -ErrorAction Continue
-        Fail "installing $Exe failed ($($_.Exception.Message)); the services this stopped run again"
+        Fail "installing $Exe failed ($($_.Exception.Message)): close whatever holds it open and run this again"
     }
     Write-Host "installed meshctl $Version to $Exe"
-    $running
 }
 
 # Join-Mesh joins the mesh with the token. The join needs the mesh's data dir
-# to itself, so its service stops first; a failed join starts again what was
-# stopped, here and by Install-Binary ($stopped), and says so with $gone
-# added.
-function Join-Mesh([string]$mesh, [string]$token, [string]$name, $stopped, [string]$gone) {
+# to itself, so its service stops first; the caller's Restore-Agents starts
+# it again after a failed join, which says so with $gone added.
+function Join-Mesh([string]$mesh, [string]$token, [string]$name, [string]$gone) {
     $own = @(Get-Service -Name "meshctl-agent-$mesh" -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' })
     $own | Stop-Service -Force
     $join = @('agent', 'join', '--server', $Origin, '--mesh', $mesh)
@@ -169,7 +187,6 @@ function Join-Mesh([string]$mesh, [string]$token, [string]$name, $stopped, [stri
         Remove-Item -ErrorAction SilentlyContinue -Path Env:MESHCTL_TOKEN
     }
     if ($code -ne 0) {
-        (@($stopped) + $own) | Start-Service -ErrorAction Continue
         Fail "meshctl agent join failed (exit $code)$gone"
     }
 }
@@ -272,38 +289,47 @@ if (-not $action) {
 }
 
 $service = "meshctl-agent-$mesh"
+# Taken before anything stops them: whatever ran and does not at the end
+# starts again, however the script ends.
+$running = @(Get-RunningAgents)
 if ($action -ceq 'reinstall') {
     if ($token -or $name) { Write-Host 'MESHCTL_TOKEN and MESHCTL_NAME are not used: reinstall keeps the node joined as it is' }
     $tmp = Get-Download
     try {
-        $stopped = @(Install-Binary $tmp)
+        Install-Binary $tmp
+        Register-Agent $mesh
     } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
+        Restore-Agents $running
     }
-    Register-Agent $mesh
 } elseif ($action -ceq 'rejoin') {
     if (-not $token) { $token = Read-Token $mesh }
     $tmp = Get-Download
     try {
-        $stopped = @(Install-Binary $tmp)
+        Install-Binary $tmp
+        Join-Mesh $mesh $token $name ''
+        Register-Agent $mesh
     } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
+        Restore-Agents $running
     }
-    Join-Mesh $mesh $token $name $stopped ''
-    Register-Agent $mesh
 } else {
     if (-not $token) { $token = Read-Token $mesh }
     $tmp = Get-Download
+    $restore = $running
     try {
         # The service stays registered: Register-Agent updates it after the
-        # join.
+        # join. Until that join, the mesh has no data to run on, so its
+        # service is not started again.
         Remove-Agent $mesh $true
-        $stopped = @(Install-Binary $tmp)
+        $restore = @($running | Where-Object { $_ -ne $service })
+        Install-Binary $tmp
+        Join-Mesh $mesh $token $name '; the earlier data is gone already: with a new token, run install.ps1'
+        $restore = $running
+        Register-Agent $mesh
     } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $tmp
+        Restore-Agents $restore
     }
-    Join-Mesh $mesh $token $name $stopped '; the earlier data is gone already: with a new token, run install.ps1'
-    Register-Agent $mesh
 }
-$stopped | Where-Object { $_.Name -ne $service } | Start-Service
 }

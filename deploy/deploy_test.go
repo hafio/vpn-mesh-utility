@@ -533,6 +533,156 @@ func TestPS1ScriptsKeepToTheirBlock(t *testing.T) {
 	}
 }
 
+// Install-Binary stops every agent on the PC, so each Windows script that
+// runs it has taken the running ones before, and starts them again in the
+// finally of the try it runs in, whatever failed (Restore-Agents).
+// update.ps1 goes on to the next mesh when one fails and fails at the end;
+// reinstall.ps1's fresh does not start the mesh whose data it deleted until
+// that mesh has joined again.
+func TestPS1ScriptsStartWhatTheyStopped(t *testing.T) {
+	restored := regexp.MustCompile(`^[^}]*Restore-Agents \$(running|restore)\n`)
+	installs := map[string]int{}
+	for _, s := range ps1Scripts {
+		parts := strings.Split(s.tmpl, "Install-Binary $tmp\n")
+		installs[s.name] = len(parts) - 1
+		for i := 1; i < len(parts); i++ {
+			before := parts[i-1]
+			if !strings.Contains(strings.Join(parts[:i], ""), "\n$running = @(Get-RunningAgents)\n") {
+				t.Errorf("%s: install %d stops services it has not listed", s.name, i)
+			}
+			if strings.LastIndex(before, "try {") <= strings.LastIndex(before, "} finally {") {
+				t.Errorf("%s: install %d is not in a try", s.name, i)
+			}
+			// The first finally after the install is its try's.
+			if _, finally, _ := strings.Cut(parts[i], "} finally {\n"); !restored.MatchString(finally) {
+				t.Errorf("%s: install %d does not start the stopped services again in its finally", s.name, i)
+			}
+		}
+		if strings.Contains(s.tmpl, "Start-Service") {
+			t.Errorf("%s starts a service itself; Restore-Agents does, in a finally", s.name)
+		}
+	}
+	if want := map[string]int{"install.ps1": 1, "reinstall.ps1": 3, "uninstall.ps1": 0, "update.ps1": 1}; !reflect.DeepEqual(installs, want) {
+		t.Errorf("Install-Binary calls = %v, want %v", installs, want)
+	}
+	for _, c := range []struct{ name, tmpl, want string }{
+		{"update.ps1 goes on after a mesh that fails", updatePS1Template, "        } catch {\n            Write-Warning \"mesh ${mesh}: $($_.Exception.Message)\"\n            $failed += $mesh\n"},
+		{"update.ps1 fails at the end", updatePS1Template, "\nif ($failed) {\n    Fail \"updating the service failed for mesh $($failed -join ', ')"},
+		{"fresh leaves a mesh without data stopped", reinstallPS1Template, "Remove-Agent $mesh $true\n        $restore = @($running | Where-Object { $_ -ne $service })\n"},
+		{"fresh starts it once joined", reinstallPS1Template, "run install.ps1'\n        $restore = $running\n        Register-Agent $mesh\n"},
+		{"one service that does not start leaves the others to", libPS1Template, "    foreach ($service in @($names)) {\n        try {\n"},
+	} {
+		if !strings.Contains(c.tmpl, c.want) {
+			t.Errorf("%s: the script lacks %q", c.name, c.want)
+		}
+	}
+}
+
+// shellFunc is the function name of the Linux scripts' shared part, as
+// written.
+func shellFunc(t *testing.T, name string) string {
+	t.Helper()
+	start := strings.Index(libTemplate, "\n"+name+"() {\n")
+	if start < 0 {
+		t.Fatalf("lib.sh.tmpl has no function %s", name)
+	}
+	end := strings.Index(libTemplate[start:], "\n}\n")
+	if end < 0 {
+		t.Fatalf("lib.sh.tmpl does not end the function %s", name)
+	}
+	return libTemplate[start+1 : start+end+3]
+}
+
+// runShell runs script, functions of the Linux scripts with stand-ins for
+// what they call, with env added.
+func runShell(t *testing.T, script string, env ...string) (string, error) {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh on this runner")
+	}
+	cmd := exec.Command(sh)
+	cmd.Stdin = strings.NewReader(script)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// A unit waiting for its restart is activating, which `is-active --quiet`
+// does not count: the scripts that join or update take it for one that runs.
+func TestScriptsCountAUnitWaitingToRestart(t *testing.T) {
+	script := "set -eu\nsystemctl() { echo \"$STATE\"; return 3; }\n" + shellFunc(t, "live") +
+		"if live meshctl-agent@lab.service; then echo yes; else echo no; fi\n"
+	for state, want := range map[string]string{"active": "yes", "activating": "yes", "reloading": "yes",
+		"inactive": "no", "failed": "no", "": "no"} {
+		if out, err := runShell(t, script, "STATE="+state); err != nil || out != want+"\n" {
+			t.Errorf("a unit that is %q = %q, %v; want %s", state, out, err, want)
+		}
+	}
+	if !strings.Contains(shellFunc(t, "join"), "    if live \"$service\"; then\n      running=yes\n    fi\n    systemctl stop \"$service\"\n") {
+		t.Error("join must stop the instance whatever its state, and start it again after a failure when it was live")
+	}
+	if !strings.Contains(updateTemplate, "elif live \"$service\"; then\n      systemctl restart \"$service\"\n") {
+		t.Error("update.sh must restart an instance that waits for its restart")
+	}
+}
+
+// remove stops the instance whatever is-active says, which cancels a restart
+// it waits for, before anything is deleted; a stop that fails deletes
+// nothing, unless there is no unit template and so maybe nothing to stop.
+func TestUninstallStopsAUnitWaitingToRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Linux scripts take Linux paths")
+	}
+	script := `set -eu
+SCRIPT=uninstall.sh
+systemctl() {
+  echo "$*" >>"$T/calls"
+  case "$1" in
+    is-active) echo activating; return 3 ;;
+    is-enabled) return 1 ;;
+    stop) return "$STOP" ;;
+  esac
+}
+` + shellFunc(t, "die") + shellFunc(t, "remove") + `systemd=yes mesh=lab service=meshctl-agent@lab.service
+UNIT="$T/unit" record="$T/record" dropins="$T/dropins" target="$T/data"
+remove
+`
+	for _, c := range []struct {
+		name, stop    string
+		unit, removed bool
+	}{
+		{"waiting for its restart", "0", true, true},
+		{"a stop that fails", "1", true, false},
+		{"no unit template", "5", false, true},
+	} {
+		dir := t.TempDir()
+		lock := filepath.Join(dir, "data", "agent.lock")
+		if err := os.Mkdir(filepath.Dir(lock), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if c.unit {
+			if err := os.WriteFile(filepath.Join(dir, "unit"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := runShell(t, script, "T="+dir, "STOP="+c.stop)
+		if calls := string(mustRead(t, filepath.Join(dir, "calls"))); !strings.HasPrefix(calls, "stop meshctl-agent@lab.service\n") {
+			t.Errorf("%s: systemctl calls %q, want the stop first", c.name, calls)
+		}
+		_, statErr := os.Stat(lock)
+		if removed := os.IsNotExist(statErr); removed != c.removed || (err == nil) != c.removed {
+			t.Errorf("%s: removed = %v, err = %v, want removed %v\n%s", c.name, removed, err, c.removed, out)
+		}
+		if !c.removed && !strings.Contains(out, "nothing was deleted") {
+			t.Errorf("%s: %q does not say that nothing was deleted", c.name, out)
+		}
+	}
+}
+
 // Each Windows script refuses a bad MESHCTL_MESH, and a value outside the
 // fixed set a variable takes, before its elevation check (amendment A55), so
 // before it downloads, joins or deletes anything. It runs as the docs say,

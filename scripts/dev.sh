@@ -65,9 +65,11 @@ fi
 # Keep captured logs clean: no color, no progress spinners from tools.
 export NO_COLOR=1
 
-# The previous coverage total is the floor (S5). Read it before any task runs,
-# because `cov` truncates its own log when it starts.
-PREV_COV="$(awk '/^total:/{v=$NF} END{print v}' "${LOG_DIR}/cov.log" 2>/dev/null || true)"
+# The coverage floor (S5). Read it before any task runs, because `cov` truncates
+# its own log when it starts. It is the last `floor:` line, inherited or
+# recorded, so a failed run passes it on; a log without one (written before
+# those lines) gives its `total:` line.
+PREV_COV="$(awk '/^floor: [0-9.]+% \((inherited|recorded)\)/{f=$2} /^total:/{t=$NF} END{print (f != "" ? f : t)}' "${LOG_DIR}/cov.log" 2>/dev/null || true)"
 
 # --- pretty helpers (console; inside a task a plain copy goes to its log) -----
 if [[ -t 1 ]]; then
@@ -141,17 +143,25 @@ build_image() {
 
 # trivy natively when it is on PATH, otherwise the container. --pull=always
 # matters more than the tag: without it docker reuses whatever :latest resolved
-# to months ago -- unpinned AND stale. The docker.sock mount lets the
-# containerised trivy see the image just built locally.
+# to months ago -- unpinned AND stale. The floating container never gets the
+# docker socket: the image just built is saved to a file in a temp dir, which is
+# mounted read-only (Z: readable under SELinux) and removed on every exit path.
 trivy_image() {
   if command -v trivy >/dev/null 2>&1; then
     cap trivy image --quiet --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$1"
-  else
-    cap docker run --rm --pull=always -e NO_COLOR=1 \
-      -v /var/run/docker.sock:/var/run/docker.sock \
-      aquasec/trivy:latest image --quiet --exit-code 1 \
-      --severity HIGH,CRITICAL --ignore-unfixed "$1"
+    return
   fi
+  # A subshell, so the traps end with it.
+  (
+    dir="$(mktemp -d)" || { warn "mktemp -d failed; set TMPDIR to a writable directory"; exit 1; }
+    trap 'rm -rf "${dir}"' EXIT
+    trap 'exit 130' INT TERM
+    cap docker save -o "${dir}/image.tar" "$1" || exit $?
+    cap docker run --rm --pull=always -e NO_COLOR=1 \
+      -v "${dir}:/scan:ro,Z" \
+      aquasec/trivy:latest image --input /scan/image.tar --quiet --exit-code 1 \
+      --severity HIGH,CRITICAL --ignore-unfixed
+  )
 }
 
 # --- tasks --------------------------------------------------------------------
@@ -171,8 +181,9 @@ build_one() {
     tags="wintun"
   fi
   step "  ${os}/${arch} -> ${out}"
+  # -tags only when there is one, as dev.ps1 (5.1 drops an empty argument).
   CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" \
-    cap go build -trimpath -tags "${tags}" -ldflags "-s -w -X main.version=${VERSION}" -o "${out}" ./cmd/meshctl
+    cap go build -trimpath ${tags:+-tags "${tags}"} -ldflags "-s -w -X main.version=${VERSION}" -o "${out}" ./cmd/meshctl
 }
 
 # CI sets TARGET_OS/TARGET_ARCH (from the BUILD_TARGETS repo variable); unset
@@ -219,6 +230,8 @@ TEST_TIMEOUT="3m"
 task_test() { cap go test "${RACE_FLAG[@]}" -count=1 -timeout="${TEST_TIMEOUT}" ./...; }
 
 task_cov() {
+  # First, so a run that fails or is interrupted still leaves the floor behind.
+  if [[ -n "${PREV_COV}" ]]; then note "floor: ${PREV_COV} (inherited)"; fi
   mkdir -p "${COV_DIR}"
   local prof="${COV_DIR}/coverage.out" html="${COV_DIR}/coverage.html"
   # -count=1 forces a real run so a cached result cannot report a stale total.
@@ -231,11 +244,14 @@ task_cov() {
   local now_pct="${total##*[[:space:]]}"
   if [[ -z "${PREV_COV}" ]]; then
     note "coverage floor: no previous total in logs/cov.log; this run is the baseline"
+    note "floor: ${now_pct} (recorded)"
   elif awk -v a="${now_pct%\%}" -v b="${PREV_COV%\%}" 'BEGIN{exit !(a+0 < b+0)}'; then
     warn "coverage DROPPED: ${PREV_COV} -> ${now_pct}; add tests or state in the change why it moved (S5)"
+    warn "the floor stays ${PREV_COV}; to accept the drop, delete scripts/logs/cov.log"
     note "coverage floor: previous ${PREV_COV}, now ${now_pct} (DROPPED)"
   else
     note "coverage floor: previous ${PREV_COV}, now ${now_pct}"
+    note "floor: ${now_pct} (recorded)"
   fi
   ok "coverage -> ${html}  (${now_pct})"
 }
@@ -348,7 +364,7 @@ Tasks:
   vet      go vet (host + cross OS), staticcheck (host), gofmt -l
   test     go test ${RACE_FLAG[*]:-} -count=1 ./...
   cov      coverage profile -> coverage/coverage.html + printed total, compared
-           with the previous total in logs/cov.log (the floor)
+           with the floor in logs/cov.log (a failed or lower run keeps it)
   scan     govulncheck (fatal on a fixable called vulnerability; no released
            fix warns) + trivy over a freshly built image
   image    docker build -> ${IMAGE_REPO}:<version>

@@ -13,7 +13,7 @@ import (
 // IPv6 an address, off takes them away.
 
 func setupIPv6(fs *flag.FlagSet, e *env) action {
-	client, asJSON := adminFlags(fs)
+	client, asJSON := adminFlags(fs, e)
 	return func(ctx context.Context, args []string) error {
 		if len(args) > 1 {
 			return usagef("give at most one of <prefix>, auto or off")

@@ -18,7 +18,8 @@ import (
 //
 // Only server-pushed changes over a previous config arm it: a config read
 // from the cache at boot, and the first config a node ever gets, have
-// nothing safer to go back to.
+// nothing safer to go back to. One that fails to apply never arms it: the
+// config before it goes back at once (runner.notApplied, amendment A66).
 
 // defaultConfirmWindow is how long a new config has to prove the server is
 // still reachable.

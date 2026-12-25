@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -40,6 +41,8 @@ type Config struct {
 	Params Params
 	// Issuer names the mesh in authenticator apps; "" means "meshctl".
 	Issuer string
+	// Log gets the failed sign-ins and the lockouts; nil discards them.
+	Log *slog.Logger
 }
 
 // Service signs users in and manages their accounts.
@@ -47,9 +50,10 @@ type Service struct {
 	db     DB
 	sealer *Sealer
 	now    func() time.Time
-	params Params
+	log    *slog.Logger
 	issuer string
 	lock   *Lockout
+	hashes *hasher
 	// dummy is verified when the username does not exist, so the answer
 	// takes as long as a wrong password.
 	dummy string
@@ -74,6 +78,9 @@ var (
 	ErrWrongPassword = errors.New("the current password is wrong")
 	// ErrNoEnrollment is a code sent for an enrolment that was never started.
 	ErrNoEnrollment = errors.New("no enrolment in progress; start it again")
+	// ErrBusy refuses a sign-in step at once while others are being checked;
+	// it is no failed sign-in (amendment A65).
+	ErrBusy = errors.New("the control plane is checking other sign-ins; try again in a few seconds")
 )
 
 // New returns a service.
@@ -87,7 +94,10 @@ func New(c Config) *Service {
 	if c.Issuer == "" {
 		c.Issuer = "meshctl"
 	}
-	return &Service{db: c.DB, sealer: c.Sealer, now: c.Now, params: c.Params, issuer: c.Issuer, lock: NewLockout(),
+	if c.Log == nil {
+		c.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: c.DB, sealer: c.Sealer, now: c.Now, log: c.Log, issuer: c.Issuer, lock: NewLockout(), hashes: newHasher(c.Params),
 		dummy: HashPassword("not a real password", c.Params)}
 }
 
@@ -101,60 +111,113 @@ type Pending struct {
 	NeedsEnrollment bool
 }
 
-// Login checks the first factor.
+// Login checks the first factor. It is counted as a failed sign-in while it
+// is checked and taken back when the password is right; the failures before it
+// stay until the second factor passes (amendment A65).
 func (s *Service) Login(ctx context.Context, ip, username, password string) (Pending, error) {
 	now := s.now()
-	if err := s.lock.Check(ip, username, now); err != nil {
+	try, err := s.lock.Begin(ip, username, now)
+	if err != nil {
 		return Pending{}, err
 	}
-	var (
-		u      store.User
-		found  bool
-		ok     bool
-		rehash bool
-	)
-	err := s.db.Tx(ctx, func(tx *store.Tx) error {
+	u, renewed, err := s.checkPassword(ctx, username, password)
+	if errors.Is(err, ErrBadLogin) {
+		s.failed(try, "password", u.Username)
+		return Pending{}, err
+	}
+	s.lock.TakeBack(try)
+	if err != nil {
+		return Pending{}, err
+	}
+	return s.create(ctx, u, renewed, now)
+}
+
+// checkPassword returns the user a password belongs to; an unknown user, a
+// wrong password and a disabled account are the same ErrBadLogin, with the
+// user of that name, if there is one, for the log. The hash runs between
+// transactions, never inside one (hasher). renewed is the password's new hash
+// when the stored one was made under other parameters.
+func (s *Service) checkPassword(ctx context.Context, username, password string) (u store.User, renewed string, err error) {
+	found := false
+	err = s.db.Tx(ctx, func(tx *store.Tx) error {
 		var err error
 		u, err = tx.UserByName(username)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			_, _, _ = VerifyPassword(s.dummy, password, s.params) // equal time for unknown users
+		if errors.Is(err, store.ErrNotFound) {
 			return nil
-		case err != nil:
-			return err
+		}
+		if err != nil {
+			// The store's error quotes the name, which may be a password in the
+			// wrong field; the web UI logs this one, so it keeps the cause only.
+			return fmt.Errorf("read the user who signs in: %w", errors.Unwrap(err))
 		}
 		found = true
-		if ok, rehash, err = VerifyPassword(u.PasswordHash, password, s.params); err != nil {
+		return nil
+	})
+	if err != nil {
+		return store.User{}, "", err
+	}
+	stored := s.dummy // equal time for unknown users
+	if found {
+		stored = u.PasswordHash
+	}
+	ok, renewed, err := s.hashes.signIn(stored, password)
+	if err != nil {
+		return store.User{}, "", err
+	}
+	if !found || !ok || u.Disabled {
+		return u, "", ErrBadLogin
+	}
+	return u, renewed, nil
+}
+
+// failed ends an attempt that failed and logs it, and the lockout it starts:
+// from where, and for which user. user is the name of an existing one, else "":
+// people type passwords into the username field, so nothing that was sent
+// reaches the log.
+func (s *Service) failed(try *Attempt, step, user string) {
+	if user == "" {
+		user = "(unknown)" // never a username
+	}
+	byIP, byUser := s.lock.Fail(try)
+	s.log.Warn("failed sign-in", "step", step, "user", user, "ip", try.ip)
+	if !byIP.IsZero() {
+		s.log.Warn("sign-in lockout: too many failures from one address", "user", user, "ip", try.ip, "until", byIP)
+	}
+	if !byUser.IsZero() {
+		s.log.Warn("sign-in lockout: too many failures for one username", "user", user, "ip", try.ip, "until", byUser)
+	}
+}
+
+// create opens the session of a user who passed the password and stores the
+// password's renewed hash, if any. The account is read again: it may have
+// changed while the password was checked.
+func (s *Service) create(ctx context.Context, u store.User, renewed string, now time.Time) (Pending, error) {
+	cookie := newSecret()
+	row := store.Session{IDHash: hashCookie(cookie), UserID: u.ID, CreatedAt: now.Unix(), LastSeen: now.Unix(),
+		ExpiresAt: now.Add(TOTPWindow).Unix(), CSRF: newSecret()}
+	err := s.db.Tx(ctx, func(tx *store.Tx) error {
+		checked := u.PasswordHash
+		var err error
+		if u, err = tx.UserByID(u.ID); err != nil {
 			return err
 		}
-		if ok && rehash {
-			return tx.SetPassword(u.ID, HashPassword(password, s.params))
+		if u.Disabled {
+			return ErrBadLogin
 		}
-		return nil
+		if u.PasswordHash != checked {
+			return ErrBusy // reset, or renewed by a sign-in beside this one: another try tells
+		}
+		if renewed != "" {
+			if err := tx.SetPassword(u.ID, renewed); err != nil {
+				return err
+			}
+		}
+		return tx.InsertSession(row)
 	})
 	if err != nil {
 		return Pending{}, err
 	}
-	if !found || !ok || u.Disabled {
-		s.lock.Fail(ip, username, now)
-		return Pending{}, ErrBadLogin
-	}
-	s.lock.Succeed(ip, username)
-	cookie, sess, err := s.create(ctx, u, now)
-	if err != nil {
-		return Pending{}, err
-	}
-	return Pending{Cookie: cookie, Session: sess, NeedsEnrollment: !u.TOTPEnrolled}, nil
-}
-
-func (s *Service) create(ctx context.Context, u store.User, now time.Time) (string, Session, error) {
-	cookie := newSecret()
-	row := store.Session{IDHash: hashCookie(cookie), UserID: u.ID, CreatedAt: now.Unix(), LastSeen: now.Unix(),
-		ExpiresAt: now.Add(TOTPWindow).Unix(), CSRF: newSecret()}
-	if err := s.db.Tx(ctx, func(tx *store.Tx) error { return tx.InsertSession(row) }); err != nil {
-		return "", Session{}, err
-	}
-	return cookie, session(row, u), nil
+	return Pending{Cookie: cookie, Session: session(row, u), NeedsEnrollment: !u.TOTPEnrolled}, nil
 }
 
 func session(row store.Session, u store.User) Session {
@@ -196,14 +259,13 @@ func (s *Service) SecondFactor(ctx context.Context, ip, cookie, code string) (Se
 		return Session{}, ErrNoSealer
 	}
 	now := s.now()
-	var out Session
-	var failedUser string
+	var (
+		out Session
+		try *Attempt
+	)
 	err := s.db.Tx(ctx, func(tx *store.Tx) error {
 		row, u, err := load(tx, cookie, now)
 		if err != nil {
-			return err
-		}
-		if err := s.lock.Check(ip, u.Username, now); err != nil {
 			return err
 		}
 		if row.TOTPOK {
@@ -217,13 +279,14 @@ func (s *Service) SecondFactor(ctx context.Context, ip, cookie, code string) (Se
 		if err != nil {
 			return err
 		}
+		if try, err = s.lock.Begin(ip, u.Username, now); err != nil {
+			return err
+		}
 		step, err := matchStep(secret, code, now)
 		if err != nil {
-			failedUser = u.Username
 			return err
 		}
 		if err := tx.UseTOTPStep(u.ID, step); err != nil {
-			failedUser = u.Username
 			return err
 		}
 		row.TOTPOK, row.LastSeen, row.ExpiresAt = true, now.Unix(), fullExpiry(row, now)
@@ -233,14 +296,28 @@ func (s *Service) SecondFactor(ctx context.Context, ip, cookie, code string) (Se
 		out = session(row, u)
 		return nil
 	})
-	if failedUser != "" {
-		s.lock.Fail(ip, failedUser, now)
-	}
+	s.settle(try, err)
 	if err != nil {
 		return Session{}, err
 	}
-	s.lock.Succeed(ip, out.Username)
 	return out, nil
+}
+
+// settle ends the attempt that checked an authenticator code: a right one
+// completes the sign-in and clears the counts, a wrong or used one goes on
+// counting, and any other error was no guess. try is nil when no code was
+// checked.
+func (s *Service) settle(try *Attempt, err error) {
+	switch {
+	case try == nil:
+		// refused before, or signed in already
+	case err == nil:
+		s.lock.Succeed(try)
+	case errors.Is(err, ErrBadCode), errors.Is(err, store.ErrTOTPReplay):
+		s.failed(try, "code", try.user)
+	default:
+		s.lock.TakeBack(try)
+	}
 }
 
 // BeginEnrollment returns the authenticator secret a pending session's user
@@ -290,14 +367,13 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, ip, cookie, code string
 		return Session{}, ErrNoSealer
 	}
 	now := s.now()
-	var out Session
-	var failedUser string
+	var (
+		out Session
+		try *Attempt
+	)
 	err := s.db.Tx(ctx, func(tx *store.Tx) error {
 		row, u, err := load(tx, cookie, now)
 		if err != nil {
-			return err
-		}
-		if err := s.lock.Check(ip, u.Username, now); err != nil {
 			return err
 		}
 		if u.TOTPEnrolled {
@@ -310,9 +386,11 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, ip, cookie, code string
 		if err != nil {
 			return err
 		}
+		if try, err = s.lock.Begin(ip, u.Username, now); err != nil {
+			return err
+		}
 		step, err := matchStep(secret, code, now)
 		if err != nil {
-			failedUser = u.Username
 			return err
 		}
 		if err := tx.SetTOTP(u.ID, u.TOTPSecret, true); err != nil {
@@ -329,9 +407,7 @@ func (s *Service) ConfirmEnrollment(ctx context.Context, ip, cookie, code string
 		out = session(row, u)
 		return tx.Audit("user:"+u.Username, u.ID, "user.totp_enrolled", u.Username, nil)
 	})
-	if failedUser != "" {
-		s.lock.Fail(ip, failedUser, now)
-	}
+	s.settle(try, err)
 	if err != nil {
 		return Session{}, err
 	}
@@ -427,7 +503,11 @@ func (s *Service) AddUser(ctx context.Context, actor, username, password string,
 			return store.User{}, err
 		}
 	}
-	u := store.User{Username: name, PasswordHash: HashPassword(password, s.params), Admin: a.Admin}
+	hash, err := s.hashes.hash(ctx, password)
+	if err != nil {
+		return store.User{}, err
+	}
+	u := store.User{Username: name, PasswordHash: hash, Admin: a.Admin}
 	err = s.db.Tx(ctx, func(tx *store.Tx) error {
 		n, err := tx.Admins()
 		if err != nil {
@@ -470,7 +550,7 @@ func insertUser(tx *store.Tx, actor string, u *store.User) error {
 		if errors.Is(err, store.ErrConflict) {
 			return fmt.Errorf("%w: %q", ErrUserExists, u.Username)
 		}
-		return err
+		return fmt.Errorf("add the user: %w", errors.Unwrap(err)) // without the name, see checkPassword
 	}
 	return tx.Audit(actor, 0, "user.add", u.Username, map[string]any{"admin": u.Admin})
 }
@@ -588,27 +668,44 @@ func (s *Service) Grants(ctx context.Context) (map[int64][]string, error) {
 }
 
 // ChangePassword replaces the signed-in user's password after checking the
-// current one, and ends all of their sessions, this one included.
-func (s *Service) ChangePassword(ctx context.Context, who Session, current, next string) error {
+// current one, and ends all of their sessions, this one included. A wrong
+// current password counts as a failed sign-in from ip (amendment A65), so a
+// session somebody else got hold of is no way to guess it.
+func (s *Service) ChangePassword(ctx context.Context, ip string, who Session, current, next string) error {
 	if err := CheckPassword(next); err != nil {
 		return err
 	}
-	var ok bool
-	err := s.db.Tx(ctx, func(tx *store.Tx) error {
+	var stored string
+	if err := s.db.Tx(ctx, func(tx *store.Tx) error {
 		u, err := tx.UserByID(who.UserID)
-		if err != nil {
-			return err
-		}
-		ok, _, err = VerifyPassword(u.PasswordHash, current, s.params)
+		stored = u.PasswordHash
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	try, err := s.lock.Begin(ip, who.Username, s.now())
 	if err != nil {
 		return err
 	}
-	if !ok {
+	ok, err := s.hashes.verify(ctx, stored, current)
+	if err == nil && !ok {
+		s.failed(try, "current password", who.Username)
 		return ErrWrongPassword
 	}
-	return s.SetPassword(ctx, "user:"+who.Username, who.Username, next)
+	s.lock.TakeBack(try)
+	if err != nil {
+		return err
+	}
+	hash, err := s.hashes.hash(ctx, next)
+	if err != nil {
+		return err
+	}
+	return s.updateUser(ctx, "user:"+who.Username, who.Username, "user.passwd", func(tx *store.Tx, u store.User) error {
+		if u.PasswordHash != stored {
+			return ErrWrongPassword // set to another one meanwhile, which stays
+		}
+		return tx.SetPassword(u.ID, hash)
+	})
 }
 
 // Users lists the accounts.
@@ -627,8 +724,12 @@ func (s *Service) SetPassword(ctx context.Context, actor, username, password str
 	if err := CheckPassword(password); err != nil {
 		return err
 	}
+	hash, err := s.hashes.hash(ctx, password)
+	if err != nil {
+		return err
+	}
 	return s.updateUser(ctx, actor, username, "user.passwd", func(tx *store.Tx, u store.User) error {
-		return tx.SetPassword(u.ID, HashPassword(password, s.params))
+		return tx.SetPassword(u.ID, hash)
 	})
 }
 

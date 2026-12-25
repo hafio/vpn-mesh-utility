@@ -23,12 +23,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/hafio/vpn-mesh-utility/internal/agent/agentfake"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/apply"
+	"github.com/hafio/vpn-mesh-utility/internal/agent/exitmode"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/hostid"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/localapi"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/logbuf"
@@ -713,6 +715,282 @@ func TestRunKeepsTheOldConfigWhenANewOneFails(t *testing.T) {
 	}
 }
 
+// A config whose mesh firewall the kernel refuses is followed at once by the
+// one before it, long before the drift check: its MTU, its peers under its
+// table, reported with why, and nothing for safe apply to confirm. With the
+// table gone too, that one cannot be put back and no peer is left; the next
+// config that applies brings them back (amendment A66).
+func TestRefusedTablePutsThePreviousConfigBack(t *testing.T) {
+	hub := func(version int64, mtu, peers int) proto.NodeConfig {
+		c := testfix.ServerConfig()
+		c.Version, c.Interface.MTU, c.Peers = version, mtu, c.Peers[:peers]
+		c.Policy = testfix.Policy()
+		c.Policy.Rules = c.Policy.Rules[:2+peers]
+		return c
+	}
+	dir, f := joinedTo(t, hub(3, 1400, 1))
+	var logs syncBuffer
+	r := startLogged(t, dir, "", slog.New(slog.NewTextHandler(&logs, nil)))
+	eventually(t, "v3", func() bool { return r.peers() == 1 })
+	_, table := r.kernel.Holds()
+
+	r.kernel.SetReplaceErr(errors.New("no buffer space available"))
+	f.push <- f.set(hub(4, 1390, 2))
+	eventually(t, "v3 put back", func() bool { return strings.Contains(logs.String(), "the previous one is back in place") })
+	l, _ := r.host.Link(Interface)
+	if _, holds := r.kernel.Holds(); l.MTU != 1400 || r.peers() != 1 || holds != table {
+		t.Fatalf("after v4 failed: MTU %d, %d peers, table %s; want v3's 1400, 1, %s", l.MTU, r.peers(), holds, table)
+	}
+	eventually(t, "the failure in a report", func() bool {
+		rep, ok := f.lastReport()
+		return ok && len(rep.Errors) == 1 && strings.Contains(rep.Errors[0], "apply step policy") && rep.AppliedVersion == 3
+	})
+	if c, _ := dir.Config(vps1); c == nil || c.Version != 3 || pendingExists(dir) {
+		t.Fatalf("cached config %+v, pending %v; want v3 and none", c, pendingExists(dir))
+	}
+
+	r.kernel.Flush()
+	f.push <- f.set(hub(5, 1380, 2))
+	eventually(t, "v3 not put back", func() bool { return strings.Contains(logs.String(), "the previous one could not be put back") })
+	if r.peers() != 0 {
+		t.Fatalf("%d peers without a table", r.peers())
+	}
+	eventually(t, "both failures in a report", func() bool {
+		rep, ok := f.lastReport()
+		return ok && len(rep.Errors) == 2 && strings.Contains(rep.Errors[0], "has no peers") && strings.Contains(rep.Errors[1], "putting v3 back failed")
+	})
+
+	r.kernel.SetReplaceErr(nil)
+	f.push <- f.set(hub(6, 1370, 2))
+	eventually(t, "v6 with its peers and its table", func() bool {
+		_, holds := r.kernel.Holds()
+		return r.peers() == 2 && holds != "" && holds != table
+	})
+}
+
+// An agent that starts over a hub's interface whose table is gone, and
+// cannot install it, takes the peers off: nothing is relayed unfiltered. It
+// tries again, and the peers are back with the table (amendment A66).
+func TestRefusedTableAtStartLeavesNoPeers(t *testing.T) {
+	cfg := testfix.ServerConfig()
+	cfg.Policy = testfix.Policy()
+	dir, _ := joinedTo(t, cfg)
+	r := start(t, dir, "")
+	eventually(t, "the config, cached", func() bool {
+		c, _ := dir.Config(vps1)
+		return r.peers() == 2 && c != nil
+	})
+	r.stop(t)
+	if r.peers() != 2 {
+		t.Fatalf("a stopped agent left %d peers", r.peers())
+	}
+	var logs syncBuffer
+	kernel := &agentfake.Kernel{ReplaceErr: errors.New("operation not supported")}
+	startWith(t, dir, "", func(d *Deps) {
+		d.Host, d.MeshFirewall = r.host, &policy.Enforcer{K: kernel}
+		d.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	eventually(t, "the failure", func() bool { return strings.Contains(logs.String(), "there is no previous one to put back") })
+	if r.peers() != 0 {
+		t.Fatalf("%d peers without a table", r.peers())
+	}
+	kernel.SetReplaceErr(nil)
+	eventually(t, "the peers back under a table", func() bool {
+		_, mark := kernel.Holds()
+		return r.peers() == 2 && mark != ""
+	})
+}
+
+// exitless runs the laptop's agent on a host that cannot do exit mode yet,
+// with the cached config of an exit via vps-2: it fails at start. The log is
+// at debug level.
+func exitless(t *testing.T, dir *state.Dir, logs *syncBuffer) *rig {
+	t.Helper()
+	if err := dir.SaveConfig(testfix.SignedConfig(withDNS(testfix.SpokeConfig("vps-2")))); err != nil {
+		t.Fatal(err)
+	}
+	return startWith(t, dir, "", func(d *Deps) {
+		d.Exit.(*agentfake.Policy).SetFail(errors.New("this host has no IPv4 default route"))
+		d.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
+}
+
+// A cached config that fails at start, as a laptop's does before its Wi-Fi
+// has a default route, is tried again until it applies: with the control
+// plane away, and with one that sends the same config, which is left alone
+// for five minutes once it failed too. The same failure is logged once
+// (amendment A66).
+func TestCachedConfigThatFailedAtStartIsTriedAgain(t *testing.T) {
+	const failed, again = "cached config not applied", "the cached config still does not apply"
+	for _, answers := range []bool{false, true} {
+		t.Run(fmt.Sprintf("control plane answers %v", answers), func(t *testing.T) {
+			dir, pub := newDir(t)
+			server := "http://127.0.0.1:1" // nothing listens there
+			if answers {
+				_, srv := newFakeServer(t, pub, withDNS(testfix.SpokeConfig("vps-2")), nil)
+				server = srv.URL
+			}
+			enrollAs(t, dir, server, testfix.Laptop)
+			var logs syncBuffer
+			r := exitless(t, dir, &logs)
+			eventually(t, "tries that fail", func() bool {
+				out := logs.String()
+				return strings.Count(out, again) >= 2 && (!answers || strings.Contains(out, "source=server"))
+			})
+			if _, asked := r.dns.Last(); asked || r.peers() != 3 {
+				t.Fatalf("while exit mode fails: DNS set up %v, %d peers", asked, r.peers())
+			}
+
+			r.policy.SetFail(nil)
+			eventually(t, "exit mode and DNS", func() bool {
+				rules, _ := r.policy.Rules()
+				want, _ := r.dns.Last()
+				return len(rules) == 4 && want.Exit
+			})
+			eventually(t, "the apply in the log", func() bool { return strings.Contains(logs.String(), "config applied") })
+			time.Sleep(200 * time.Millisecond) // several tries, had they gone on
+			r.stop(t)
+			if n := strings.Count(logs.String(), failed); n != 1 {
+				t.Errorf("the failure is logged %d times:\n%s", n, logs.String())
+			}
+			// The fake firewall counts the applies that got past exit mode.
+			if n := len(r.fw.Applied); !answers && n != 1 {
+				t.Errorf("the config was applied %d times", n)
+			}
+		})
+	}
+}
+
+// A newer config from the control plane ends the tries of the cached one: it
+// is not put back when the host could take it.
+func TestNewerConfigReplacesACachedOneThatFailed(t *testing.T) {
+	dir, pub := newDir(t)
+	next := testfix.SpokeConfig("")
+	next.Version = 6
+	f, srv := newFakeServer(t, pub, next, nil)
+	enrollAs(t, dir, srv.URL, testfix.Laptop)
+	var logs syncBuffer
+	r := exitless(t, dir, &logs)
+	eventually(t, "v6 applied, reported and cached", func() bool {
+		rep, ok := f.lastReport()
+		c, _ := dir.Config(testfix.Pinned(testfix.Laptop.ID))
+		return ok && rep.AppliedVersion == 6 && len(rep.Errors) == 0 && c != nil && c.Version == 6
+	})
+	if !strings.Contains(logs.String(), "cached config not applied") {
+		t.Fatalf("the cached config did not fail first:\n%s", logs.String())
+	}
+	r.policy.SetFail(nil)
+	time.Sleep(200 * time.Millisecond) // several tries, had they gone on
+	if rules, _ := r.policy.Rules(); len(rules) != 0 {
+		t.Fatalf("the cached config's exit came back: %v", rules)
+	}
+	if rep, _ := f.lastReport(); rep.AppliedVersion != 6 {
+		t.Fatalf("v%d is applied, want v6", rep.AppliedVersion)
+	}
+}
+
+// The try of a cached config that comes after a newer one applied, or after
+// safe apply rolled it back, touches nothing.
+func TestCachedConfigIsNotAppliedOver(t *testing.T) {
+	cached, newer := version(3), version(4)
+	hash, err := cached.Hash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		r    *runner
+	}{
+		{"a newer one applied", &runner{applied: &newer}},
+		{"rolled back", &runner{rejectedHash: hash, unapplied: &cached}},
+	} {
+		h := agentfake.NewHost()
+		c.r.d, c.r.log = Deps{Now: time.Now}, slog.New(slog.DiscardHandler)
+		c.r.engine = apply.New(apply.Deps{Host: h, Routes: agentfake.NewRoutes(), Sysctl: &agentfake.Sysctl{}, Iface: Interface})
+		before := c.r.applied
+		c.r.applyCached(context.Background(), cached)
+		if h.Mutations() != 0 || c.r.applied != before {
+			t.Errorf("%s: the cached config was applied: %v", c.name, h.Calls)
+		}
+	}
+}
+
+// A spoke started with a cached exit dials the control plane past the tunnel
+// every time, and has looked its address up and remembered it before the exit
+// took the host's DNS; a hub, which has no exit, dials plainly and looks
+// nothing up (amendment A62).
+func TestControlPlaneIsDialledPastTheTunnel(t *testing.T) {
+	control := netip.MustParseAddr("198.51.100.7")
+	for _, c := range []struct {
+		node testfix.Node
+		cfg  proto.NodeConfig
+		mark int
+		// rules is how many of exit mode's rules each lookup found.
+		rules []int
+	}{
+		{testfix.Laptop, testfix.SpokeConfig("vps-2"), proto.FwMark, []int{0}},
+		{testfix.VPS1, testfix.ServerConfig(), 0, nil},
+	} {
+		t.Run(c.node.Name, func(t *testing.T) {
+			dir, pub := newDir(t)
+			f, srv := newFakeServer(t, pub, c.cfg, nil)
+			_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			enrollAs(t, dir, "http://localhost:"+port, c.node)
+			if err := dir.SaveConfig(testfix.SignedConfig(c.cfg)); err != nil {
+				t.Fatal(err)
+			}
+			var (
+				mu           sync.Mutex
+				marks, rules []int
+			)
+			r := startWith(t, dir, "", func(d *Deps) {
+				exit := d.Exit
+				d.ControlLookup = func(context.Context, string) ([]netip.Addr, error) {
+					have, _ := exit.Rules()
+					mu.Lock()
+					defer mu.Unlock()
+					rules = append(rules, len(have))
+					return []netip.Addr{control}, nil
+				}
+				d.ControlDial = func(ctx context.Context, b relay.Bypass, network, _ string) (net.Conn, error) {
+					mu.Lock()
+					marks = append(marks, b.Mark)
+					mu.Unlock()
+					return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+				}
+			})
+			eventually(t, "a report", func() bool { _, ok := f.lastReport(); return ok })
+			r.stop(t)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(marks) == 0 || slices.ContainsFunc(marks, func(m int) bool { return m != c.mark }) {
+				t.Errorf("dialled with the marks %v, want %d every time", marks, c.mark)
+			}
+			if !slices.Equal(rules, c.rules) {
+				t.Errorf("exit mode's rules at each lookup: %v, want %v", rules, c.rules)
+			}
+			known, err := dir.ServerAddrs("localhost")
+			if err != nil || slices.Contains(known, control) != (c.rules != nil) {
+				t.Errorf("remembered %v, %v", known, err)
+			}
+		})
+	}
+}
+
+// By default a way past the tunnel is a dialer that sets the socket up for
+// it, and none is a plain one.
+func TestControlNetDialer(t *testing.T) {
+	if d := controlNetDialer(controlBypass(proto.RoleSpoke)); d.Control == nil {
+		t.Error("a spoke's dialer leaves the socket alone")
+	}
+	if d := controlNetDialer(controlBypass(proto.RoleHub)); d.Control != nil || d.Timeout != controlDialTimeout {
+		t.Errorf("a hub's dialer: %+v", d)
+	}
+}
+
 // Where the control plane was reached is remembered in the data dir, so a
 // node whose exit is dead finds it without DNS (amendment A62); a damaged
 // file is ignored, and the log says so.
@@ -823,6 +1101,60 @@ func TestHeartbeatProbesTheHubs(t *testing.T) {
 		defer mu.Unlock()
 		return slices.Equal(probed, []string{testfix.VPS1.MeshIP, testfix.VPS2.MeshIP, testfix.VPS3.MeshIP})
 	})
+}
+
+// The heartbeat looks after the ways to the hubs whether or not its report
+// can be sent: with no session and nobody to say hello to, and with a control
+// plane that takes the connection and never answers, a hub that sends nothing
+// is dialled on its next way and back, and the hubs are asked each time
+// (amendments A59, A63).
+func TestFailoverWithoutTheControlPlane(t *testing.T) {
+	cfg := testfix.DualSpokeConfig("")
+	cfg.HubKeepalive = proto.DefaultKeepalive
+	hub := cfg.Peers[1] // vps-2, the one with a fallback
+	key, err := wg.ParseKey(hub.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, released := range []bool{true, false} {
+		t.Run(fmt.Sprintf("session released %v", released), func(t *testing.T) {
+			server := "http://127.0.0.1:1" // nothing listens there
+			if !released {
+				ln, err := net.Listen("tcp", "127.0.0.1:0") // nothing accepts, so every request hangs
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer ln.Close() // before the run stops, or its goodbye would hang too
+				server = "http://" + ln.Addr().String()
+			}
+			dir, _ := newDir(t)
+			enrollAs(t, dir, server, testfix.Laptop)
+			id := testfix.Laptop.ID
+			if err := dir.SaveSession(state.Session{Session: testfix.Session(id), Ticket: testfix.Ticket(id), Heartbeat: proto.Heartbeat,
+				Released: released}); err != nil {
+				t.Fatal(err)
+			}
+			if err := dir.SaveConfig(testfix.SignedConfig(cfg)); err != nil {
+				t.Fatal(err)
+			}
+			clock := testfix.NewClock(time.Now())
+			var probes atomic.Int64
+			r := startWith(t, dir, "", func(d *Deps) {
+				d.Now, d.Probe = clock.Now, func([]netip.Addr) { probes.Add(1) }
+			})
+			eventually(t, "the first heartbeat", func() bool { return probes.Load() > 0 })
+			for _, way := range []string{hub.Fallback, hub.Endpoint} {
+				asked := probes.Load()
+				clock.Advance(time.Minute) // longer than a silent hub is waited for
+				eventually(t, "vps-2 dialled on "+way+" and the hubs asked again", func() bool {
+					dev, _, err := r.host.Device(Interface)
+					return err == nil && probes.Load() > asked && slices.ContainsFunc(dev.Peers, func(p wg.Peer) bool {
+						return p.PublicKey == key && p.Endpoint.String() == way
+					})
+				})
+			}
+		})
+	}
 }
 
 // `meshctl exit` reaches the server through the agent (amendment A10); the
@@ -1380,6 +1712,45 @@ func TestRunStopsOnASignedRefusal(t *testing.T) {
 	}
 }
 
+// A refused agent whose cached config failed to apply at start still takes
+// the container network's IPv6 drops of an earlier run off the host.
+func TestRefusalAfterACachedConfigThatFailed(t *testing.T) {
+	cfg := testfix.DualSpokeConfig("")
+	cfg.Exit = nil
+	cfg.Containers = testfix.Containers6(proto.ModeHost)
+	cfg.Sysctl = []proto.Sysctl{{Key: proto.SysctlIPForward, Value: "1"}, {Key: proto.SysctlIPv6Forward, Value: "1"}}
+	dir, pub := newDir(t)
+	_, srv := newFakeServer(t, pub, cfg, &proto.ErrorBody{Code: proto.CodeReplaced, Message: "node laptop no longer has this agent's key"})
+	enrollAs(t, dir, srv.URL, testfix.Laptop)
+	if err := dir.SaveConfig(testfix.SignedConfig(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	nt := agentfake.NewNet()
+	if err := nt.SetDropped(netip.MustParsePrefix(testfix.ContainerSubnet6), true); err != nil {
+		t.Fatal(err)
+	}
+	var logs syncBuffer
+	r := startWith(t, dir, "", func(d *Deps) {
+		d.Host.(*agentfake.Host).SetFail("Configure")
+		d.Containers, d.Log = nt, slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	select {
+	case err := <-r.done:
+		r.done <- err // for the cleanup
+		if !errors.Is(err, ErrRefused) {
+			t.Fatalf("Run after a signed refusal = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a signed refusal did not end the run")
+	}
+	if !strings.Contains(logs.String(), "cached config not applied") {
+		t.Fatalf("the cached config applied:\n%s", logs.String())
+	}
+	if left, err := nt.Dropped(); err != nil || len(left) != 0 {
+		t.Fatalf("after the refusal the host still drops %v, %v", left, err)
+	}
+}
+
 // Reset (amendment A50, `meshctl agent reset`) takes off the host what the
 // stopped agent made, from its cached config, and leaves the data dir; it
 // needs the data dir to itself and a node in it.
@@ -1428,6 +1799,32 @@ func TestReset(t *testing.T) {
 	}
 	if _, err := Reset(context.Background(), r.deps); err == nil || errors.Is(err, state.ErrNotJoined) {
 		t.Fatalf("Reset with a damaged enrollment = %v", err)
+	}
+}
+
+// A spoke that stops with an exit leaves exit mode's rules on the host, and
+// with them the mark table that lets the tunnel's replies in; Reset takes both
+// (amendment A67).
+func TestStopKeepsExitModeAndResetTakesIt(t *testing.T) {
+	dir, pub := newDir(t)
+	_, srv := newFakeServer(t, pub, testfix.SpokeConfig("vps-2"), nil)
+	enrollAs(t, dir, srv.URL, testfix.Laptop)
+	r := startWith(t, dir, "", nil)
+	exit := func() (int, exitmode.MarkState) {
+		rules, _ := r.policy.Rules()
+		marks, _ := r.policy.Marks(0)
+		return len(rules), marks
+	}
+	eventually(t, "exit mode", func() bool { n, _ := exit(); return n == 4 })
+	r.stop(t)
+	if n, m := exit(); n != 4 || m != exitmode.MarksReady {
+		t.Fatalf("after a stop: %d rules, mark table %d", n, m)
+	}
+	if _, err := Reset(context.Background(), r.deps); err != nil {
+		t.Fatal(err)
+	}
+	if n, m := exit(); n != 0 || m != exitmode.MarksNone {
+		t.Fatalf("after Reset: %d rules, mark table %d", n, m)
 	}
 }
 

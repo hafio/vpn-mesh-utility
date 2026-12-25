@@ -31,10 +31,7 @@ func (u *ui) login(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("username"))
 	p, err := u.Auth.Login(r.Context(), u.clientIP(r), name, r.PostFormValue("password"))
 	if err != nil {
-		status, msg := message(err)
-		if status >= http.StatusInternalServerError {
-			u.Log.Error("sign-in failed", "err", err)
-		}
+		status, msg := u.signInRefusal(w, "sign-in failed", err)
 		u.show(w, r, auth.Session{}, status, "login", "", "Sign in", page{Error: msg, Data: loginData{Username: name, Setup: u.setupOpen(r)}})
 		return
 	}
@@ -44,6 +41,22 @@ func (u *ui) login(w http.ResponseWriter, r *http.Request) {
 		next = "/login/enroll"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// signInRefusal is message for a refused step of the sign-in or password change, and
+// logs a failure of the control plane itself as what. A step refused because
+// others are being checked (amendment A65) is no such failure: the browser may
+// send it again.
+func (u *ui) signInRefusal(w http.ResponseWriter, what string, err error) (int, string) {
+	if errors.Is(err, auth.ErrBusy) {
+		w.Header().Set("Retry-After", "5")
+		return http.StatusServiceUnavailable, auth.ErrBusy.Error()
+	}
+	status, msg := message(err)
+	if status >= http.StatusInternalServerError {
+		u.Log.Error(what, "err", err)
+	}
+	return status, msg
 }
 
 // The first admin (amendment A52): while the control plane has no admin, the
@@ -91,10 +104,7 @@ func (u *ui) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		status, msg := message(err)
-		if status >= http.StatusInternalServerError {
-			u.Log.Error("first admin failed", "err", err)
-		}
+		status, msg := u.signInRefusal(w, "first admin failed", err)
 		u.show(w, r, auth.Session{}, status, "setup", "", "Set up the first admin", page{Error: msg, Data: setupData{Username: name}})
 		return
 	}
@@ -109,7 +119,7 @@ func (u *ui) totpPage(w http.ResponseWriter, r *http.Request, s auth.Session) {
 
 func (u *ui) totp(w http.ResponseWriter, r *http.Request, s auth.Session) {
 	if _, err := u.Auth.SecondFactor(r.Context(), u.clientIP(r), auth.CookieValue(r), strings.TrimSpace(r.PostFormValue("code"))); err != nil {
-		status, msg := message(err)
+		status, msg := u.signInRefusal(w, "authenticator code check failed", err)
 		u.show(w, r, auth.Session{CSRF: s.CSRF}, status, "totp", "", "Authenticator code", page{Error: msg})
 		return
 	}
@@ -154,7 +164,7 @@ func (u *ui) enrollQR(w http.ResponseWriter, r *http.Request, _ auth.Session) {
 
 func (u *ui) enroll(w http.ResponseWriter, r *http.Request, s auth.Session) {
 	if _, err := u.Auth.ConfirmEnrollment(r.Context(), u.clientIP(r), auth.CookieValue(r), strings.TrimSpace(r.PostFormValue("code"))); err != nil {
-		status, msg := message(err)
+		status, msg := u.signInRefusal(w, "authenticator enrolment failed", err)
 		key, kerr := u.Auth.BeginEnrollment(r.Context(), auth.CookieValue(r))
 		data := enrollData{Account: s.Username}
 		if kerr == nil {

@@ -5,16 +5,22 @@
 // the tunnel, and when the name does not lead there the addresses the
 // control plane was last reached at are tried. TLS is done above this
 // package by http.Transport with the URL's name, so a stale remembered
-// address cannot pass for the control plane.
+// address cannot pass for the control plane. An address is remembered only
+// once TLS has proved whose it is, and one whose handshake fails goes behind
+// the others (Watch), so that a captive portal which takes the connection
+// does not stay in front of the control plane.
 package ctrldial
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"os"
 	"slices"
@@ -63,6 +69,10 @@ type Dialer struct {
 	log     *slog.Logger
 
 	plainOnly atomic.Bool
+	// elsewhere is set while the control plane is reached at a remembered
+	// address because its name does not lead there, so that it is logged
+	// when that starts and when it ends, not at every dial.
+	elsewhere atomic.Bool
 
 	// saving is held from a change until Keep has it, so that of two
 	// changes the older list is never written last. mu guards addrs alone
@@ -93,7 +103,8 @@ func New(o Options) *Dialer {
 
 // DialContext dials addr (host:port, as http.Transport passes it). Another
 // host than the control plane's (a proxy, say) is dialled plainly and not
-// remembered.
+// remembered. Nothing is remembered here: a connection that was taken proves
+// nothing about who took it (Watch).
 func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || !sameHost(host, d.host) {
@@ -111,8 +122,7 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	}
 	conn, err := d.try(first, network, addr)
 	if err == nil {
-		d.reached(conn)
-		return conn, nil
+		return d.own(ctx, conn, nil), nil
 	}
 	for _, a := range known {
 		if ctx.Err() != nil {
@@ -122,9 +132,7 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 		conn, aerr := d.try(each, network, net.JoinHostPort(a.String(), port))
 		cancel()
 		if aerr == nil {
-			d.log.Debug("reached the control plane at a remembered address", "addr", a, "err", err)
-			d.reached(conn)
-			return conn, nil
+			return d.own(ctx, conn, err), nil
 		}
 		d.log.Debug("a remembered address of the control plane did not answer", "addr", a, "err", aerr)
 	}
@@ -145,7 +153,8 @@ func (d *Dialer) Addrs() []netip.Addr {
 
 // Learn looks the control plane up once when no address of it is remembered
 // yet, so that there is one before the tunnel takes DNS away. It is best
-// effort: a failure is logged and the next dial that succeeds remembers.
+// effort: a failure is logged, and the next connection that proves to be the
+// control plane's is remembered.
 func (d *Dialer) Learn(ctx context.Context) {
 	if d.literal.IsValid() || len(d.remembered()) > 0 {
 		return
@@ -177,6 +186,100 @@ func (d *Dialer) try(ctx context.Context, network, addr string) (net.Conn, error
 		}
 	}
 	return d.plain(ctx, network, addr)
+}
+
+// Watch is next, told how the connections DialContext made for it turned
+// out. One that carries a request is remembered: with https that is only
+// after TLS verified the certificate for the URL's name. One whose handshake
+// fails goes behind the other remembered addresses. It changes nothing of
+// how TLS is done; next's DialContext is to be d's.
+func (d *Dialer) Watch(next http.RoundTripper) http.RoundTripper {
+	return watched{d: d, next: next}
+}
+
+type watched struct {
+	d    *Dialer
+	next http.RoundTripper
+}
+
+// attemptKey is the context key of a request's attempt.
+type attemptKey struct{}
+
+// attempt holds the connection last dialled for a request, which the
+// handshake that follows is on. http.Transport dials with the request's
+// context values, and a failed handshake does not say what it was on.
+type attempt struct{ conn atomic.Pointer[ownConn] }
+
+func (w watched) RoundTrip(r *http.Request) (*http.Response, error) {
+	a := &attempt{}
+	ctx := httptrace.WithClientTrace(context.WithValue(r.Context(), attemptKey{}, a), &httptrace.ClientTrace{
+		// Called after the handshake, of a new connection or a reused one.
+		GotConn: func(i httptrace.GotConnInfo) { w.d.proved(i.Conn) },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if c := a.conn.Load(); c != nil && err != nil {
+				w.d.unproved(c, err)
+			}
+		},
+	})
+	return w.next.RoundTrip(r.WithContext(ctx))
+}
+
+// ownConn is a connection to the control plane that DialContext made.
+type ownConn struct {
+	net.Conn
+	d *Dialer
+	// why is why the name did not lead to the control plane, for a
+	// connection to a remembered address; nil for one by the name.
+	why    error
+	proven atomic.Bool
+}
+
+// own is conn as DialContext hands it out, noted in the request's attempt.
+func (d *Dialer) own(ctx context.Context, conn net.Conn, why error) net.Conn {
+	c := &ownConn{Conn: conn, d: d, why: why}
+	if a, ok := ctx.Value(attemptKey{}).(*attempt); ok {
+		a.conn.Store(c)
+	}
+	return c
+}
+
+// proved remembers where conn goes, once per connection; conn is what
+// DialContext returned, or the TLS connection over it.
+func (d *Dialer) proved(conn net.Conn) {
+	if over, ok := conn.(interface{ NetConn() net.Conn }); ok {
+		conn = over.NetConn()
+	}
+	c, ok := conn.(*ownConn)
+	if !ok || c.d != d || c.proven.Swap(true) {
+		return
+	}
+	d.reached(c.Conn)
+	if c.why != nil {
+		if !d.elsewhere.Swap(true) {
+			d.log.Info("the control plane's name does not lead to it; using an address it was reached at before",
+				"host", d.host, "addr", c.RemoteAddr().String(), "err", c.why)
+		}
+	} else if d.elsewhere.CompareAndSwap(true, false) {
+		d.log.Info("the control plane's name leads to it again", "host", d.host)
+	}
+}
+
+// unproved moves the address c goes to behind the other remembered ones: the
+// handshake on it failed, so the next dial tries another first.
+func (d *Dialer) unproved(c *ownConn, err error) {
+	ap, perr := netip.ParseAddrPort(c.RemoteAddr().String())
+	if perr != nil {
+		return
+	}
+	bad := ap.Addr().Unmap()
+	d.log.Debug("TLS with the control plane failed", "addr", bad, "err", err)
+	d.update(func(cur []netip.Addr) []netip.Addr {
+		i := slices.Index(cur, bad)
+		if i < 0 {
+			return cur
+		}
+		return append(slices.Delete(slices.Clone(cur), i, i+1), bad)
+	})
 }
 
 // reached moves the address conn goes to to the front.

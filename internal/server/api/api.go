@@ -227,14 +227,24 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	// A definitive refusal ends the agent's run, so it is signed for the
 	// request it answers (amendment A50); unsigned, the agent retries.
-	if signed, perr := proto.ParseSigned(r.Header); proto.Definitive(ae.code) && perr == nil && a.ConfigKey != nil {
+	signed, perr := proto.ParseSigned(r.Header)
+	if proto.Definitive(ae.code) && perr == nil && a.ConfigKey != nil {
 		body.ServerTime = a.Now().Unix()
 		w.Header().Set(proto.HeaderRefusalSignature, proto.SignRefusal(a.ConfigKey, signed.NodeID, ae.code, signed.Nonce, body.ServerTime))
 	}
+	// Who asked: the node the headers name, which a refused request need not
+	// have proven, and the client's address (none on the admin socket).
+	who := []any{"method", r.Method, "path", r.URL.Path}
+	if perr == nil {
+		who = append(who, "node_id", signed.NodeID)
+	}
+	if ip := auth.ClientIP(r, a.TrustedProxies); ip.IsValid() {
+		who = append(who, "ip", ip.String())
+	}
 	if ae.status >= http.StatusInternalServerError {
-		a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		a.Log.Error("request failed", append(who, "err", err)...)
 	} else {
-		a.Log.Info("request refused", "method", r.Method, "path", r.URL.Path, "status", ae.status, "code", ae.code, "reason", ae.msg)
+		a.Log.Info("request refused", append(who, "status", ae.status, "code", ae.code, "reason", ae.msg)...)
 	}
 	switch ae.code {
 	case proto.CodeRateLimited:
@@ -296,14 +306,30 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 }
 
 // decodeJSON parses exactly one JSON value with no unknown fields: a field
-// this server does not know is a client bug, not something to ignore.
+// this server does not know is a client bug, not something to ignore. The
+// admin API and a join use it.
 func decodeJSON(body []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
+	return decodeOne(dec, v)
+}
+
+// decodeSigned is decodeJSON for the body of a signed agent request, but
+// leaves out the fields this server does not know (amendment A68): an agent
+// may run a newer release than the control plane (a node image updated
+// first, a control plane rolled back), and must not lose its heartbeats to
+// a field added since.
+func decodeSigned(body []byte, v any) error {
+	return decodeOne(json.NewDecoder(bytes.NewReader(body)), v)
+}
+
+func decodeOne(dec *json.Decoder, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return errorf(http.StatusBadRequest, proto.CodeBadRequest, "request body is not valid for this endpoint: %v", err)
 	}
-	if dec.More() {
+	// Not dec.More: it takes a stray ] or } for the end of the body.
+	var rest json.RawMessage
+	if err := dec.Decode(&rest); !errors.Is(err, io.EOF) {
 		return errorf(http.StatusBadRequest, proto.CodeBadRequest, "request body has data after the JSON value")
 	}
 	return nil

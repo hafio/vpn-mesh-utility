@@ -168,8 +168,8 @@ func TestRunGivesTheMeshIPv6(t *testing.T) {
 }
 
 // With no admin, every start logs a setup code for the setup page (amendment
-// A52), and the logged code is the one the page takes; once an admin exists
-// a start logs none.
+// A52), and the logged code is the one the page takes; a wrong one is logged
+// as a failed sign-in. Once an admin exists a start logs none.
 func TestRunLogsTheSetupCode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the server runs on Linux; Windows only builds it")
@@ -204,20 +204,35 @@ func TestRunLogsTheSetupCode(t *testing.T) {
 		if m == nil {
 			t.Fatalf("no setup code in the log:\n%s", log.String())
 		}
-		form := url.Values{"code": {m[1]}, "username": {"boss"}, "password": {"correct horse battery"}, "password2": {"correct horse battery"}}
-		req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/setup", strings.NewReader(form.Encode()))
-		if err != nil {
-			t.Fatal(err)
+		post := func(code, username string) *http.Response {
+			t.Helper()
+			form := url.Values{"code": {code}, "username": {username}, "password": {"correct horse battery"}, "password2": {"correct horse battery"}}
+			req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/setup", strings.NewReader(form.Encode()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Origin", "http://127.0.0.1:8080")
+			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp
 		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Origin", "http://127.0.0.1:8080")
-		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
+		// A failed sign-in step reaches the same log (amendment A65), with the
+		// address and nothing of what was sent. A wrong setup code is the one
+		// that costs no password hash.
+		const wrong, typed = "aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa", "typed-by-mistake"
+		if resp := post(wrong, typed); resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("POST /setup with a wrong code = %d", resp.StatusCode)
 		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login/enroll" {
+		if got := log.String(); !strings.Contains(got, `level=WARN msg="failed sign-in" step="setup code" user=(unknown) ip=127.0.0.1`) ||
+			strings.Contains(got, wrong) || strings.Contains(got, typed) {
+			t.Fatalf("the log after a failed sign-in step:\n%s", got)
+		}
+		if resp := post(m[1], "boss"); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login/enroll" {
 			t.Fatalf("POST /setup with the logged code = %d %v", resp.StatusCode, resp.Header)
 		}
 	})

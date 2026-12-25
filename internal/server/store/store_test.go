@@ -831,6 +831,95 @@ func TestRestoreOfAnOlderSnapshot(t *testing.T) {
 	})
 }
 
+// A rollback or an import to a state where another node has an address, a
+// container subnet or a name: the nodes are written one by one and each is
+// unique in its mesh, so Restore frees them first, also in a database from
+// before M8, where mesh_ip cannot be NULL.
+func TestRestoreMovesAddressesBetweenNodes(t *testing.T) {
+	fresh := func(t *testing.T) *Store {
+		s, _, _ := openTest(t)
+		return s
+	}
+	for db, open := range map[string]func(*testing.T) *Store{"new": fresh, "before M8": openBeforeM8} {
+		for _, c := range []struct {
+			name  string
+			field func(*SnapNode) *string
+		}{
+			{"name", func(n *SnapNode) *string { return &n.Name }},
+			{"mesh_ip", func(n *SnapNode) *string { return &n.MeshIP }},
+			{"mesh_ip6", func(n *SnapNode) *string { return &n.MeshIP6 }},
+			{"container_subnet", func(n *SnapNode) *string { return &n.ContainerSubnet }},
+			{"container_subnet6", func(n *SnapNode) *string { return &n.ContainerSubnet6 }},
+		} {
+			t.Run(db+"/"+c.name, func(t *testing.T) {
+				s := open(t)
+				insertTopology(t, s)
+				tx(t, s, func(t2 *MeshTx) error {
+					vps1, vps2 := mustNode(t, t2, "vps-1"), mustNode(t, t2, "vps-2")
+					vps1.MeshIP6, vps2.MeshIP6 = testfix.VPS1.MeshIP6, testfix.VPS2.MeshIP6
+					vps1.ContainerSubnet, vps1.ContainerSubnet6 = testfix.ContainerSubnet, testfix.ContainerSubnet6
+					for _, n := range []Node{vps1, vps2} {
+						if err := t2.UpdateNode(n); err != nil {
+							return err
+						}
+					}
+					// The two swap it (a subnet only vps-1 has moves to
+					// vps-2), and then have it back as it was.
+					was, swapped := mustSnapshot(t, t2), mustSnapshot(t, t2)
+					a, b := c.field(&swapped.Nodes[0]), c.field(&swapped.Nodes[1])
+					*a, *b = *b, *a
+					for _, snap := range []Snapshot{swapped, was} {
+						if err := t2.Restore(snap); err != nil {
+							return err
+						}
+						want, err := snap.Encode()
+						if err != nil {
+							return err
+						}
+						got, err := mustSnapshot(t, t2).Encode()
+						if err != nil {
+							return err
+						}
+						if string(got) != string(want) {
+							t.Errorf("restored\n%s\nwant\n%s", got, want)
+						}
+					}
+					return nil
+				})
+			})
+		}
+	}
+}
+
+// A restore that fails changes nothing: the names and addresses it freed on
+// the way are back too.
+func TestFailedRestoreChangesNothing(t *testing.T) {
+	s, _, _ := openTest(t)
+	insertTopology(t, s)
+	encoded := func() string {
+		var b []byte
+		tx(t, s, func(t2 *MeshTx) error {
+			var err error
+			b, err = mustSnapshot(t, t2).Encode()
+			return err
+		})
+		return string(b)
+	}
+	before := encoded()
+	bad, err := DecodeSnapshot([]byte(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad.Nodes[1].MeshIP = bad.Nodes[0].MeshIP // an edited export can say so
+	err = s.MeshTx(context.Background(), FirstMesh, func(t2 *MeshTx) error { return t2.Restore(bad) })
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `restore node "vps-2"`) {
+		t.Errorf("one address on two nodes: %v, want ErrConflict naming vps-2", err)
+	}
+	if after := encoded(); after != before {
+		t.Errorf("after the failed restore\n%s\nwant\n%s", after, before)
+	}
+}
+
 func TestSplitDomains(t *testing.T) {
 	if got := SplitDomains(" example.lan, ,home.arpa,"); !slices.Equal(got, []string{"example.lan", "home.arpa"}) {
 		t.Errorf("SplitDomains = %v", got)

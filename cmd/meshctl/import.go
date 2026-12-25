@@ -12,7 +12,7 @@ import (
 )
 
 func setupImport(fs *flag.FlagSet, e *env) action {
-	data := fs.String("data", "/data", "the server's data directory (the server must be stopped)")
+	data := fs.String("data", controlData(e), "the server's data directory (the server must be stopped; default $MESHCTL_DATA, else /data)")
 	mesh := fs.String("mesh", "", "the mesh to replace, created when it does not exist; needed when the control plane has more than one")
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 1, "<file>"); err != nil {

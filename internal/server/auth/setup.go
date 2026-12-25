@@ -70,16 +70,18 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 func (s *Service) FirstAdmin(ctx context.Context, ip, code, username, password string) (Pending, error) {
 	now := s.now()
 	key := "(setup)" + ip // never a username; keeps one address's guesses from locking out another's
-	if err := s.lock.Check(ip, key, now); err != nil {
-		return Pending{}, err
-	}
-	c, err := validate.SetupCode("setup_code", code)
+	try, err := s.lock.Begin(ip, key, now)
 	if err != nil {
 		return Pending{}, err
 	}
-	if !s.setupMatches(c) {
-		s.lock.Fail(ip, key, now)
+	c, err := validate.SetupCode("setup_code", code)
+	if err == nil && !s.setupMatches(c) {
+		s.failed(try, "setup code", "") // the username is for a user still to be made
 		return Pending{}, ErrSetupCode
+	}
+	s.lock.TakeBack(try) // no code at all, or the right one, which forgives no failure before it
+	if err != nil {
+		return Pending{}, err
 	}
 	name, err := validate.Username("username", username)
 	if err != nil {
@@ -88,7 +90,11 @@ func (s *Service) FirstAdmin(ctx context.Context, ip, code, username, password s
 	if err := CheckPassword(password); err != nil {
 		return Pending{}, err
 	}
-	u := store.User{Username: name, PasswordHash: HashPassword(password, s.params), Admin: true}
+	hash, err := s.hashes.hash(ctx, password)
+	if err != nil {
+		return Pending{}, err
+	}
+	u := store.User{Username: name, PasswordHash: hash, Admin: true}
 	err = s.db.Tx(ctx, func(tx *store.Tx) error {
 		n, err := tx.Admins()
 		if err != nil {
@@ -102,11 +108,10 @@ func (s *Service) FirstAdmin(ctx context.Context, ip, code, username, password s
 	if err != nil {
 		return Pending{}, err
 	}
-	s.lock.Succeed(ip, key)
 	s.setupMu.Lock()
 	s.setup = nil
 	s.setupMu.Unlock()
-	return s.Login(ctx, ip, name, password)
+	return s.create(ctx, u, "", now)
 }
 
 // setupMatches compares a canonical code with the kept one in constant time.

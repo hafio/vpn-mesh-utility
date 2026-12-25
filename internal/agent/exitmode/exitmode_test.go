@@ -41,28 +41,32 @@ func TestDesiredIsWgQuicksExitRouting(t *testing.T) {
 
 func TestSyncTurnsExitModeOnAndOff(t *testing.T) {
 	p := &agentfake.Policy{}
-	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 6 {
+	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 7 {
 		t.Fatalf("on = %d, %v", n, err)
 	}
-	// Routes first: the table is ready before any traffic is sent to it.
-	if !strings.HasPrefix(p.Calls[0], "add IPv4 default dev wg0") || !strings.HasPrefix(p.Calls[1], "add IPv6 blackhole") {
+	// The mark table, then the routes: both are ready before any traffic is
+	// sent to the tunnel.
+	if p.Calls[0] != "add table inet meshctl-exit" || !strings.HasPrefix(p.Calls[1], "add IPv4 default dev wg0") ||
+		!strings.HasPrefix(p.Calls[2], "add IPv6 blackhole") {
 		t.Fatalf("calls %q", p.Calls)
 	}
 	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 0 {
 		t.Fatalf("a second Sync changed %d (%v)", n, err)
 	}
 	p.Calls = nil
-	if n, err := exitmode.Sync(p, 0, "wg0", false, false); err != nil || n != 6 {
+	if n, err := exitmode.Sync(p, 0, "wg0", false, false); err != nil || n != 7 {
 		t.Fatalf("off = %d, %v", n, err)
 	}
 	// Rules first: nothing is sent to a table that is being emptied.
-	if !strings.HasPrefix(p.Calls[0], "del IPv4 rule") || !strings.HasPrefix(p.Calls[5], "del IPv6 blackhole") {
+	if !strings.HasPrefix(p.Calls[0], "del IPv4 rule") || !strings.HasPrefix(p.Calls[5], "del IPv6 blackhole") ||
+		p.Calls[6] != "del table inet meshctl-exit" {
 		t.Fatalf("calls %q", p.Calls)
 	}
 	rules, _ := p.Rules()
 	routes, _ := p.Routes(proto.RouteTable)
-	if len(rules)+len(routes) != 0 {
-		t.Fatalf("left behind %v %v", rules, routes)
+	marks, _ := p.Marks(0)
+	if len(rules)+len(routes) != 0 || marks != exitmode.MarksNone {
+		t.Fatalf("left behind %v %v, mark table %d", rules, routes, marks)
 	}
 }
 
@@ -78,7 +82,7 @@ func TestSyncWithoutIPv6PolicyRouting(t *testing.T) {
 	rules, _ := p.Rules()
 	routes, _ := p.Routes(proto.RouteTable)
 	wantRules, wantRoutes := exitmode.Desired(0, "wg0", true, false, false)
-	if !errors.Is(err, exitmode.ErrIPv6Unguarded) || n != 3 || !slices.Equal(rules, wantRules) || !slices.Equal(routes, wantRoutes) {
+	if !errors.Is(err, exitmode.ErrIPv6Unguarded) || n != 4 || !slices.Equal(rules, wantRules) || !slices.Equal(routes, wantRoutes) {
 		t.Fatalf("exit on = %d, %v; rules %v, routes %v", n, err, rules, routes)
 	}
 	if !strings.Contains(err.Error(), "disable_ipv6") {
@@ -90,8 +94,8 @@ func TestSyncReplacesAStaleRuleOfItsOwn(t *testing.T) {
 	p := &agentfake.Policy{NoIPv6: true}
 	stale := exitmode.Rule{Family: exitmode.IPv4, Priority: 100, Table: 51820, SuppressPrefixlen: -1, NotMark: 51820}
 	p.Install(stale)
-	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 4 {
-		t.Fatalf("Sync = %d, %v (one route, two rules, one removal)", n, err)
+	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 5 {
+		t.Fatalf("Sync = %d, %v (the mark table, one route, two rules, one removal)", n, err)
 	}
 	if rules, _ := p.Rules(); slices.Contains(rules, stale) || len(rules) != 2 {
 		t.Fatalf("rules %v", rules)
@@ -125,7 +129,7 @@ func TestSyncReportsEachFailure(t *testing.T) {
 	}{
 		{failOn: "Rules", on: true},
 		{failOn: "Routes", on: true},
-		{failOn: "AddRule", on: true, n: 1},
+		{failOn: "AddRule", on: true, n: 2},
 		{failOn: "DelRule", rule: &suppress},
 		{failOn: "DelRoute", route: &tunnel},
 	} {
@@ -147,7 +151,7 @@ func TestSyncReportsEachFailure(t *testing.T) {
 // moment passes without one.
 func TestSyncCarriesIPv6ThroughTheExit(t *testing.T) {
 	p := &agentfake.Policy{}
-	if n, err := exitmode.Sync(p, 0, "wg0", true, true); err != nil || n != 6 {
+	if n, err := exitmode.Sync(p, 0, "wg0", true, true); err != nil || n != 7 {
 		t.Fatalf("on with IPv6 = %d, %v", n, err)
 	}
 	six := exitmode.Route{Family: exitmode.IPv6, Table: proto.RouteTable, Link: "wg0"}
@@ -164,7 +168,7 @@ func TestSyncCarriesIPv6ThroughTheExit(t *testing.T) {
 	if n, err := exitmode.Sync(p, 0, "wg0", true, true); err != nil || n != 1 {
 		t.Fatalf("back = %d, %v", n, err)
 	}
-	if n, err := exitmode.Sync(p, 0, "wg0", false, true); err != nil || n != 6 {
+	if n, err := exitmode.Sync(p, 0, "wg0", false, true); err != nil || n != 7 {
 		t.Fatalf("off = %d, %v", n, err)
 	}
 }
@@ -194,10 +198,10 @@ func TestSlotOf(t *testing.T) {
 // the lower slot keeps them; exit off never touches another slot's rules.
 func TestOneMeshCarriesTheExit(t *testing.T) {
 	p := &agentfake.Policy{NoIPv6: true}
-	if n, err := exitmode.Sync(p, 1, "wg1", true, false); err != nil || n != 3 {
+	if n, err := exitmode.Sync(p, 1, "wg1", true, false); err != nil || n != 4 {
 		t.Fatalf("slot 1 on = %d, %v", n, err)
 	}
-	want := "add IPv4 default dev wg1 table 51822,add IPv4 rule 32754: lookup 254 suppress_prefixlength 0," +
+	want := "add table inet meshctl1-exit,add IPv4 default dev wg1 table 51822,add IPv4 rule 32754: lookup 254 suppress_prefixlength 0," +
 		"add IPv4 rule 32755: lookup 51822 not fwmark 0xca6c"
 	if got := strings.Join(p.Calls, ","); got != want {
 		t.Fatalf("slot 1's calls %s", got)
@@ -219,10 +223,10 @@ func TestOneMeshCarriesTheExit(t *testing.T) {
 	for _, r := range rules {
 		p.Install(r)
 	}
-	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 1 {
+	if n, err := exitmode.Sync(p, 0, "wg0", true, false); err != nil || n != 2 {
 		t.Fatalf("slot 0 holding rules too = %d, %v", n, err)
 	}
-	if n, err := exitmode.Sync(p, 1, "wg1", true, false); !errors.Is(err, exitmode.ErrExitTaken) || !strings.Contains(err.Error(), "wg0") || n != 3 {
+	if n, err := exitmode.Sync(p, 1, "wg1", true, false); !errors.Is(err, exitmode.ErrExitTaken) || !strings.Contains(err.Error(), "wg0") || n != 4 {
 		t.Fatalf("slot 1 yielding = %d, %v", n, err)
 	}
 	if left, _ := p.Routes(proto.Slot(1).RouteTable()); len(left) != 0 {

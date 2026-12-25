@@ -52,10 +52,12 @@ The web UI (internal/server/ui) and the `meshctl user` commands share these acco
 | One running copy | amendment A50: a node holds one session; every request presents it with a one-time ticket, so two copies that share a data dir fall out of step within a heartbeat. The copy sent back to hello waits while the holder is challenged, and is refused (signed `duplicate`) when the holder answers with its valid ticket; a copy on a machine other than the node's (the machine id it presents, a hash, pinned at join) is refused (signed `foreign`) and wipes its data dir. Sessions, tickets, challenge nonces and machine ids are random or hashed, kept as sha256, compared in constant time, and never logged, audited or written to `refused.json`. A second agent of the mesh in the same network namespace is refused before it starts (an abstract socket; a global mutex on Windows). The machine id is self-reported: it stops copies, not someone with root on the node's machine, who has its keys anyway. |
 | Sessions | a 256-bit cookie `__Host-meshctl`: HttpOnly, Secure, SameSite=Strict, Path=/, host-only. The server stores only its sha256. 12 h idle, 7 days absolute; a session that passed the password but not the second factor lives 5 min and authorizes nothing else. A password change, a TOTP reset or disabling the user ends every session of that user. |
 | CSRF | a per-session token, required (header `X-CSRF-Token` or form field `csrf`) on every request that changes something, compared in constant time. |
-| Guessing | 5 failures from one address within 15 min lock it out for 15 min; 20 failures for one username within an hour lock the username, from any address. Addresses come from `X-Forwarded-For` only when the peer is a `--trusted-proxies` network. |
+| Guessing | 5 failures from one address within 15 min lock it out for 15 min; 20 failures for one username within an hour lock the username, from any address. A wrong password, a wrong or used authenticator code, a wrong setup code and a wrong current password on the Account page are each a failure (amendment A65). A right password takes back only its own attempt: the failures before it go on counting until the sign-in is complete (password and code, or password and a confirmed enrolment), so whoever has the password cannot guess codes without limit. An attempt counts from the moment it is let in, so a burst gets no more guesses than the limit. Addresses come from `X-Forwarded-For` only when the peer is a `--trusted-proxies` network. |
+| Password hashing load | amendment A65: one password hash runs at a time (64 MiB each, under the control plane's 256 MiB cap) and never inside a database transaction, so sign-ins cannot hold up heartbeats or pages. A sign-in that arrives while another password is being checked is refused at once with 503, `Retry-After: 5` and `the control plane is checking other sign-ins; try again in a few seconds`; it is not hashed and not counted as a failure. Password changes, new users and the first admin wait for their turn. A password reset, or a user disabled, while a password is being checked wins: no session is opened under the old one. |
+| Trace of failed sign-ins | every failed password, authenticator code and setup code is a warning in the control plane's log, `failed sign-in` with `step` (`password`, `code`, `setup code`, `current password` for a password change), `user` and `ip`; the failure that starts a lockout adds `sign-in lockout: too many failures from one address` or `... for one username`, with `until`. `user` is the username only when a user of that name exists, else `(unknown)`: people type passwords into that field, so nothing that was typed is logged, and an error of the store during a sign-in is logged without the name too. A wrong setup code always says `(unknown)`. Never the password, the code or a secret. Attempts refused by a running lockout or because another sign-in is being checked are not logged. |
 | Accounts | created and recovered with `meshctl user add / passwd / reset-totp` on the server host (they open the database directly, so they work with the server stopped). Every account change is audited, without secrets. Users are never exported. |
 | First admin | amendment A52: while no enabled admin exists, every start logs a one-time setup code (100 random bits) and the setup page `/setup` makes the first admin with it, then enrols their authenticator. The code is the one secret the control plane logs: only while no admin exists, only its sha256 kept, in memory, compared in constant time, never stored or audited; it dies with the first admin (made there or by `meshctl user add`) and at the next start. Wrong codes count as failed sign-ins from their address; the form takes posts from the UI's own origin only; with an admin, `/setup` only redirects to the sign-in. Whoever can read the control plane's log until the first admin exists can claim it: make the admin right after the first start. |
-| Who manages what | amendment A49: an admin manages every mesh, the meshes themselves and the users; any other user manages, fully, the meshes granted to them (`meshctl user grant <name> --mesh <mesh>`, or the Users page) and nothing else. A mesh not granted answers the same 404 as one that does not exist, its name is in no switcher, and the user's audit log holds their meshes' entries alone. The role and the grants are read with the session on every request, so a change applies at once. A mesh needs no user of its own: the admins, or the control plane's host, manage it. The first user is always an admin (one asked to manage a single mesh is refused); the last enabled admin can neither lose the role nor be disabled; an admin can neither change their own role nor disable themselves. The admin socket and the `meshctl` commands on the host keep full access. |
+| Who manages what | amendment A49: an admin manages every mesh, the meshes themselves and the users; any other user manages, fully, the meshes granted to them (`meshctl user grant <name> --mesh <mesh>`, or the Users page) and nothing else. A mesh not granted answers the same 404 as one that does not exist, its name is in no switcher, and the user's audit log holds their meshes' entries alone. A change refused because it overlaps another mesh names that mesh, its network or its domain only to an admin and to the host's commands; any other user reads that another mesh of the control plane has it (`TestAnOverlapNamesTheMeshOnlyToAnAdmin`, `TestOverlapDoesNotNameAnUngrantedMesh`). The role and the grants are read with the session on every request, so a change applies at once. A mesh needs no user of its own: the admins, or the control plane's host, manage it. The first user is always an admin (one asked to manage a single mesh is refused); the last enabled admin can neither lose the role nor be disabled; an admin can neither change their own role nor disable themselves. The admin socket and the `meshctl` commands on the host keep full access. |
 
 ## The web UI's pages (internal/server/ui)
 
@@ -114,6 +116,10 @@ docs/containers.md is held to the same by `TestContainerSamples`:
 | limits | 256 MiB memory, 256 pids |
 
 The image is distroless static, built `CGO_ENABLED=0` from pinned base-image digests.
+The one dependency that is not pinned, on purpose, is the trivy scanner: the dev scripts run
+`aquasec/trivy:latest` when no `trivy` is on `PATH`, and the release workflow's SHA-pinned trivy
+action fetches the latest trivy. The dev scripts give that container no Docker socket, only the
+saved image, read-only. In the release workflow it runs in the job that may push to GHCR.
 
 ## Agent service (systemd)
 
@@ -360,9 +366,12 @@ cannot send as another, and a container network is its node's /24. Same-node tra
 its own containers, two of its containers) does not cross a hub and is not filtered.
 
 A hub enforces it in a table of the agent's own (`table inet meshctl`, nftables over netlink, no
-binary; IPv6 between mesh addresses is filtered as IPv4 is, M8): installed before firewalld lets the mesh through the mesh zone, so the zone is never open
-without the table; a config that fails to install it is not applied (safe apply puts the previous
-one back). An accept in one nftables table does not end the walk through another, so the table
+binary; IPv6 between mesh addresses is filtered as IPv4 is, M8): installed before the hub gets the peers it filters and before firewalld
+lets the mesh through the mesh zone. A config whose table cannot be installed is not applied, and
+it fails closed (amendment A66): the previous table goes on filtering the previous peers and the
+previous config is put back at once; with no table of the agent's in place (after a reboot, or
+after `nft flush ruleset`) every peer is taken off the interface, or the interface is removed, so
+the hub is out of the mesh, not open, until an apply succeeds. An accept in one nftables table does not end the walk through another, so the table
 only ever takes away what firewalld lets through: a packet arriving on the public interface stays
 in the public zone, whatever its source. A changed policy deletes the connection tracking of mesh
 flows, so an open connection the new policy denies stops at its next packet. Every apply and the
@@ -430,7 +439,9 @@ route's interface on Windows.
 A spoke's connections to the control plane leave the host past the tunnel too (amendment A62), so
 a dead exit can be turned off: the network the spoke is on sees that it talks to the control
 plane, as it sees WireGuard's packets to the hubs. The addresses it was last reached at are kept
-in `server.json` (0600) in the data dir and dialled when DNS does not lead to it. They are hints,
+in `server.json` (0600) in the data dir and dialled when DNS does not lead to it. An address is kept
+only after TLS verified the certificate on it (apart from the look-up before a cached exit), and
+one whose handshake fails, a captive portal for instance, moves behind the others. They are hints,
 not trust: TLS checks the certificate against the name in the URL whichever address answers, and
 the agent's requests and the control plane's answers are signed as always.
 
@@ -540,15 +551,26 @@ The agent marks `wg0` with the link alias `meshctl` and refuses to configure an 
 it, so a host's existing wg-quick setup is never taken over. Its routes carry protocol 201; it
 lists and removes only those (amendment A18). The exit-mode policy rules and the routes in table
 51820 carry protocol 201 too (amendment A27), so a host's own policy routing is never touched.
+While a Linux spoke uses an exit, the agent also adds an nftables table of its own,
+`table inet meshctl-exit` (slot s: `meshctl<s>-exit`, amendment A67). Its two rules only copy the
+fwmark 0xca6c from an outgoing packet to its connection and from the connection to the packets
+that come back, so that strict reverse path filtering takes the replies to the tunnel and to the
+control plane. Both chains accept everything: the table filters nothing, opens nothing, and
+touches no other mark and no other table. It goes with exit off, a refusal by the control plane
+and `agent reset`; at a plain stop it stays with exit mode's rules. The agent changes no
+rp_filter setting; it only reads it.
 
 ## Several meshes on one host
 
 The agents of two meshes on one host (amendment A49) name everything after their mesh's slot --
-interface, tables, rule priorities, firewalld zone and policies, nftables table, bridge, ports --
+interface, tables, rule priorities, firewalld zone and policies, nftables tables (the mesh firewall's and exit mode's mark table),
+bridge, ports --
 and each lists, changes and removes only its own, so neither can undo the other's isolation. The
 host is a member of both and reachable from both; its tunnels carry nothing from one mesh into the
 other: a packet a node of mesh A routes through the host towards mesh B leaves the host on B's
 tunnel with A's source address, which no peer of B accepts (WireGuard's allowed IPs; e2e
 `TestTwoMeshes`). The overlap checks keep two meshes' addresses and DNS domains apart, so neither
 mesh's routes nor its resolver registration capture the other's. One mesh at a time carries the
-host's internet (exit mode).
+host's internet (exit mode). The fwmark is every slot's, so one slot's mark table also carries the
+mark for the other meshes' tunnels on that host, which lets their replies in and gives no mesh
+access to another.

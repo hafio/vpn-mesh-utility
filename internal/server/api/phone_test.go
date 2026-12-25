@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
@@ -153,5 +154,103 @@ func TestPhoneProfileNeedsAServer(t *testing.T) {
 	}
 	if n := h.node(t, "phone"); n.Enrolled || n.WGPubKey != "" || h.audits(t, "phone.profile") != 0 {
 		t.Fatalf("a refused profile changed the phone: %+v", n)
+	}
+}
+
+// A hub with only an IPv6 endpoint (amendment A46) serves a phone that
+// dials IPv6, as its relay hub and as its exit.
+func TestPhoneProfileOverIPv6(t *testing.T) {
+	h := newHarness(t)
+	h.seedDual(t, func(n *store.Node) {
+		if n.Name == "vps-1" {
+			n.Endpoint, n.Endpoint6, n.CanExit = "", "[2001:db8::10]:51820", true
+		}
+	}, testfix.VPS1, testfix.Phone)
+	for exit, allowed := range map[string]string{
+		"":      testfix.MeshCIDR + ", " + testfix.MeshCIDR6,
+		"vps-1": testfix.MeshCIDR + ", " + testfix.MeshCIDR6 + ", 0.0.0.0/0, ::/0",
+	} {
+		var p PhoneProfile
+		code, eb := adminCall(t, h, http.MethodPost, AdminNodes+"/phone/phone", PhoneRequest{Exit: exit}, &p)
+		if code != 200 || !strings.Contains(p.Profile, "Endpoint = [2001:db8::10]:51820\nAllowedIPs = "+allowed+"\n") {
+			t.Errorf("a dual phone, exit %q: %d %q, want the IPv6 endpoint with %s", exit, code, eb.Message, allowed)
+		}
+	}
+
+	// The hub's host has no IPv4 at all, as its agent reports: no peer
+	// carries the hub's IPv4 resolver, so the profile names the IPv6 one
+	// alone.
+	if err := h.st.MeshTx(context.Background(), store.FirstMesh, func(tx *store.MeshTx) error {
+		return tx.SetHostFamilies(testfix.VPS1.ID, proto.FamilyIPv6)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var p PhoneProfile
+	code, eb := adminCall(t, h, http.MethodPost, AdminNodes+"/phone/phone", PhoneRequest{}, &p)
+	if code != 200 || !strings.Contains(p.Profile, "\nDNS = "+testfix.VPS1.MeshIP6+"\n") ||
+		!strings.Contains(p.Profile, "\nAllowedIPs = "+testfix.MeshCIDR6+"\n") {
+		t.Errorf("a hub on an IPv6-only host: %d %q, want its IPv6 resolver and network alone", code, eb.Message)
+	}
+}
+
+// A phone gets no profile it could not use (amendment A68): not without a
+// hub it can dial, not when its relay hub is none of those, and not with an
+// exit that is none of them, which would leave its internet outside the
+// tunnel. Refused, its key stays.
+func TestPhoneProfileNeedsHubsThePhoneDials(t *testing.T) {
+	for _, c := range []struct {
+		name, exit string
+		edit       func(*store.Node)
+		want       []string
+	}{
+		{"only hubs with IPv6 endpoints", "", func(n *store.Node) {
+			if n.Role == string(proto.RoleHub) {
+				n.Endpoint, n.Endpoint6 = "", "[2001:db8::"+strings.TrimPrefix(n.Name, "vps-")+"]:51820"
+			}
+		}, []string{"can dial none of the hubs", "ip_family (ipv4)", "--family dual"}},
+		{"its relay hub has an IPv6 endpoint alone", "", func(n *store.Node) {
+			switch n.Name {
+			case "vps-2":
+				n.Endpoint = ""
+			case "phone":
+				n.PrimaryHubID = testfix.VPS2.ID
+			}
+		}, []string{"cannot dial its relay hub", "it can dial vps-1, vps-3", "--hub vps-1"}},
+		{"an exit with an IPv6 endpoint alone", "vps-2", func(n *store.Node) {
+			if n.Name == "vps-2" {
+				n.Endpoint = ""
+			}
+		}, []string{"vps-2 cannot be this phone's exit", "ip_family (ipv4)"}},
+		{"an exit with an IPv6 mesh address alone", "vps-2", func(n *store.Node) {
+			if n.Name == "vps-2" {
+				n.Family, n.MeshIP = proto.FamilyIPv6, ""
+			}
+		}, []string{"vps-2 cannot be this phone's exit", "no mesh address family"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.seedDual(t, func(n *store.Node) {
+				switch n.Name {
+				case "phone":
+					n.Family, n.MeshIP6 = proto.FamilyIPv4, ""
+				case "vps-2":
+					n.CanExit = true
+				}
+				c.edit(n)
+			}, testfix.VPS1, testfix.VPS2, testfix.VPS3, testfix.Phone)
+			before := h.latestVersion(t)
+			code, eb := adminCall(t, h, http.MethodPost, AdminNodes+"/phone/phone", PhoneRequest{Exit: c.exit}, nil)
+			if code != http.StatusConflict || eb.Code != proto.CodeConflict {
+				t.Fatalf("%d %+v, want 409", code, eb)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(eb.Message, want) {
+					t.Errorf("the refusal lacks %q: %s", want, eb.Message)
+				}
+			}
+			if n := h.node(t, "phone"); n.WGPubKey != testfix.WGKey(testfix.Phone.Key) || h.latestVersion(t) != before || h.audits(t, "phone.profile") != 0 {
+				t.Errorf("a refused profile changed the phone: %+v, version %d (was %d)", n, h.latestVersion(t), before)
+			}
+		})
 	}
 }

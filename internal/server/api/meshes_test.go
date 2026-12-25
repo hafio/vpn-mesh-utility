@@ -359,6 +359,64 @@ func TestMeshesStayApart(t *testing.T) {
 	}
 }
 
+// The refusal of an overlap says which mesh has the network or the domain
+// only to one who may know every mesh -- an admin, the host's commands,
+// the control plane itself. A user of some meshes, a node and an actor
+// nobody knows read that it is another mesh's. Nothing is written for any.
+func TestAnOverlapNamesTheMeshOnlyToAnAdmin(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.nodes().SetIPv6(ctx, cli(), IPv6Request{Prefix: testfix.MeshCIDR6}); err != nil {
+		t.Fatal(err)
+	}
+	lab := h.addLab(t)
+	ops, boss := store.User{Username: "ops", PasswordHash: "none"}, store.User{Username: "boss", PasswordHash: "none", Admin: true}
+	if err := h.st.Tx(ctx, func(tx *store.Tx) error {
+		if err := tx.InsertUser(&ops); err != nil {
+			return err
+		}
+		if _, err := tx.GrantMesh(ops.ID, lab.ID); err != nil {
+			return err
+		}
+		return tx.InsertUser(&boss)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := h.nodes().In(lab.ID)
+	set := func(req SettingsRequest) func(Actor) error {
+		return func(by Actor) error {
+			_, err := s.SetSettings(ctx, by, req)
+			return err
+		}
+	}
+	for _, c := range []struct {
+		change       func(Actor) error
+		mine, theirs string
+	}{
+		{set(SettingsRequest{MeshCIDR: ptr("10.77.128.0/17")}), "its IPv4 network 10.77.128.0/17 overlaps", "10.77.0.0/16"},
+		{func(by Actor) error {
+			_, err := s.SetIPv6(ctx, by, IPv6Request{Prefix: "fd10:77::/60"})
+			return err
+		}, "its IPv6 prefix fd10:77::/60 overlaps", testfix.MeshCIDR6},
+		{set(SettingsRequest{Zone: ptr("files.mesh")}), "its DNS domain files.mesh is", "mesh"},
+		{set(SettingsRequest{Domains: &[]string{"files.mesh"}}), "its DNS domain files.mesh is", "mesh"},
+	} {
+		for _, by := range []Actor{cli(), {Name: "system"}, {Name: "user:boss", UserID: boss.ID}} {
+			refused(t, c.change(by), http.StatusConflict, "mesh lab: "+c.mine+" mesh default's "+c.theirs)
+		}
+		for _, by := range []Actor{{Name: "user:ops", UserID: ops.ID}, {Name: "user:gone", UserID: 99}, {Name: "user:boss"}, {Name: "node:4"}} {
+			err := c.change(by)
+			refused(t, err, http.StatusConflict, "mesh lab: "+c.mine+" another mesh's")
+			if _, text := ErrorMessage(err); strings.Contains(text, "default") || strings.Contains(text, "10.77.0.0/16") || strings.Contains(text, testfix.MeshCIDR6) {
+				t.Errorf("%s reads of the other mesh: %s", by.Name, text)
+			}
+		}
+	}
+	if m, err := s.ShowMesh(ctx, "lab"); err != nil || m.MeshCIDR != "10.78.0.0/16" || m.MeshCIDR6 != "" || m.Zone != "lab" || len(m.Domains) != 0 {
+		t.Fatalf("a refused change was written: %+v, %v", m, err)
+	}
+}
+
 // Every admin route but the meshes' own takes ?mesh=; a name that is not a
 // mesh name is refused before the database, an unknown one says how to list
 // them, and the admin client names its mesh on each request.

@@ -110,7 +110,7 @@ func TestMeshCommands(t *testing.T) {
 	if out := run(exitFailure, "mesh", "rm", "lab"); !strings.Contains(out, "still has 1 node(s) (nas)") {
 		t.Fatalf("mesh rm with a node:\n%s", out)
 	}
-	run(exitOK, "node", "rm", "nas", "--mesh", "lab")
+	run(exitOK, "node", "rm", "nas", "--yes", "--mesh", "lab")
 	if out := run(exitOK, "mesh", "rm", "lab"); !strings.Contains(out, "removed mesh lab") {
 		t.Fatalf("mesh rm:\n%s", out)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -130,6 +131,11 @@ func startData(e *env) (string, error) {
 	}
 	return d, nil
 }
+
+// controlData is the default of --data in the control plane's commands:
+// MESHCTL_DATA, else /data, as start has it (amendment A70). What opens or
+// makes files there validates the path.
+func controlData(e *env) string { return cmp.Or(e.getenv("MESHCTL_DATA"), "/data") }
 
 // startPort is MESHCTL_PORT, else 8080.
 func startPort(e *env) (int, error) {

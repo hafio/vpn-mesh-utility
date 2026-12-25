@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,6 +28,7 @@ type rig struct {
 	svc   *Service
 	st    *store.Store
 	clock *testfix.Clock
+	logs  bytes.Buffer
 }
 
 func newRig(t *testing.T) *rig {
@@ -40,7 +43,8 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{svc: New(Config{DB: st, Sealer: sealer, Now: clock.Now, Params: cheap}), st: st, clock: clock}
+	r := &rig{st: st, clock: clock}
+	r.svc = New(Config{DB: st, Sealer: sealer, Now: clock.Now, Params: cheap, Log: slog.New(slog.NewTextHandler(&r.logs, nil))})
 	if _, err := r.svc.AddUser(context.Background(), "cli", "admin", password, Access{Admin: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +166,203 @@ func TestLoginLocksOutAfterFiveFailures(t *testing.T) {
 	r.clock.Advance(ipLockout)
 	if _, err := r.svc.Login(ctx, ip, "admin", password); err != nil {
 		t.Fatalf("after the lockout: %v", err)
+	}
+}
+
+// The right password does not forgive wrong codes: signing in again between
+// guesses would leave the second factor without a limit. Both counts reach
+// their lockout, which refuses the right code too; only a complete sign-in
+// clears them (amendment A65).
+func TestAPasswordDoesNotForgiveWrongCodes(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		limit int
+		from  func(i int) string // the address of guess i
+		later string             // the address of what the lockout refuses
+	}{
+		{"one address", ipFailures, func(int) string { return ip }, ip},
+		{"one username from many addresses", userFailures, func(i int) string { return fmt.Sprintf("198.51.100.%d", i) }, "203.0.113.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			_, secret := r.enroll(t)
+			r.clock.Advance(time.Minute)
+			// guess signs in and sends a wrong code, n times over; it returns
+			// the last session, which still waits for its code.
+			guess := func(n int) string {
+				t.Helper()
+				cookie := ""
+				for i := range n {
+					p, err := r.svc.Login(ctx, c.from(i), "admin", password)
+					if err != nil {
+						t.Fatalf("sign-in %d = %v", i+1, err)
+					}
+					if _, err := r.svc.SecondFactor(ctx, c.from(i), p.Cookie, "000000"); !errors.Is(err, ErrBadCode) {
+						t.Fatalf("wrong code %d = %v", i+1, err)
+					}
+					cookie = p.Cookie
+				}
+				return cookie
+			}
+
+			// One short of the limit, then a complete sign-in: all forgiven.
+			cookie := guess(c.limit - 1)
+			if _, err := r.svc.SecondFactor(ctx, c.from(0), cookie, code(t, secret, r.clock.Now())); err != nil {
+				t.Fatalf("the right code after %d wrong ones = %v", c.limit-1, err)
+			}
+			r.clock.Advance(time.Minute) // a fresh TOTP step
+
+			cookie = guess(c.limit)
+			var le *LockoutError
+			if _, err := r.svc.Login(ctx, c.later, "admin", password); !errors.As(err, &le) {
+				t.Fatalf("a sign-in after %d wrong codes = %v, want a lockout", c.limit, err)
+			}
+			if _, err := r.svc.SecondFactor(ctx, c.later, cookie, code(t, secret, r.clock.Now())); !errors.As(err, &le) {
+				t.Fatalf("the right code after %d wrong ones = %v, want a lockout", c.limit, err)
+			}
+		})
+	}
+}
+
+// A confirmed enrolment completes the first sign-in, so it clears the counts
+// as a code does.
+func TestAConfirmedEnrolmentClearsTheCounts(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	wrong := func() {
+		t.Helper()
+		for i := range ipFailures - 1 {
+			if _, err := r.svc.Login(ctx, ip, "admin", "wrong horse battery"); !errors.Is(err, ErrBadLogin) {
+				t.Fatalf("wrong password %d = %v", i+1, err)
+			}
+		}
+	}
+	wrong()
+	r.enroll(t)
+	wrong()
+	if _, err := r.svc.Login(ctx, ip, "admin", password); err != nil {
+		t.Fatalf("a sign-in after %d failures = %v", ipFailures-1, err)
+	}
+}
+
+// Every failed password and code, and the start of a lockout, is logged with
+// the address and, when a user of that name exists, the username. Nothing that
+// was typed is: people type passwords into the username field. A sign-in that
+// works, or is refused by the lockout, is not logged.
+func TestFailedSignInsLeaveATrace(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	const wrong, wrongCode, typed = "wrong horse battery", "135790", "typed-in-the-wrong-field"
+	_, secret := r.enroll(t)
+	r.clock.Advance(time.Minute)
+	if r.logs.Len() != 0 {
+		t.Fatalf("a sign-in without a failure logged %q", r.logs.String())
+	}
+
+	for _, name := range []string{"admin", typed} {
+		if _, err := r.svc.Login(ctx, ip, name, wrong); !errors.Is(err, ErrBadLogin) {
+			t.Fatalf("a wrong password = %v", err)
+		}
+	}
+	p, err := r.svc.Login(ctx, ip, "admin", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range ipFailures - 2 {
+		if _, err := r.svc.SecondFactor(ctx, ip, p.Cookie, wrongCode); !errors.Is(err, ErrBadCode) {
+			t.Fatalf("a wrong code = %v", err)
+		}
+	}
+	var le *LockoutError
+	if _, err := r.svc.Login(ctx, ip, "admin", password); !errors.As(err, &le) {
+		t.Fatalf("after %d failures = %v", ipFailures, err)
+	}
+
+	secrets := map[string]string{"password": password, "wrong password": wrong, "wrong code": wrongCode, "unknown username": typed,
+		"session cookie": p.Cookie, "authenticator secret": secret}
+	check := func(what string, want ...string) {
+		t.Helper()
+		got := strings.Split(strings.TrimSuffix(r.logs.String(), "\n"), "\n")
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d log lines, want %d:\n%s", what, len(got), len(want), r.logs.String())
+		}
+		for i := range want {
+			if !strings.HasSuffix(got[i], want[i]) {
+				t.Errorf("%s: log line %d = %q, want it to end in %q", what, i+1, got[i], want[i])
+			}
+		}
+		for name, s := range secrets {
+			if strings.Contains(r.logs.String(), s) {
+				t.Errorf("%s: the %s reached the log", what, name)
+			}
+		}
+	}
+	const wrongPassword = `level=WARN msg="failed sign-in" step=password `
+	const badCode = `level=WARN msg="failed sign-in" step=code user=admin ip=192.0.2.1`
+	check("one address",
+		wrongPassword+`user=admin ip=192.0.2.1`,
+		wrongPassword+`user=(unknown) ip=192.0.2.1`,
+		badCode, badCode, badCode,
+		`level=WARN msg="sign-in lockout: too many failures from one address" user=admin ip=192.0.2.1 until=2026-10-12T08:16:00.000Z`)
+
+	r.clock.Advance(userWindow) // the failures above no longer count
+	for name, logged := range map[string]string{"admin": "admin", typed: "(unknown)"} {
+		r.logs.Reset()
+		var want []string
+		for i := range userFailures {
+			from := fmt.Sprintf("198.51.100.%d", i)
+			if _, err := r.svc.Login(ctx, from, name, wrong); !errors.Is(err, ErrBadLogin) {
+				t.Fatalf("failure %d for one username = %v", i+1, err)
+			}
+			want = append(want, wrongPassword+"user="+logged+" ip="+from)
+		}
+		check("one username", append(want,
+			`level=WARN msg="sign-in lockout: too many failures for one username" user=`+logged+` ip=198.51.100.19 until=2026-10-12T10:01:00.000Z`)...)
+	}
+}
+
+// cancelDB cancels a request once its transaction has begun, so the first
+// statement in it fails.
+type cancelDB struct {
+	DB
+	cancel context.CancelFunc
+}
+
+func (c cancelDB) Tx(ctx context.Context, fn func(*store.Tx) error) error {
+	return c.DB.Tx(ctx, func(tx *store.Tx) error {
+		c.cancel()
+		return fn(tx)
+	})
+}
+
+// The web UI logs what fails in the store during a sign-in or the setup, so
+// the error carries the cause and not the username that was typed. It is no
+// failed sign-in.
+func TestAStoreFailureDoesNotNameTheUser(t *testing.T) {
+	r := newRig(t)
+	const typed = "typed-in-the-wrong-field"
+	during := func(run func(ctx context.Context, db DB) error) error {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		return run(ctx, cancelDB{r.st, cancel})
+	}
+	for what, err := range map[string]error{
+		"a sign-in": during(func(ctx context.Context, db DB) error {
+			r.svc.db = db
+			_, err := r.svc.Login(ctx, ip, typed, password)
+			return err
+		}),
+		"a new user": during(func(ctx context.Context, db DB) error {
+			return db.Tx(ctx, func(tx *store.Tx) error { return insertUser(tx, ActorSetup, &store.User{Username: typed}) })
+		}),
+	} {
+		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), typed) {
+			t.Errorf("%s that fails in the store = %v, want the cause without the username", what, err)
+		}
+	}
+	if n := len(r.svc.lock.ips) + len(r.svc.lock.users); n != 0 || r.logs.Len() != 0 {
+		t.Errorf("a store failure counted as a failed sign-in: %d entries, log %q", n, r.logs.String())
 	}
 }
 
@@ -419,13 +620,13 @@ func TestChangePassword(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
 	cookie, s := r.enrollOrLogin(t)
-	if err := r.svc.ChangePassword(ctx, s, "wrong horse battery", "another horse battery"); err == nil {
+	if err := r.svc.ChangePassword(ctx, ip, s, "wrong horse battery", "another horse battery"); err == nil {
 		t.Fatal("a wrong current password was accepted")
 	}
-	if err := r.svc.ChangePassword(ctx, s, password, "short"); err == nil {
+	if err := r.svc.ChangePassword(ctx, ip, s, password, "short"); err == nil {
 		t.Fatal("a short new password was accepted")
 	}
-	if err := r.svc.ChangePassword(ctx, s, password, "another horse battery"); err != nil {
+	if err := r.svc.ChangePassword(ctx, ip, s, password, "another horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.svc.Authorize(ctx, cookie); !errors.Is(err, ErrNoSession) {
@@ -436,6 +637,39 @@ func TestChangePassword(t *testing.T) {
 	}
 	if users, err := r.svc.Users(ctx); err != nil || len(users) != 1 {
 		t.Fatalf("Users = %v, %v", users, err)
+	}
+}
+
+// A wrong current password counts as a failed sign-in (amendment A65): after
+// five, the right one is refused too until the lockout ends. The session goes
+// on.
+func TestPasswordChangesAreThrottled(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	cookie, s := r.enrollOrLogin(t)
+	change := func(current string) error {
+		return r.svc.ChangePassword(ctx, ip, s, current, "another horse battery")
+	}
+	for i := range ipFailures {
+		if err := change("wrong horse battery"); !errors.Is(err, ErrWrongPassword) {
+			t.Fatalf("wrong current password %d = %v", i+1, err)
+		}
+	}
+	before := r.user(t, "admin").PasswordHash
+	var le *LockoutError
+	if err := change(password); !errors.As(err, &le) || r.user(t, "admin").PasswordHash != before {
+		t.Fatalf("the right one after %d wrong ones = %v, want a lockout and no change", ipFailures, err)
+	}
+	if _, err := r.svc.Authorize(ctx, cookie); err != nil {
+		t.Fatalf("the lockout ended the session: %v", err)
+	}
+	logs := r.logs.String()
+	if n := strings.Count(logs, `step="current password" user=admin ip=`+ip); n != ipFailures || !strings.Contains(logs, "sign-in lockout") {
+		t.Fatalf("%d of %d failures are in the log:\n%s", n, ipFailures, logs)
+	}
+	r.clock.Advance(ipLockout)
+	if err := change(password); err != nil {
+		t.Fatalf("the right one after the lockout = %v", err)
 	}
 }
 

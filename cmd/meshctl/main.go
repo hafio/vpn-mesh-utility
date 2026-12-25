@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/hafio/vpn-mesh-utility/internal/agent"
 )
 
@@ -50,6 +52,8 @@ type env struct {
 	now     func() time.Time
 	// password reads a password without echo (a terminal only).
 	password func(prompt string) (string, error)
+	// terminal says stdin is a terminal, so a command may ask on it.
+	terminal func() bool
 	// records is where install.sh --data records each mesh's data dir
 	// (amendment A56): recordsDir on Linux, "" (none) on Windows and in tests.
 	records string
@@ -70,7 +74,8 @@ func usagef(format string, args ...any) error {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	e := &env{version: version, stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
-		goos: runtime.GOOS, getenv: os.Getenv, now: time.Now, password: ttyPassword(os.Stdin, os.Stderr)}
+		goos: runtime.GOOS, getenv: os.Getenv, now: time.Now, password: ttyPassword(os.Stdin, os.Stderr),
+		terminal: func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }}
 	if e.goos != "windows" {
 		e.records = recordsDir
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -68,7 +69,7 @@ func (f *Failover) Run(ctx context.Context) {
 		case <-t.C:
 		}
 		if err := f.Check(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			f.Log.Error("relay failover: the hubs were not checked; the next check tries again", "err", err)
+			f.Log.Error("relay failover: not every hub was checked or moved; the next check tries again", "err", err)
 		}
 	}
 }
@@ -106,13 +107,16 @@ func (f *Failover) judge(now time.Time, lastSeen, lastHeard int64, cur hubState)
 // hubMove is one hub whose down state changes.
 type hubMove struct {
 	node     store.Node
+	mesh     string // its mesh's name
 	next     hubState
 	lastSeen int64
 }
 
 // Check judges every planned hub of every mesh once: a hub that goes down
 // or comes back is one reconciler write in its mesh; one that only starts
-// or stops looking healthy again is recorded as it is.
+// or stops looking healthy again is recorded as it is. A write one mesh
+// refuses, because its plan has errors, does not keep the other meshes'
+// hubs waiting: the errors come back joined.
 func (f *Failover) Check(ctx context.Context) error {
 	f.defaults()
 	now := f.Now()
@@ -123,7 +127,9 @@ func (f *Failover) Check(ctx context.Context) error {
 			return err
 		}
 		var nodes []store.Node
+		names := map[int64]string{}
 		for _, m := range meshes {
+			names[m.ID] = m.Name
 			in, err := tx.In(m.ID).Nodes()
 			if err != nil {
 				return err
@@ -132,7 +138,7 @@ func (f *Failover) Check(ctx context.Context) error {
 		}
 		for _, n := range nodes {
 			cur := hubState{down: n.DownSince, healthy: n.HealthySince}
-			if n.Role != string(proto.RoleHub) || !n.Enrolled || n.Disabled || n.Endpoint == "" {
+			if n.Role != string(proto.RoleHub) || !n.Enrolled || n.Disabled || (n.Endpoint == "" && n.Endpoint6 == "") {
 				if cur != (hubState{}) {
 					// Not a hub any more: it relays nothing, so nothing moves.
 					if err := tx.SetHubState(n.ID, 0, 0); err != nil {
@@ -149,7 +155,7 @@ func (f *Failover) Check(ctx context.Context) error {
 			switch {
 			case next == cur:
 			case (next.down == 0) != (cur.down == 0):
-				moves = append(moves, hubMove{node: n, next: next, lastSeen: n.LastSeen})
+				moves = append(moves, hubMove{node: n, mesh: names[n.MeshID], next: next, lastSeen: n.LastSeen})
 			default:
 				if err := tx.SetHubState(n.ID, next.down, next.healthy); err != nil {
 					return err
@@ -161,6 +167,7 @@ func (f *Failover) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failed []error
 	for _, m := range moves {
 		action, detail := "relay.restore", map[string]any{"down_since": m.node.DownSince}
 		if m.next.down != 0 {
@@ -171,7 +178,8 @@ func (f *Failover) Check(ctx context.Context) error {
 				return tx.SetHubState(m.node.ID, m.next.down, m.next.healthy)
 			})
 		if err != nil {
-			return err
+			failed = append(failed, fmt.Errorf("%s of hub %s in mesh %s was not written: %w", action, m.node.Name, m.mesh, err))
+			continue
 		}
 		if m.next.down != 0 {
 			f.Log.Warn("relay failover: a hub is down (no heartbeat, and no node hears from it); the pairs it relays go through other hubs",
@@ -180,5 +188,5 @@ func (f *Failover) Check(ctx context.Context) error {
 			f.Log.Info("relay failover: a hub is back; its pairs relay through it again", "hub", m.node.Name, "version", res.Version)
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }

@@ -332,7 +332,7 @@ func TestEnforcer(t *testing.T) {
 	}
 	step(a, 0, 1, 0)
 	step(b, 1, 2, 1)
-	k.Mark = "unmarked" // someone else's table under our name
+	k.Mark = policy.Unmarked // someone else's table under our name
 	step(b, 1, 3, 2)
 	k.ForgetErr = errors.New("conntrack: operation not permitted")
 	step(a, 1, 4, 3) // the flows keep going; the table is in
@@ -342,24 +342,33 @@ func TestEnforcer(t *testing.T) {
 	}
 	step(nil, 0, 4, 3)
 
+	// A failure is an ErrNoTable when no table of the agent's is known to be
+	// left in the kernel (amendment A66).
+	denied, full := errors.New("permission denied"), errors.New("no buffer space")
 	for name, c := range map[string]struct {
 		fail func()
 		rs   *policy.Ruleset
 		want string
+		none bool
 	}{
-		"read":    {func() { k.ReadErr = errors.New("permission denied") }, a, "read the table meshctl"},
-		"replace": {func() { k.ReplaceErr = errors.New("no buffer space") }, a, "install the table meshctl"},
-		"remove":  {func() { k.Mark, k.RemoveErr = "x", errors.New("busy") }, nil, "remove the table meshctl"},
+		"read":                  {func() { k.ReadErr = denied }, nil, "read the table meshctl", false},
+		"first install":         {func() { k.ReplaceErr = full }, a, "install the table meshctl", true},
+		"over an older policy":  {func() { k.Mark, k.ReplaceErr = b.Fingerprint(), full }, a, "install the table meshctl", false},
+		"over a table not ours": {func() { k.Mark, k.ReplaceErr = policy.Unmarked, full }, a, "install the table meshctl", true},
+		"over an unread one":    {func() { k.Mark, k.ReadErr, k.ReplaceErr = b.Fingerprint(), denied, full }, a, "nor could it be read: permission denied", true},
+		"remove":                {func() { k.Mark, k.RemoveErr = "x", errors.New("busy") }, nil, "remove the table meshctl", false},
 	} {
-		k.ReadErr, k.ReplaceErr, k.RemoveErr = nil, nil, nil
+		k.Mark, k.ReadErr, k.ReplaceErr, k.RemoveErr = "", nil, nil, nil
 		c.fail()
-		if _, err := e.Sync(c.rs); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: Sync = %v, want %q", name, err, c.want)
+		if _, err := e.Sync(c.rs); err == nil || !strings.Contains(err.Error(), c.want) || errors.Is(err, policy.ErrNoTable) != c.none {
+			t.Errorf("%s: Sync = %v, want %q, no table left: %v", name, err, c.want, c.none)
 		}
 	}
+	// One that only cannot be read is installed again, its flows judged anew.
+	k.Mark, k.ReadErr, k.ReplaceErr, k.RemoveErr = a.Fingerprint(), denied, nil, nil
+	step(a, 1, 5, 4)
 	// Another slot's table is named as such (amendment A49).
-	k.ReadErr = errors.New("permission denied")
-	if _, err := (&policy.Enforcer{K: k, Table: "meshctl2"}).Sync(a); err == nil || !strings.Contains(err.Error(), "read the table meshctl2") {
+	if _, err := (&policy.Enforcer{K: k, Table: "meshctl2"}).Sync(nil); err == nil || !strings.Contains(err.Error(), "read the table meshctl2") {
 		t.Errorf("slot 2's Sync = %v", err)
 	}
 	if !strings.Contains(policy.ErrNoKernel.Error(), "Linux nftables") {

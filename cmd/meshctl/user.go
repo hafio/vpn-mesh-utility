@@ -40,9 +40,27 @@ type userAction func(ctx context.Context, e *env, svc *auth.Service, name string
 
 func setupUser(act userAction) func(fs *flag.FlagSet, e *env) action {
 	return func(fs *flag.FlagSet, e *env) action {
-		data := fs.String("data", "/data", "the server's data directory")
+		data := fs.String("data", controlData(e), dataUsage)
 		return userRun(data, e, act)
 	}
+}
+
+// dataUsage is the help of the user commands' --data.
+const dataUsage = "the server's data directory (default $MESHCTL_DATA, else /data)"
+
+// openUsers opens the database in data for a user command. A directory
+// without one is refused: a fresh database there would take the user, and
+// the control plane would never see them (amendment A70).
+func openUsers(ctx context.Context, e *env, data string, readOnly bool) (*store.Store, error) {
+	db := filepath.Join(data, server.DBFile)
+	switch _, err := os.Stat(db); {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, fmt.Errorf("%s holds no %s: pass the control plane's data directory with --data or MESHCTL_DATA (the control plane makes the database when it first starts): %w",
+			data, server.DBFile, err)
+	case err != nil:
+		return nil, fmt.Errorf("look for the database in %s: %w (run as the control plane's user, or pass another --data)", data, err)
+	}
+	return store.Open(ctx, db, store.Options{Now: e.now, ReadOnly: readOnly})
 }
 
 // userRun opens the database and runs act on the one positional name.
@@ -51,7 +69,7 @@ func userRun(data *string, e *env, act userAction) action {
 		if err := wantArgs(args, 1, "<name>"); err != nil {
 			return err
 		}
-		st, err := store.Open(ctx, filepath.Join(*data, server.DBFile), store.Options{Now: e.now})
+		st, err := openUsers(ctx, e, *data, false)
 		if err != nil {
 			return err
 		}
@@ -63,7 +81,7 @@ func userRun(data *string, e *env, act userAction) action {
 // setupUserAdd creates a user (amendment A49): an admin with --admin, one
 // who manages a mesh with --mesh. The first user is always an admin.
 func setupUserAdd(fs *flag.FlagSet, e *env) action {
-	data := fs.String("data", "/data", "the server's data directory")
+	data := fs.String("data", controlData(e), dataUsage)
 	admin := fs.Bool("admin", false, "an admin manages every mesh, the meshes themselves and the users (the first user always is one)")
 	mesh := fs.String("mesh", "", "the mesh the user manages, alone (not for the first user, an admin; meshctl user grant adds more)")
 	run := userRun(data, e, func(ctx context.Context, e *env, svc *auth.Service, name string) error {
@@ -97,7 +115,7 @@ func setupUserAdd(fs *flag.FlagSet, e *env) action {
 // role.
 func setupUserGrant(on bool) func(fs *flag.FlagSet, e *env) action {
 	return func(fs *flag.FlagSet, e *env) action {
-		data := fs.String("data", "/data", "the server's data directory")
+		data := fs.String("data", controlData(e), dataUsage)
 		mesh := fs.String("mesh", "", "the mesh to grant or take away")
 		admin := fs.Bool("admin", false, "the admin role instead of a mesh")
 		run := userRun(data, e, func(ctx context.Context, e *env, svc *auth.Service, name string) error {
@@ -131,12 +149,12 @@ func setupUserGrant(on bool) func(fs *flag.FlagSet, e *env) action {
 }
 
 func setupUserList(fs *flag.FlagSet, e *env) action {
-	data := fs.String("data", "/data", "the server's data directory")
+	data := fs.String("data", controlData(e), dataUsage)
 	return func(ctx context.Context, args []string) error {
 		if err := wantArgs(args, 0, ""); err != nil {
 			return err
 		}
-		st, err := store.Open(ctx, filepath.Join(*data, server.DBFile), store.Options{Now: e.now, ReadOnly: true})
+		st, err := openUsers(ctx, e, *data, true)
 		if err != nil {
 			return err
 		}
