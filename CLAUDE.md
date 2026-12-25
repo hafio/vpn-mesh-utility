@@ -26,6 +26,22 @@ Build, vet, test, cov, scan, image, e2e, `go mod tidy`, `go get` and every git o
 the owner's. After a change, name the task (`./scripts/dev.sh all scan`, or the single task
 that applies) and continue from the output reported back.
 
+## Which model a sub-agent runs on
+
+Every sub-agent, workflow and planning agent names its model, chosen by how hard its task is. This
+replaces, for this project, the global rule that they all run on Sonnet, and is the sign-off that
+rule asks for before Haiku or Opus is used.
+
+| Model | For | Such as |
+| --- | --- | --- |
+| Haiku | mechanical work whose result is easy to check | finding files or callers, listing usages, a rename across docs, comparing a table with the flags it documents |
+| Sonnet | scoped work with a clear brief; the default when in doubt | one package's change with its tests and docs, one area of a review against a checklist |
+| Opus | work where a missed detail costs a host its network or the mesh its security | the wire contract, planner and migrations, routing and exit mode, auth and keys, concurrency, a bug that crosses packages, the second look at a Blocker |
+
+Split a task that mixes levels rather than running all of it on the highest, and send a result that
+turned out harder than its brief up one level instead of repeating it. A handful of tool calls needs
+no agent at all.
+
 ## Packages, and which way they may import
 
 - **`internal/server/...` and `internal/agent/...` never import each other.** They talk only

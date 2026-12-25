@@ -1055,13 +1055,14 @@ func TestExitModeWithoutIPv6PolicyRouting(t *testing.T) {
 // change.
 type exitHost struct {
 	*agentfake.Host
-	on    bool
-	calls []bool
-	err   error
+	on     bool
+	calls  []bool
+	direct []netip.Addr // the last call's
+	err    error
 }
 
-func (h *exitHost) SetExit(_ string, on bool) (int, error) {
-	h.calls = append(h.calls, on)
+func (h *exitHost) SetExit(_ string, on bool, direct []netip.Addr) (int, error) {
+	h.calls, h.direct = append(h.calls, on), direct
 	if h.err != nil {
 		return 0, h.err
 	}
@@ -1238,8 +1239,41 @@ func TestTeardownTriesEveryStep(t *testing.T) {
 	}
 }
 
+// The host that does exit mode is told what must not go into the tunnel
+// (amendment A62): each address a hub may be dialled on, of both families,
+// and the control plane's, each once.
+func TestExitThroughTheHostKeepsTheHubsDirect(t *testing.T) {
+	k, _ := wg.ParseKey(testfix.WGKey(5))
+	h := &exitHost{Host: agentfake.NewHost()}
+	control := []netip.Addr{netip.MustParseAddr("203.0.113.11"), netip.MustParseAddr("198.51.100.7")} // the first is vps-2's
+	d := apply.Deps{Host: h, Routes: agentfake.NewRoutes(), Sysctl: &agentfake.Sysctl{}, Iface: "wg0", Key: k,
+		Server: func() []netip.Addr { return control }}
+	var got []string
+	run := func() {
+		t.Helper()
+		if _, err := apply.New(d).Apply(context.Background(), testfix.DualSpokeConfig("vps-2")); err != nil || !h.on {
+			t.Fatalf("exit on = %v, host on %v", err, h.on)
+		}
+		got = nil
+		for _, a := range h.direct {
+			got = append(got, a.String())
+		}
+	}
+	run()
+	if want := []string{"198.51.100.7", "203.0.113.10", "203.0.113.11", "203.0.113.12", "2001:db8::11"}; !slices.Equal(got, want) {
+		t.Fatalf("direct = %v, want %v", got, want)
+	}
+	d.Server = nil
+	run()
+	if want := []string{"203.0.113.10", "203.0.113.11", "203.0.113.12", "2001:db8::11"}; !slices.Equal(got, want) {
+		t.Fatalf("without a known control plane: direct = %v, want %v", got, want)
+	}
+}
+
 // Where the host does exit mode (Windows), exit mode is turned off on the
-// interface before it goes; the container network goes too.
+// interface before it goes, and what a killed agent left of it without an
+// interface goes too, but nothing where the interface is another's; the
+// container network goes too.
 func TestTeardownThroughTheHost(t *testing.T) {
 	ctx := context.Background()
 	k, _ := wg.ParseKey(testfix.WGKey(5))
@@ -1250,6 +1284,16 @@ func TestTeardownThroughTheHost(t *testing.T) {
 	}
 	if _, err := e.Teardown(ctx, nil); err != nil || h.on {
 		t.Fatalf("Teardown = %v, exit on %v", err, h.on)
+	}
+	for _, foreign := range []bool{false, true} {
+		h = &exitHost{Host: agentfake.NewHost(), on: true}
+		if foreign {
+			h.AddForeignLink("wg0")
+		}
+		e = apply.New(apply.Deps{Host: h, Routes: agentfake.NewRoutes(), Sysctl: &agentfake.Sysctl{}, Iface: "wg0", Key: k})
+		if _, err := e.Teardown(ctx, nil); err != nil || h.on != foreign {
+			t.Fatalf("Teardown without an interface of ours (another's %v) = %v, exit on %v", foreign, err, h.on)
+		}
 	}
 
 	cfg := testfix.ContainerSpokeConfig()

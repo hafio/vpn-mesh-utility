@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,6 +59,9 @@ const (
 	// RefusedFile says why the control plane refused this copy of the node
 	// (amendment A50); it outlives the wipe after a foreign refusal.
 	RefusedFile = "refused.json"
+	// ServerFile is the control plane's addresses as last reached, so a
+	// node whose exit is dead still finds it (amendment A62).
+	ServerFile = "server.json"
 	// sigSuffix names the signature beside a cached body: config.json.sig.
 	sigSuffix = ".sig"
 )
@@ -445,4 +449,40 @@ func (d *Dir) SaveJoinRecord(r JoinRecord) error {
 		return fmt.Errorf("encode %s: %w", JoinFile, err)
 	}
 	return fsutil.WriteAtomic(d.Path, JoinFile, append(b, '\n'), 0o600)
+}
+
+// ServerAddrs is where the control plane named Host was last reached, the
+// most recent first.
+type ServerAddrs struct {
+	Host  string       `json:"host"`
+	Addrs []netip.Addr `json:"addrs"`
+}
+
+// ServerAddrs reads the addresses saved for host; none saved, or saved for
+// another host, is nil. An entry that is no address is dropped.
+func (d *Dir) ServerAddrs(host string) ([]netip.Addr, error) {
+	// Read as strings, so one bad entry does not lose the others.
+	var saved struct {
+		Host  string   `json:"host"`
+		Addrs []string `json:"addrs"`
+	}
+	ok, err := d.readJSON(ServerFile, &saved)
+	if err != nil {
+		return nil, fmt.Errorf("%w; it is ignored until the control plane is reached again", err)
+	}
+	if !ok || !strings.EqualFold(saved.Host, host) {
+		return nil, nil
+	}
+	var addrs []netip.Addr
+	for _, s := range saved.Addrs {
+		if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
+			addrs = append(addrs, a)
+		}
+	}
+	return addrs, nil
+}
+
+// SaveServerAddrs writes server.json.
+func (d *Dir) SaveServerAddrs(host string, addrs []netip.Addr) error {
+	return d.writeJSON(ServerFile, ServerAddrs{Host: host, Addrs: addrs})
 }

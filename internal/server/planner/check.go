@@ -147,7 +147,7 @@ func Check(in Input) []Problem {
 	checkSegmentation(in, p.servers, errf, warnf)
 	for _, n := range sortedByID(in.Nodes) {
 		if n.PrimaryHub != 0 && !isServer(n.PrimaryHub) {
-			errf(n.Name, "primary hub (node id %d) is not a hub", n.PrimaryHub)
+			errf(n.Name, "relay hub (node id %d) is not a hub", n.PrimaryHub)
 		}
 		if n.ExitVia != 0 {
 			exit, ok := byID[n.ExitVia]
@@ -183,7 +183,7 @@ func Check(in Input) []Problem {
 			case !ok:
 				warnf(n.Name, "there is no reachable hub to peer with yet")
 			case n.PrimaryHub != 0 && hub != n.PrimaryHub:
-				warnf(n.Name, "primary hub %q is not reachable; relaying through %q until it is back", byID[n.PrimaryHub].Name, byID[hub].Name)
+				warnf(n.Name, "relay hub %q is not reachable; relaying through %q until it is back", byID[n.PrimaryHub].Name, byID[hub].Name)
 			}
 			if ok && !p.reachesAServer(n) {
 				warnf(n.Name, "can reach none of the hubs: none shares an address family with it, or none has an endpoint its ip_family (%s) lets it dial",

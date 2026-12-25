@@ -58,8 +58,19 @@ func newQR(text string) (qrCode, error) {
 	return qrCode{View: fmt.Sprintf("-%d -%d %d %d", quietZone, quietZone, side, side), Path: b.String()}, nil
 }
 
+// tunnelNameMax is the longest tunnel name the WireGuard app for Android
+// takes, as Linux does for an interface; it names a tunnel after its file.
+const tunnelNameMax = 15
+
+// fileName is what a phone's profile files are called, without the
+// extension: its name, cut to a tunnel name and not at a hyphen.
+func fileName(node string) string {
+	return strings.TrimRight(node[:min(len(node), tunnelNameMax)], "-")
+}
+
 type phoneData struct {
 	Node     string
+	File     string // fileName
 	Exit     string
 	QR       qrCode
 	Profile  string
@@ -75,7 +86,7 @@ func (u *ui) phoneProfile(w http.ResponseWriter, r *http.Request, s auth.Session
 		u.renderNode(w, r, s, status, page{Error: msg})
 		return
 	}
-	d := phoneData{Node: p.Node.Name, Exit: p.Exit, Profile: p.Profile, Warnings: p.Warnings}
+	d := phoneData{Node: p.Node.Name, File: fileName(p.Node.Name), Exit: p.Exit, Profile: p.Profile, Warnings: p.Warnings}
 	pg := page{Flash: changed("New key for "+p.Node.Name, api.NodeChange{Version: p.Version})}
 	if d.QR, err = newQR(p.Profile); err != nil {
 		u.Log.Warn("phone profile has no QR code", "node", p.Node.Name, "err", err)

@@ -5,12 +5,13 @@
 <fieldset class="section"><legend>Network</legend>
 <label>Mesh CIDR <input name="mesh_cidr" value="{{.MeshCIDR}}"{{if .CIDRLocked}} readonly{{end}}></label>
 <label>Default MTU <input name="default_mtu" value="{{.DefaultMTU}}" inputmode="numeric" pattern="[0-9]{1,4}" title="1280 to 1500"></label>
-<label>Default hub <select name="default_hub">
+<label>Default relay hub <select name="default_hub">
 <option value="">lowest-id hub</option>
 {{- range .Servers}}
 <option value="{{.}}"{{if eq . $.Data.DefaultHub}} selected{{end}}>{{.}}</option>
 {{- end}}
 </select></label>
+<p class="hint">It carries the traffic between spokes and phones that have no relay hub of their own.</p>
 <label>Keepalive (seconds) <input name="keepalive" value="{{.Keepalive}}" inputmode="numeric" pattern="[0-9]{1,4}" title="1 to 3600"></label>
 <p class="hint">Hubs keep each other and their spokes alive with it, and it is the keepalive of every spoke and phone without one of its own.</p>
 <label>UDP retry (minutes) <input name="udp_retry" value="{{.UDPRetry}}" inputmode="numeric" pattern="[0-9]{1,4}" title="0 (never) to 1440"></label>

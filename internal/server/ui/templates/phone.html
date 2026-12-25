@@ -7,11 +7,11 @@
 <p>While the tunnel is on, only mesh traffic goes through it; the phone's DNS lookups go to its hub's resolver, which answers <code>.mesh</code> names and forwards the rest.</p>
 {{- end}}
 {{- if .QR.Path}}
-<svg class="qr" viewBox="{{.QR.View}}" role="img" aria-label="QR code of the profile"><path d="{{.QR.Path}}"/></svg>
+<svg class="qr" data-download="{{.File}}.png" viewBox="{{.QR.View}}" role="img" aria-label="QR code of the profile"><path d="{{.QR.Path}}"/></svg>
 {{- end}}
 <h2>Or as a file</h2>
-<p>Save this as <code>{{.Node}}.conf</code> and import it in the app.</p>
-<pre class="secret">{{.Profile}}</pre>
+<p>Reading this on the phone itself? Import <code>{{.File}}.conf</code> in the app instead: download it, or save this text under that name. A downloaded file or picture holds the private key: delete it once the phone has the profile.</p>
+<pre class="secret" data-download="{{.File}}.conf">{{.Profile}}</pre>
 {{- range .Warnings}}
 <p class="warning">{{.}}</p>
 {{- end}}

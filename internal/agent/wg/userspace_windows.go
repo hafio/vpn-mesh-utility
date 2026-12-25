@@ -41,9 +41,14 @@ type userspace struct {
 	bind conn.Bind
 	// watch follows the host's default routes while exit mode is on;
 	// exitIf4 and exitIf6 are the interfaces the tunnel's own packets are
-	// bound to (0: none).
+	// bound to (0: none; exitIf4 is 0 while watch is set only when the
+	// IPv4 packets are being dropped, the host having no default route).
 	watch            *winipcfg.RouteChangeCallback
 	exitIf4, exitIf6 uint32
+	// direct are the addresses exit mode keeps direct routes to (amendment
+	// A62), and slot the mesh slot whose metric marks them.
+	direct []netip.Addr
+	slot   proto.Slot
 }
 
 // NewUserspace opens the Windows backend: wintun.dll goes beside
@@ -195,7 +200,8 @@ func (u *userspace) Close() error {
 	return nil
 }
 
-// closeLocked closes the device, which closes the adapter and its routes.
+// closeLocked closes the device, which closes the adapter and its routes,
+// and removes exit mode's direct routes, which are on other interfaces.
 // The caller holds mu.
 func (u *userspace) closeLocked() {
 	if u.watch != nil {
@@ -206,50 +212,155 @@ func (u *userspace) closeLocked() {
 		u.dev.Close()
 		u.dev = nil
 	}
+	if u.direct != nil {
+		if _, err := syncDirect(0, u.slot, nil); err != nil {
+			u.log.Warn("exit mode: direct routes are left behind; they go with the next start or a reboot", "err", err)
+		}
+	}
 	u.name, u.tun, u.luid, u.bind, u.exitIf4, u.exitIf6 = "", nil, 0, nil, 0, 0
+	u.direct, u.slot = nil, 0
 }
 
 // SetExit turns exit mode on or off (wg.ExitRouter): the split default
-// routes on the adapter, and the tunnel's own packets bound to the
-// physical interface so they never loop into the tunnel (amendment A11).
+// routes on the adapter, and two things that keep the tunnel's own packets
+// from looping into the tunnel: direct routes to the addresses of direct
+// through the host's own gateway (amendment A62), and the tunnel's sockets
+// bound to the physical interface (amendment A11). The binding alone did
+// not hold on a real laptop, so it is only the second line of defence. On,
+// the split default routes come last, and off, they go first, so there is
+// never a moment when the tunnel's packets can loop.
 // While another mesh's adapter holds the split default routes (amendment
 // A49), exit mode stays off and the error wraps exitmode.ErrExitTaken; of
 // two that hold them at once, the lower slot keeps them.
-func (u *userspace) SetExit(name string, on bool) (int, error) {
-	luid, _, err := u.adapter(name)
-	if err != nil {
-		return 0, err
+func (u *userspace) SetExit(name string, on bool, direct []netip.Addr) (int, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	own, isSlot := proto.InterfaceSlot(name)
+	if u.dev == nil || u.name != name {
+		switch {
+		case on:
+			return 0, fmt.Errorf("%s is not a WireGuard interface of this agent", name)
+		case !isSlot:
+			return 0, nil
+		}
+		return syncDirect(0, own, nil) // what a killed agent left behind
 	}
-	have, others, err := exitRoutes(luid)
+	have, others, err := exitRoutes(u.luid)
 	if err != nil {
 		return 0, err
 	}
 	var taken error
-	if own, _ := proto.InterfaceSlot(name); on {
+	if on {
 		if holder, ok := exitmode.Holder(own, len(have) > 0, others); ok {
 			on, taken = false, exitmode.Taken(holder)
 		}
 	}
 	n := 0
+	if on {
+		// Kept before the sync, so that closing removes a partial one.
+		u.direct, u.slot = append([]netip.Addr{}, direct...), own
+		if n, err = syncDirect(u.luid, own, u.direct); err != nil {
+			return n, err
+		}
+		c, err := u.bindExit(true)
+		n += c
+		if err != nil {
+			return n, err
+		}
+	}
 	for _, p := range routes.ExitPrefixes {
 		switch {
 		case on && !have[p]:
-			if err := luid.AddRoute(p, unspecified(p), 0); err != nil {
+			if err := u.luid.AddRoute(p, unspecified(p), 0); err != nil {
 				return n, fmt.Errorf("exit mode: add route %s via %s: %w", p, name, err)
 			}
 			n++
 		case !on && have[p]:
-			if err := luid.DeleteRoute(p, unspecified(p)); err != nil {
+			if err := u.luid.DeleteRoute(p, unspecified(p)); err != nil {
 				return n, fmt.Errorf("exit mode: remove route %s via %s: %w", p, name, err)
 			}
 			n++
 		}
 	}
-	c, err := u.bindExit(on)
-	if err != nil {
-		return n + c, err
+	if on {
+		return n, nil
 	}
-	return n + c, taken
+	c, err := u.bindExit(false)
+	n += c
+	if err != nil {
+		return n, err
+	}
+	c, err = syncDirect(u.luid, own, nil)
+	n += c
+	if err != nil {
+		return n, err
+	}
+	u.direct = nil
+	return n, taken
+}
+
+// syncDirect makes slot s's direct routes what exitmode.Direct asks for to
+// reach want past the tunnel, adding before it removes, and says how many
+// changes it made. tunnel is this agent's adapter (0: none). The routes are
+// in the active store only, so they end with a reboot.
+func syncDirect(tunnel winipcfg.LUID, s proto.Slot, want []netip.Addr) (int, error) {
+	have, err := hostRoutes(tunnel)
+	if err != nil {
+		return 0, err
+	}
+	add, del := exitmode.Direct(s, want, have)
+	n := 0
+	for _, r := range add {
+		switch err := winipcfg.LUID(r.Iface).AddRoute(r.Prefix, r.NextHop, r.Metric); {
+		case errors.Is(err, windows.ERROR_OBJECT_ALREADY_EXISTS):
+		case err != nil:
+			return n, fmt.Errorf("exit mode: add the direct route %s via %s: %w", r.Prefix, r.NextHop, err)
+		default:
+			n++
+		}
+	}
+	for _, r := range del {
+		switch err := winipcfg.LUID(r.Iface).DeleteRoute(r.Prefix, r.NextHop); {
+		case errors.Is(err, windows.ERROR_NOT_FOUND):
+		case err != nil:
+			return n, fmt.Errorf("exit mode: remove the direct route %s via %s: %w", r.Prefix, r.NextHop, err)
+		default:
+			n++
+		}
+	}
+	return n, nil
+}
+
+// hostRoutes are the host's routes of both families, as exitmode.Direct
+// reads them. An interface that cannot be read counts as down.
+func hostRoutes(tunnel winipcfg.LUID) ([]exitmode.HostRoute, error) {
+	var out []exitmode.HostRoute
+	for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
+		rows, err := winipcfg.GetIPForwardTable2(family)
+		if err != nil {
+			return nil, fmt.Errorf("exit mode: list routes: %w", err)
+		}
+		ifaces := map[winipcfg.LUID]exitmode.HostRoute{} // the interface's part of a route
+		for i := range rows {
+			r := &rows[i]
+			h, ok := ifaces[r.InterfaceLUID]
+			if !ok {
+				h = exitmode.HostRoute{Iface: uint64(r.InterfaceLUID), Tunnel: r.InterfaceLUID == tunnel, Down: true}
+				if ipif, err := r.InterfaceLUID.IPInterface(family); err == nil {
+					h.IfMetric, h.Down = ipif.Metric, !ipif.Connected
+				}
+				if g, err := r.InterfaceLUID.GUID(); err == nil {
+					if _, ours := adapterSlot(g.Data1, g.Data2, g.Data3, g.Data4); ours {
+						h.Tunnel = true
+					}
+				}
+				ifaces[r.InterfaceLUID] = h
+			}
+			h.Prefix, h.NextHop, h.Metric = r.DestinationPrefix.Prefix(), r.NextHop.Addr(), r.Metric
+			out = append(out, h)
+		}
+	}
+	return out, nil
 }
 
 func unspecified(p netip.Prefix) netip.Addr {
@@ -290,11 +401,10 @@ func exitRoutes(luid winipcfg.LUID) (map[netip.Prefix]bool, []proto.Slot, error)
 }
 
 // bindExit binds the tunnel's sockets to the interfaces of the host's
-// default routes, and binds them again whenever those routes move
-// (another Wi-Fi network); off, it lets the sockets go back to routing.
+// default routes, and binds them again (and syncs the direct routes)
+// whenever those routes move (another Wi-Fi network); off, it lets the
+// sockets go back to routing. The caller holds mu.
 func (u *userspace) bindExit(on bool) (int, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
 	b, ok := u.bind.(conn.BindSocketToInterface)
 	switch {
 	case !ok && on:
@@ -362,7 +472,7 @@ func (u *userspace) DefaultIfIndex(v6 bool) (uint32, error) {
 	return defaultInterface(luid, family)
 }
 
-// rebind follows the default routes to their new interfaces.
+// rebind follows the default routes to their new interfaces and gateways.
 func (u *userspace) rebind() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -370,9 +480,27 @@ func (u *userspace) rebind() {
 	if u.watch == nil || !ok {
 		return
 	}
+	// First, and whether or not the interface changed: another Wi-Fi network
+	// usually keeps the interface but has a new gateway.
+	switch n, err := syncDirect(u.luid, u.slot, u.direct); {
+	case err != nil:
+		u.log.Error("exit mode: could not move the direct routes to the new network", "err", err)
+	case n > 0:
+		u.log.Info("exit mode: the direct routes follow the network", "changes", n)
+	}
 	idx4, err := defaultInterface(u.luid, windows.AF_INET)
 	if err != nil {
+		if u.exitIf4 == 0 {
+			return // already dropping, and said so
+		}
 		u.log.Warn("exit mode: the host has no default route now; the tunnel waits for one", "err", err)
+		// Drop the IPv4 packets meanwhile, so they cannot loop into the
+		// tunnel; bindLocked lifts this once there is a route again.
+		if err := b.BindSocketToInterface4(0, true); err != nil {
+			u.log.Error("exit mode: could not stop the tunnel's IPv4 packets", "err", err)
+			return
+		}
+		u.exitIf4 = 0
 		return
 	}
 	if idx6, _ := defaultInterface(u.luid, windows.AF_INET6); idx4 == u.exitIf4 && idx6 == u.exitIf6 {

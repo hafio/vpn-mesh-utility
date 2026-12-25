@@ -146,6 +146,13 @@ type Deps struct {
 	// spoke's; nil keeps every hub on UDP.
 	TCPServer TCPServer
 	TCPClient TCPClient
+	// Server is where the agent last reached the control plane; a host that
+	// does exit mode itself keeps those addresses out of the tunnel, like
+	// the hubs' endpoints (amendment A62). nil is none.
+	Server func() []netip.Addr
+	// Probe sends each address a datagram (internal/agent/probe, amendment
+	// A63); nil sends none.
+	Probe func([]netip.Addr)
 	// Slot is the agent's mesh's slot (amendment A49): a config for
 	// another is refused, and the host's rules, tables and names are the
 	// slot's.
@@ -197,7 +204,8 @@ func (e *StepError) Unwrap() error { return e.Err }
 // Samples are taken at the heartbeats, so a second of their timing is
 // forgiven. A config without HubKeepalive comes from a control plane whose
 // hubs send no keepalive and answer only at their handshakes, every two
-// minutes: a hub is then dead after legacyDeadAfter.
+// minutes: a hub is then dead after legacyDeadAfter. A hub's keepalive may
+// be silenced by the node's own, so Probe has it answer (amendment A63).
 //
 // A dead hub is dialled on its next way: its endpoint, its fallback (the
 // other address family), then its TCP fallback (WireGuard over TLS to its
@@ -234,6 +242,10 @@ type Engine struct {
 	// left is each peer that left the TCP fallback and has not yet shown
 	// that UDP carries it (tcpLeft), by key.
 	left map[wg.Key]*tcpLeft
+	// asks are the hubs Probe has answer (amendment A63), and asked when it
+	// last asked each, by key.
+	asks  []asking
+	asked map[wg.Key]time.Time
 	// names6 are the mesh's containers' IPv6 addresses (the mesh view's
 	// names, M8), sorted, which the containers' side answers for too.
 	names6 []netip.Addr
@@ -308,7 +320,7 @@ func New(d Deps) *Engine {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Engine{d: d, dial: map[wg.Key]*dialing{}, rx: map[wg.Key]rxSeen{}, left: map[wg.Key]*tcpLeft{}}
+	return &Engine{d: d, dial: map[wg.Key]*dialing{}, rx: map[wg.Key]rxSeen{}, left: map[wg.Key]*tcpLeft{}, asked: map[wg.Key]time.Time{}}
 }
 
 // Apply runs the steps for cfg.
@@ -372,6 +384,7 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 		return fail(StepValidate, err)
 	}
 	e.keepEndpoints(cfg, &dev)
+	e.asks = askings(cfg)
 	want, err := routes.Desired(cfg)
 	if err != nil {
 		return fail(StepValidate, err)
@@ -447,7 +460,7 @@ func (e *Engine) Apply(ctx context.Context, cfg proto.NodeConfig) (Result, error
 			return fail(StepExit, err)
 		}
 	case ok:
-		n, err := router.SetExit(e.d.Iface, exitOn)
+		n, err := router.SetExit(e.d.Iface, exitOn, e.direct(cfg))
 		res.Changes += n
 		switch {
 		case errors.Is(err, exitmode.ErrExitTaken):
@@ -630,6 +643,26 @@ func proxied(cfg proto.NodeConfig, addrs []netip.Prefix, names6 []netip.Addr) []
 				out = append(out, pf.Addr())
 			}
 		}
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return slices.Compact(out)
+}
+
+// direct are the addresses that must leave the host past the tunnel while
+// exit mode is on (amendment A62): every endpoint a peer may be dialled on --
+// the TCP fallback has the endpoint's address -- and the control plane's,
+// sorted.
+func (e *Engine) direct(cfg proto.NodeConfig) []netip.Addr {
+	var out []netip.Addr
+	for _, p := range cfg.Peers {
+		for _, s := range []string{p.Endpoint, p.Fallback} {
+			if ap, err := netip.ParseAddrPort(s); err == nil {
+				out = append(out, ap.Addr().Unmap())
+			}
+		}
+	}
+	if e.d.Server != nil {
+		out = append(out, e.d.Server()...)
 	}
 	slices.SortFunc(out, netip.Addr.Compare)
 	return slices.Compact(out)
@@ -1037,8 +1070,10 @@ func (e *Engine) Teardown(ctx context.Context, cfg *proto.NodeConfig) (int, erro
 	case e.d.Exit != nil:
 		c, err := exitmode.Sync(e.d.Exit, e.d.Slot, e.d.Iface, false, false)
 		step(StepExit, c, err)
-	case ok && ours:
-		c, err := router.SetExit(e.d.Iface, false)
+	case ok && !foreign:
+		// Also without the interface: an agent that was killed took it along
+		// but not its routes past the tunnel (amendment A62).
+		c, err := router.SetExit(e.d.Iface, false, nil)
 		step(StepExit, c, err)
 	}
 	if ours {
@@ -1051,6 +1086,7 @@ func (e *Engine) Teardown(ctx context.Context, cfg *proto.NodeConfig) (int, erro
 		step(StepInterface, 0, err)
 	}
 	e.dial, e.left, e.names6 = map[wg.Key]*dialing{}, map[wg.Key]*tcpLeft{}, nil
+	e.asks, e.asked = nil, map[wg.Key]time.Time{}
 	return n, errors.Join(errs...)
 }
 

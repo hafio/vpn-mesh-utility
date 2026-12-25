@@ -713,6 +713,118 @@ func TestRunKeepsTheOldConfigWhenANewOneFails(t *testing.T) {
 	}
 }
 
+// Where the control plane was reached is remembered in the data dir, so a
+// node whose exit is dead finds it without DNS (amendment A62); a damaged
+// file is ignored, and the log says so.
+func TestControlPlaneAddressIsRemembered(t *testing.T) {
+	dir, pub := newDir(t)
+	_, srv := newFakeServer(t, pub, testfix.SpokeConfig(""), nil)
+	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrollAs(t, dir, "http://localhost:"+port, testfix.Laptop)
+	r := startWith(t, dir, "", nil)
+	want := []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+	eventually(t, "the config and the control plane's address", func() bool {
+		got, err := dir.ServerAddrs("localhost")
+		return r.peers() == 3 && err == nil && slices.Equal(got, want)
+	})
+	r.stop(t)
+
+	enr, err := dir.Enrollment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	d := &Deps{Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	c, err := d.controlDialer(dir, enr, nil)
+	if err != nil || !slices.Equal(c.Addrs(), want) || logs.Len() != 0 {
+		t.Fatalf("the next run knows %v, %v; log %q", c.Addrs(), err, logs.String())
+	}
+	if err := os.WriteFile(filepath.Join(dir.Path, state.ServerFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err = d.controlDialer(dir, enr, nil)
+	if err != nil || len(c.Addrs()) != 0 || !strings.Contains(logs.String(), "ignoring the control plane's remembered addresses") {
+		t.Fatalf("a damaged %s: %v, %v; log %q", state.ServerFile, c.Addrs(), err, logs.String())
+	}
+}
+
+// exitHost does exit mode itself, as the Windows host does, and records
+// what it is to keep out of the tunnel.
+type exitHost struct {
+	*agentfake.Host
+	mu     sync.Mutex
+	direct []netip.Addr
+}
+
+func (h *exitHost) SetExit(_ string, _ bool, direct []netip.Addr) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.direct = direct
+	return 0, nil
+}
+
+// A control plane reached at a new address while exit mode is on is kept
+// out of the tunnel there too, without waiting for the drift check
+// (amendment A62).
+func TestExitFollowsTheControlPlanesAddress(t *testing.T) {
+	k, err := wg.ParseKey(testfix.WGKey(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := netip.MustParseAddr("198.51.100.7")
+	h := &exitHost{Host: agentfake.NewHost()}
+	on, off := testfix.SpokeConfig("vps-2"), testfix.SpokeConfig("")
+	r := &runner{log: slog.New(slog.DiscardHandler), addrKick: make(chan struct{}, 1), statusKick: make(chan struct{}, 1), applied: &on,
+		engine: apply.New(apply.Deps{Host: h, Routes: agentfake.NewRoutes(), Sysctl: &agentfake.Sysctl{}, Iface: Interface, Key: k,
+			Server: func() []netip.Addr { return []netip.Addr{control} }})}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.addrLoop(ctx)
+	}()
+	kick(r.addrKick)
+	eventually(t, "the new address kept out of the tunnel", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return slices.Contains(h.direct, control)
+	})
+	cancel()
+	<-done
+	r.applied = &off
+	if r.exitOn() {
+		t.Error("a config without an exit counts as exit mode on")
+	}
+}
+
+// The heartbeat has the hubs answer (amendment A63).
+func TestHeartbeatProbesTheHubs(t *testing.T) {
+	dir, pub := newDir(t)
+	_, srv := newFakeServer(t, pub, testfix.SpokeConfig(""), nil)
+	enrollAs(t, dir, srv.URL, testfix.Laptop)
+	var (
+		mu     sync.Mutex
+		probed []string
+	)
+	startWith(t, dir, "", func(d *Deps) {
+		d.Probe = func(addrs []netip.Addr) {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, a := range addrs {
+				probed = append(probed, a.String())
+			}
+		}
+	})
+	eventually(t, "a probe of each hub", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Equal(probed, []string{testfix.VPS1.MeshIP, testfix.VPS2.MeshIP, testfix.VPS3.MeshIP})
+	})
+}
+
 // `meshctl exit` reaches the server through the agent (amendment A10); the
 // agent then fetches the new config at once and turns exit mode on.
 func TestExitThroughTheLocalAPI(t *testing.T) {

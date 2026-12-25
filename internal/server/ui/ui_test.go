@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -190,7 +191,7 @@ func (r *rig) signInAs(name string) (string, string) {
 func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 	r := newRig(t)
 	cookie, _ := r.signIn()
-	for _, p := range []string{"/login", "/", "/m/default/nodes", "/m/default/versions", "/m/default/audit", "/m/default/settings", "/users", "/account", "/static/app.css", "/static/forms.js", "/static/copy.js", "/static/favicon.svg", "/nope"} {
+	for _, p := range []string{"/login", "/", "/m/default/nodes", "/m/default/versions", "/m/default/audit", "/m/default/settings", "/users", "/account", "/static/app.css", "/static/forms.js", "/static/copy.js", "/static/download.js", "/static/mobile.js", "/static/favicon.svg", "/nope"} {
 		w := r.do(http.MethodGet, p, cookie, nil)
 		h := w.Header()
 		// same-origin keeps the browser's Origin on the UI's own posts
@@ -1447,7 +1448,7 @@ func TestCopyButtonsHaveTargets(t *testing.T) {
 	for f, want := range map[string][]string{
 		"enrollment.html": {`<code class="secret">{{.Data.Token}}</code>`, `<pre>{{.Data.Install}}</pre>`, `<pre>{{.Text}}</pre>`},
 		"enroll.html":     {`<code class="copy">{{.Data.Secret}}</code>`},
-		"phone.html":      {`<pre class="secret">{{.Profile}}</pre>`},
+		"phone.html":      {`<pre class="secret" data-download="{{.File}}.conf">{{.Profile}}</pre>`},
 		"node.html": {`<span class="copy">{{.Node.MeshIP}}</span>`, `<span class="copy">{{.Node.Endpoint}}</span>`,
 			`<span class="copy">{{.Network}}</span>`, `<span class="copy">{{.Gateway}}</span>`},
 	} {
@@ -1460,6 +1461,61 @@ func TestCopyButtonsHaveTargets(t *testing.T) {
 				t.Errorf("%s has no %s", f, w)
 			}
 		}
+	}
+}
+
+// Every table fits a phone: one of facts, the reachability matrix, or a
+// list with column heads, which static/mobile.js puts beside the cells so
+// that app.css can lay its rows out as cards. A row of a list has a cell
+// for each head, or one across them all.
+func TestTablesFitAPhone(t *testing.T) {
+	js, err := fs.ReadFile(staticFS, "static/mobile.js")
+	if err != nil || !bytes.Contains(js, []byte(`const lists = "table:not(.facts):not(.matrix):not(.cards)";`)) {
+		t.Fatalf("mobile.js picks other tables (%v)", err)
+	}
+	css, err := fs.ReadFile(staticFS, "static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"table.cards td[data-label]::before { content: attr(data-label);", "table.matrix ", "table.facts "} {
+		if !bytes.Contains(css, []byte(want)) {
+			t.Errorf("app.css has no %q", want)
+		}
+	}
+	files, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := regexp.MustCompile(`(?s)<table([^>]*)>\n?(.*?)</table>`)
+	across := regexp.MustCompile(`<td colspan="(\d+)"`)
+	lists := 0
+	for _, f := range files {
+		b, err := fs.ReadFile(templateFS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range table.FindAllSubmatch(b, -1) {
+			attrs, body := string(m[1]), string(m[2])
+			if attrs == ` class="facts"` || attrs == ` class="matrix"` {
+				continue
+			}
+			lists++
+			if attrs != "" || !strings.HasPrefix(body, "<thead><tr><th>") {
+				t.Errorf("%s: a table%s without column heads", f, attrs)
+				continue
+			}
+			heads := strings.Count(body, "<th>")
+			cells := strings.Count(body, "<td>") + strings.Count(body, `<td class="actions">`)
+			if cells != heads {
+				t.Errorf("%s: a table with %d column heads and rows of %d cells", f, heads, cells)
+			}
+			if c := across.FindStringSubmatch(body); c != nil && c[1] != strconv.Itoa(heads) {
+				t.Errorf("%s: a cell across %s of %d columns", f, c[1], heads)
+			}
+		}
+	}
+	if lists < 10 {
+		t.Errorf("only %d lists found", lists)
 	}
 }
 
@@ -1664,7 +1720,7 @@ func TestEveryPageRenders(t *testing.T) {
 		"zone": fwPage{View: zoneView{Inbound: []ruleRow{{N: 1, Text: "x", System: true}}}}, "objects": fwPage{View: objectsView{}},
 		"reach": fwPage{View: reachView{Result: &api.ReachResult{Index: -1}, Zones: []string{"z"}, Rows: []matrixRow{{Zone: "z",
 			Cells: []matrixCell{{Class: "ok", Verdict: "allow"}}}}}},
-		"phone": phoneData{Node: "phone", Exit: "vps-2", QR: qrCode{View: "-4 -4 29 29", Path: "M0 0h7v1h-7z"}, Profile: "[Interface]", Warnings: []string{"w"}},
+		"phone": phoneData{Node: "phone", File: "phone", Exit: "vps-2", QR: qrCode{View: "-4 -4 29 29", Path: "M0 0h7v1h-7z"}, Profile: "[Interface]", Warnings: []string{"w"}},
 	}
 	for name := range pages.pages {
 		d, ok := data[name]

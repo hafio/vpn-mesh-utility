@@ -12,8 +12,8 @@ import (
 
 // Relay failover (amendment A40). A hub is down when its heartbeat is
 // DownAfter old AND no node reported hearing from it for 1.5 times that --
-// a packet received from it (amendment A59; a hub sends one at least every
-// keepalive) or, from an agent before A59, a handshake with it, which
+// a packet received from it (amendments A59, A63; a hub is heard from at
+// least every keepalive) or, from an agent before A59, a handshake with it, which
 // renews only every two minutes or so: both, so a control plane that cannot
 // reach it -- or its agent alone stopping -- moves no traffic while its
 // tunnels still work. It is back once its heartbeat has been steady for 2.5

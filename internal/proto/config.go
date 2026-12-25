@@ -87,10 +87,10 @@ type NodeConfig struct {
 	// every other node.
 	Policy *Policy `json:"policy,omitempty"`
 	// HubKeepalive is the mesh's keepalive in seconds on a hub's and a
-	// spoke's config (amendment A59): every hub sends each of its peers a
-	// packet at least this often, so a hub the node hears nothing from for
-	// two of them is dead. It is last and omitted by a control plane from
-	// before A59, whose hubs send none.
+	// spoke's config (amendment A59): every hub keeps its peers alive with
+	// it and answers the node's probes (amendment A63), so a hub the node
+	// hears nothing from for two of them is dead. It is last and omitted by
+	// a control plane from before A59, whose hubs send none.
 	HubKeepalive int `json:"hub_keepalive,omitempty"`
 	// UDPRetry is the mesh's UDP retry in minutes (amendment A60), on the
 	// config of a spoke one of whose hubs offers a TCP fallback: a hub the

@@ -294,9 +294,9 @@ fallback, so those configs hash as before; an agent older than A57 decodes a con
 hashes it without them, so it shows as applying until it is upgraded.
 
 **Hub keepalive** (amendment A59). A hub's and a spoke's config ends with `hub_keepalive`, the
-mesh's keepalive in seconds: every hub sends each of its peers but phones a packet at least this
-often (their peers carry it as `keepalive`), so a hub the agent hears nothing from for two of them
-is dead (endpoint failover, below). A phone's profile has none, and a control plane before A59
+mesh's keepalive in seconds: every hub keeps each of its peers but phones alive with it (their
+peers carry it as `keepalive`) and answers the agent's probes (amendment A63), so a hub the agent
+hears nothing from for two of them is dead (endpoint failover, below). A phone's profile has none, and a control plane before A59
 sends none.
 
 **UDP retry** (amendment A60). A spoke's config one of whose hubs has a `tcp_port` ends with
@@ -515,7 +515,7 @@ The agent applies a config in fixed steps, each comparing desired with observed 
 | 3 | address: the node's /32 and /128 (either may be absent, M8) are the only addresses; the host's IPv6 link-local ones are left alone, and the IPv6 one skips duplicate address detection | fatal |
 | 4 | WireGuard: key, port, fwmark, then per-peer changes (no full replace) | fatal |
 | 5 | routes: every AllowedIP of both families except 0.0.0.0/0 and ::/0, protocol 201 | fatal |
-| 6 | exit mode: policy rules and table 51820 (below), or their removal; on Windows split default routes and a bound socket (amendment A35) | fatal |
+| 6 | exit mode: policy rules and table 51820 (below), or their removal; on Windows direct routes, a bound socket and split default routes (amendments A35, A62) | fatal |
 | 7 | sysctls (relay and exit hubs, container networks); before IPv6 forwarding, every interface taking router advertisements (`accept_ra` 1) moves to `accept_ra` 2, so it keeps its IPv6 default route | fatal |
 | 8 | the mesh firewall (hubs, amendment A43, below): the `policy` as the table `inet meshctl`, before step 9 lets the mesh through the mesh zone | fatal; a config without a policy removes the table after step 9, and keeps it while step 9 fails (degraded `policy` when the removal fails) |
 | 9 | firewall (hubs, firewalld; an unzoned containers' bridge goes into the mesh zone) | degraded; the tunnel stays up |
@@ -632,6 +632,27 @@ as some NAS kernels built without IPV6_MULTIPLE_TABLES do) has no IPv6 rules to 
 handles IPv4 alone, and with an exit on it is degraded (`exit`), not fatal, since IPv6 can then
 neither go through the exit nor be held back (amendment A45).
 
+On Windows, which has no policy routing, direct routes keep the tunnel's own traffic out of the
+tunnel (amendment A62): before the split default routes go in, step 6 adds a host route to each
+address in the peers' `endpoint` and `fallback`, and to the control plane's, through the gateway
+the host would use without the tunnel. Their metric, 20100 + slot, marks them, and only those are
+ever changed or removed: they move when the host's default route does, and go with exit off, when
+the agent stops, and at the next apply or `agent reset` after one that was killed. An address the
+host has a more specific route to already (the LAN, an operator's own /32) gets none. The bound
+socket is the second line: it also drops the tunnel's IPv4 packets while the host has no default
+route.
+
+**Reaching the control plane in exit mode** (amendment A62). Only the control plane can turn an
+exit off, so the agent's connections to it go past the tunnel: a spoke's carry the fwmark on
+Linux and take the direct route on Windows. Exit mode sends the host's DNS through the tunnel
+too, so the agent remembers the addresses it last reached the control plane at (4 at most, the
+most recent first, in `server.json`); when the name does not lead there within 5 s it dials
+those, 3 s each. TLS checks the control plane's name either way. A process that may not set the
+fwmark (no CAP_NET_ADMIN) dials plainly and logs so once, and an HTTP proxy from the agent's
+environment is dialled plainly too, so through the exit. When the address changes while an exit is
+on, the agent applies its config again, which moves the direct route on Windows. An agent with a cached exit and no
+remembered address looks the name up before it applies the config.
+
 **Endpoint failover** (M8, amendment A59). A hub peer may come with a `fallback` endpoint in the
 other family. At every heartbeat the agent samples each peer's received bytes and looks at each
 peer it keeps alive (a spoke's hubs, a hub's other hubs) that has one: when it has received
@@ -643,6 +664,18 @@ re-apply keeps the choice until a config gives the peer other endpoints. A confi
 `hub_keepalive` comes from a control plane whose hubs send no keepalive and answer only at their
 handshakes, every two minutes: the agent then waits 3 minutes. A laptop on an IPv4-only network
 thus reaches a hub over IPv4, one behind IPv6-only access over IPv6, without a setting.
+
+A keepalive alone does not show that a quiet hub is there (amendment A63): WireGuard starts its
+keepalive timer again at any packet, sent or received, so of two ends that keep each other alive
+the first to send silences the other. A data packet, though, WireGuard answers with a keepalive
+within 10 s when nothing else goes back. So after that look, at the same heartbeat, the agent
+sends each hub it dials and keeps alive one datagram of one byte to its mesh address, port 53
+(which the mesh firewall's system rules let through; the resolver drops it), when the last one
+went a keepalive ago: the config's `hub_keepalive`, or the node's own toward the hub when that is
+longer, down to whole heartbeats (every 20 s for a keepalive of 25), so a hub is asked twice
+before it counts as dead. A hub that failover has just moved gets one at once, and one that has yet to show that
+UDP carries it after the TCP fallback (below) at every heartbeat. Both ends then hear each other
+once a keepalive, with nothing in the config and nothing asked of the hub's release.
 
 A spoke's hub peer with a `tcp_port` (amendment A57) has one way more: its endpoint, its
 `fallback`, then WireGuard over TLS to the endpoint's address on the `tcp_port`, then the endpoint

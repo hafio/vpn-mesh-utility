@@ -238,10 +238,14 @@ type Host interface {
 
 // ExitRouter is a Host that does exit mode itself, where the platform has
 // no policy routing for it (Windows): on, everything but the mesh's own
-// routes goes into the tunnel; off, that stops. It says how many changes it
-// made, so a repeat is a no-op.
+// routes goes into the tunnel; off, that stops. direct are the addresses
+// that must leave the host past the tunnel while exit mode is on (the hubs'
+// endpoints and the control plane); off, they are ignored. Off also works
+// when the host has no adapter of that name, and then only takes away what
+// an agent that was killed left behind. It says how many changes it made,
+// so a repeat is a no-op.
 type ExitRouter interface {
-	SetExit(name string, on bool) (int, error)
+	SetExit(name string, on bool, direct []netip.Addr) (int, error)
 }
 
 // DefaultRouter is a host that knows the interface of its default route

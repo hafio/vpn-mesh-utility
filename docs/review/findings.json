@@ -1,0 +1,1013 @@
+{
+  "version": 1,
+  "updated": "2026-12-25",
+  "next_id": 41,
+  "runs": [
+    {
+      "date": "2026-12-25",
+      "commit": "73af389",
+      "report": "docs/review/2026-12-25-critical-review.md",
+      "areas": [
+        "all"
+      ],
+      "new": 40,
+      "open": 0,
+      "fixed": 0,
+      "reopened": 0,
+      "accepted": 0
+    },
+    {
+      "date": "2026-12-25",
+      "commit": "73af389",
+      "report": "docs/review/2026-12-25-critical-review.md",
+      "areas": [
+        "all"
+      ],
+      "new": 0,
+      "open": 38,
+      "fixed": 0,
+      "reopened": 0,
+      "accepted": 0
+    }
+  ],
+  "findings": [
+    {
+      "id": "CR-0001",
+      "fingerprint": "91f3a1644ab3",
+      "title": "The node edit page writes back every field, so a stale form undoes concurrent changes",
+      "area": "design",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/ui/pages.go:465-525"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0002",
+      "fingerprint": "83c487f8dc0c",
+      "title": "A correct password clears the count of wrong authenticator codes, so the second factor has no limit",
+      "area": "correctness",
+      "severity": "blocker",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/auth/auth.go:138-142",
+        "internal/server/auth/auth.go:194-243",
+        "internal/server/auth/lockout.go:84-90"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed as blocker. Nothing else limits POST /login/totp (the rate limiter is for joins only), and docs/security.md promises the two limits. The patch reads right and no existing test breaks by reading; add the new test's row to docs/test.md."
+    },
+    {
+      "id": "CR-0003",
+      "fingerprint": "ef17808ef11c",
+      "title": "A version that only turns containers on or off is shown as no change and cannot be rolled back in the web UI",
+      "area": "correctness",
+      "severity": "major",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/versions/versions.go:69-92",
+        "internal/server/ui/pages.go:726-727"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed, at the low end of major. The web UI is the only rollback route, so nothing makes up for it. The mode half matters only for imports. The patch reads right."
+    },
+    {
+      "id": "CR-0004",
+      "fingerprint": "75023720a1a3",
+      "title": "A rollback or import is refused when an address moved from one node to another",
+      "area": "correctness",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/store/snapshot.go:209-246",
+        "internal/server/store/migrations/0001_init.sql:49-50",
+        "internal/server/store/migrations/0003_containers.sql:6"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity major -> minor"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from major to minor: it needs an address to move between two nodes that both exist in the target version, to the higher id (or a true swap); it fails loudly, changes nothing, and has a workaround (free the address on the holding node first). THE FIRST PATCH WAS WRONG and is replaced below: mesh_ip = NULL fails on a database created before M8, where the column is still NOT NULL (0001_init.sql:3-6), so every rollback there would have failed."
+    },
+    {
+      "id": "CR-0005",
+      "fingerprint": "24f5c3429505",
+      "title": "Hubs with only an IPv6 endpoint never fail over and cannot serve phones",
+      "area": "correctness",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/api/failover.go:135-143",
+        "internal/server/api/phone.go:32-36"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity major -> minor"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from major to minor: it needs a hub with no IPv4 endpoint at all (major again if one is planned). Also found: relay() can move pairs ONTO such a dead hub, since it never counts as down. THE PHONE HALF OF THE FIRST PATCH WAS WRONG and is withdrawn: reachable() does not look at the phone's own family, so an IPv4-only phone would get a 'via exit' profile with no full tunnel through an IPv6-only exit, where today it gets a clean refusal. The failover half stands."
+    },
+    {
+      "id": "CR-0006",
+      "fingerprint": "8c5758c756c8",
+      "title": "A failing mesh firewall step leaves the new peers, routes and forwarding live without their policy",
+      "area": "correctness",
+      "severity": "major",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/apply/apply.go:412-433",
+        "internal/agent/apply/apply.go:485-498",
+        "internal/agent/agent.go:928-937"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed as major, for the start-up case: nftables tables do not survive a reboot while firewalld's permanent accept rules do, so a hub whose policy step fails at start relays unfiltered. The runtime half alone would be minor (the old table ends in drop). docs/security.md:363-364 repeats the wrong promise. No nft rule names the interface, so moving the policy step before the peers looks feasible."
+    },
+    {
+      "id": "CR-0007",
+      "fingerprint": "aea4bcf42db1",
+      "title": "A key that a new token cut off returns when the node is removed and an older version is rolled back",
+      "area": "correctness",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "accepted",
+      "locations": [
+        "internal/server/store/snapshot.go:234-242",
+        "internal/server/store/migrations/0011_node_keys.sql:6-11"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: accepted (withdrawn on the second look)"
+      ],
+      "notes": "Withdrawn on the second look: recorded design, not a defect. A50 promises only that a rollback keeps an EXISTING node's keys; a node the version re-creates gets the keys it had then (docs/operations.md, docs/test.md, TestKeyHistory, TestRestoreKeepsWhatTheNodeBrought). The report misquoted the promise. Left as a wording nit: the rollback confirmation could say that a re-created node returns with the keys it had in that version."
+    },
+    {
+      "id": "CR-0008",
+      "fingerprint": "309b584bd630",
+      "title": "The overlap check tells a user of one mesh the names, networks and domains of the others",
+      "area": "correctness",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/api/meshes.go:558-576",
+        "internal/server/ui/ui.go:165-168"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0009",
+      "fingerprint": "c44469cd079c",
+      "title": "The agent remembers a control plane address at the TCP connect, before TLS proves whose it is",
+      "area": "correctness",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/ctrldial/dial.go:112-127",
+        "internal/agent/ctrldial/dial.go:180-192"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed, narrower than it reads: the name is dialled first, so any later good connection puts the good address back in front."
+    },
+    {
+      "id": "CR-0010",
+      "fingerprint": "ac185e64777a",
+      "title": "Linux exit mode may cut itself off on hosts with strict reverse path filtering",
+      "area": "correctness",
+      "severity": "major",
+      "confidence": "suspected",
+      "status": "open",
+      "locations": [
+        "internal/agent/exitmode/exitmode.go:1-15",
+        "internal/server/planner/planner.go:770-772"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Still unproven, judged very likely (about 95%) from how the kernel's reverse path check works: wg-quick has the same problem without its CONNMARK rules, and rp_filter 2 passes. It needs the live check below, with console access, since a broken exit cannot be turned off through the control plane."
+    },
+    {
+      "id": "CR-0011",
+      "fingerprint": "d2d6974e932b",
+      "title": "Password hashing runs inside the only database transaction, so sign-in requests can stall the control plane",
+      "area": "resilience",
+      "severity": "major",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/auth/auth.go:105-141",
+        "internal/server/store/store.go:83",
+        "internal/server/auth/password.go:27"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed, at the low end of major. Not in the first report: POST /login needs the right Origin header, which keeps generic bots out, and tunnels keep running while it stalls. For the fix: the semaphore must be 1 or 2 (the stack caps the control plane at 256M); 'take it back on success' must remove only that attempt, or it reopens CR-0002; ChangePassword and SetPassword hash inside a transaction too."
+    },
+    {
+      "id": "CR-0012",
+      "fingerprint": "932399e2ba83",
+      "title": "The heartbeat loop waits for a session, which stops endpoint failover, the TCP fallback and hub probes",
+      "area": "resilience",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/agent.go:1404-1414",
+        "internal/agent/client/client.go:351-360",
+        "internal/agent/client/client.go:536"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity major -> minor"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from major to minor: it needs a clean stop whose goodbye was heard, then a start with the control plane unreachable, and a hub whose first endpoint does not work. A session that was carried over and not released fails fast, and failover works then."
+    },
+    {
+      "id": "CR-0013",
+      "fingerprint": "307636a7f93e",
+      "title": "A cached config that fails to apply at start is not tried again while the control plane is away",
+      "area": "resilience",
+      "severity": "major",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/agent.go:449-456",
+        "internal/agent/agent.go:929-937",
+        "internal/agent/agent.go:1100-1108"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed as major, and wider than reported: with a healthy control plane too, the same config is skipped for five minutes (failedHash, retryFailed), so a laptop that starts before its Wi-Fi has no exit and no mesh DNS for 5 to 6 minutes. Wording: a spoke has no firewall step; what it loses is the exit and DNS, the tunnel itself is up. For the fix: a short backoff for a config that failed at start, or a retry when the default route appears; keep source 'cache' and respect rejectedHash."
+    },
+    {
+      "id": "CR-0014",
+      "fingerprint": "f8bbc0320031",
+      "title": "One mesh whose plan has errors stops relay failover for the meshes after it",
+      "area": "resilience",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/api/failover.go:164-175"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed; the patch reads right."
+    },
+    {
+      "id": "CR-0015",
+      "fingerprint": "6adc03c577a2",
+      "title": "A heartbeat is dropped whole when its address families cannot be written",
+      "area": "resilience",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/api/agent.go:468-478"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0016",
+      "fingerprint": "c40d2cb35a21",
+      "title": "The TCP fallback listener stops at the first Accept error",
+      "area": "resilience",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/relay/server.go:182-192"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0017",
+      "fingerprint": "4aab0c1a9142",
+      "title": "After a network change on Windows the tunnel socket may stay blocked while the drift check reports success",
+      "area": "resilience",
+      "severity": "minor",
+      "confidence": "suspected",
+      "status": "open",
+      "locations": [
+        "internal/agent/wg/userspace_windows.go:407-413",
+        "internal/agent/wg/userspace_windows.go:489-505"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Still unproven. The code half is confirmed: only a route event lifts the block, and the drift check and 'restart tunnel' do not. Whether Windows can deliver the last route event before the interface counts as connected is open; more plausible with a static address or after sleep than on an ordinary Wi-Fi switch."
+    },
+    {
+      "id": "CR-0018",
+      "fingerprint": "1cb26d1ed9f6",
+      "title": "The Windows exit-mode sequence that fixes the routing loop has no tests",
+      "area": "tests",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/wg/userspace_windows.go:206-330",
+        "internal/agent/wg/userspace_windows.go:476-515"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0019",
+      "fingerprint": "16a62a100bc9",
+      "title": "No test notices when the control plane connection stops bypassing a dead exit",
+      "area": "tests",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/agent.go:449-456",
+        "internal/agent/agent.go:724-731"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0020",
+      "fingerprint": "8eba4ae364ff",
+      "title": "The tests of the web UI scripts compare source text",
+      "area": "tests",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/ui/ui_test.go:1471-1484",
+        "internal/server/ui/phone_test.go:37-48"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0021",
+      "fingerprint": "14c6e0b897a1",
+      "title": "The release binaries take their version from git describe, not from the tag",
+      "area": "cicd",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        ".github/workflows/tag.yml:196-201",
+        "scripts/dev.sh:25-32"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed, but the example was partly off: with lightweight tags the final tag wins over a release candidate on the same commit. It goes wrong for a second candidate tagged on the first one's commit, or a re-run of a candidate after the final tag exists. The patch reads right; record it as a second divergence from the template in docs/developer.md."
+    },
+    {
+      "id": "CR-0022",
+      "fingerprint": "95f86774a019",
+      "title": "The release image gets its public tags before the scan and the binaries job have passed",
+      "area": "cicd",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        ".github/workflows/tag.yml:135-176"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed, and wider: metadata-action's default also pushes `latest` for a release tag."
+    },
+    {
+      "id": "CR-0023",
+      "fingerprint": "72834b40daec",
+      "title": "Trivy runs as an unpinned latest image with the Docker socket",
+      "area": "cicd",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "scripts/dev.sh:144-156",
+        "scripts/dev.ps1:244",
+        ".github/workflows/tag.yml:170"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed as minor after a tie-break, but narrower: the floating tag itself is the recorded convention (the init-devops skill's 'one deliberate float'). What that does not cover is this repository's own addition, the Docker socket handed to it. Owner's choice: record it as accepted in docs/security.md, or pin the image and drop the mount."
+    },
+    {
+      "id": "CR-0024",
+      "fingerprint": "d5d3095cedcc",
+      "title": "A failed cov run forgets the coverage floor",
+      "area": "cicd",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "scripts/dev.sh:68-70",
+        "scripts/dev.sh:88-95",
+        "scripts/dev.sh:221-238",
+        "scripts/dev.ps1:84-89"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0025",
+      "fingerprint": "2f517a5bbdad",
+      "title": "dev.ps1 accepts task names dev.sh refuses and shows no output until a tool ends",
+      "area": "cicd",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "scripts/dev.ps1:147-157",
+        "scripts/dev.ps1:456-467"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0026",
+      "fingerprint": "20ff4cee747e",
+      "title": "The Windows leg of CI runs the tests without the race detector",
+      "area": "cicd",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "scripts/dev.ps1:64-68",
+        ".github/workflows/ci.yml:63-66"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity minor -> nit"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from minor to nit: a documented choice. One catch for the suggested change: the Windows leg is the only run without -race, and TestHashUsesTheSpecParameters hashes at full cost only without it."
+    },
+    {
+      "id": "CR-0027",
+      "fingerprint": "c470c094a413",
+      "title": "A failed update on Windows leaves the other meshes' agents stopped, and a second run does not start them",
+      "area": "build",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "deploy/update.ps1.tmpl:36-45",
+        "deploy/lib.ps1.tmpl:111-126",
+        "deploy/reinstall.ps1.tmpl:66-102",
+        "deploy/install.ps1.tmpl:46-55"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity major -> minor"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from major to minor: the trigger is a failing service operation, which is rare; the error shows, and Start-Service recovers it. Wider than reported: a PC with one mesh is hit too, and docs/operations.md section 13 ('running it again does no harm') is untrue here. For the fix: take the restart list before Install-Binary, whose own Stop-Service is outside its try."
+    },
+    {
+      "id": "CR-0028",
+      "fingerprint": "2800250126a8",
+      "title": "uninstall.sh does not stop an agent that is between two restarts",
+      "area": "build",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "deploy/lib.sh.tmpl:361-369",
+        "deploy/lib.sh.tmpl:307-312",
+        "deploy/meshctl-agent@.service:22-23"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0029",
+      "fingerprint": "548d3988d2f3",
+      "title": "uninstall.sh --data deletes another mesh's data when the mesh name is wrong",
+      "area": "build",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "accepted",
+      "locations": [
+        "deploy/lib.sh.tmpl:336-358"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: accepted (withdrawn on the second look)"
+      ],
+      "notes": "Withdrawn on the second look: nothing is deleted. The report stopped at locate(); remove() first runs meshctl agent reset --mesh <typed> --data <dir>, which refuses a data dir whose enrollment names another mesh (amendment A56, pinned by a test), and the script stops with 'nothing was deleted'. Left as a nit: the question could name the directory."
+    },
+    {
+      "id": "CR-0030",
+      "fingerprint": "71e619eb40ea",
+      "title": "dev.ps1 may not build a Linux binary under Windows PowerShell 5.1",
+      "area": "build",
+      "severity": "minor",
+      "confidence": "suspected",
+      "status": "open",
+      "locations": [
+        "scripts/dev.ps1:254-270"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Still unproven, judged very likely (about 95%) from PowerShell's documented handling of empty arguments before 7.3."
+    },
+    {
+      "id": "CR-0031",
+      "fingerprint": "e7745c2563c8",
+      "title": "`meshctl node rm` and `node token` act at once, where the web UI asks",
+      "area": "interfaces",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "cmd/meshctl/node.go:501-520"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity minor -> nit"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from minor to nit: for `token` the difference is documented design, and a required --yes would change scripted use."
+    },
+    {
+      "id": "CR-0032",
+      "fingerprint": "94e673628a85",
+      "title": "The user commands ignore MESHCTL_DATA and create a new database in the wrong place",
+      "area": "interfaces",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "cmd/meshctl/user.go:43-60",
+        "cmd/meshctl/user.go:66",
+        "cmd/meshctl/start.go:122-131"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0033",
+      "fingerprint": "ded0d914fee9",
+      "title": "An agent newer than the control plane can lose its heartbeats to an unknown field",
+      "area": "interfaces",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/api/api.go:298-304"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed; latent until a release adds a field."
+    },
+    {
+      "id": "CR-0034",
+      "fingerprint": "b886c0f33c6f",
+      "title": "`agent run --status-every` takes values it then ignores",
+      "area": "interfaces",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "cmd/meshctl/agent.go:155-167",
+        "internal/agent/agent.go:1398-1403"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0035",
+      "fingerprint": "4a32d4d7240e",
+      "title": "The agent does not log that a hub or its exit went silent when there is one way to it",
+      "area": "observability",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/apply/apply.go:694-696"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0036",
+      "fingerprint": "1206ba291266",
+      "title": "Failed sign-ins and lockouts leave no trace",
+      "area": "observability",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/ui/login.go:30-40",
+        "internal/server/auth/auth.go:138-141"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0037",
+      "fingerprint": "72214afc5fd8",
+      "title": "A refused agent request is logged without the node or the address it came from",
+      "area": "observability",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/server/api/api.go:222-238"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [
+        "2026-12-25: severity minor -> nit"
+      ],
+      "notes": "Second look 2026-12-25: Confirmed, lowered from minor to nit: most 'unauthorized' reasons name the node already; only clock skew and header failures do not."
+    },
+    {
+      "id": "CR-0038",
+      "fingerprint": "58480c3b1e5f",
+      "title": "Falling back to a remembered control plane address is logged only at debug",
+      "area": "observability",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "internal/agent/ctrldial/dial.go:120-128"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0039",
+      "fingerprint": "2dc7a7d047db",
+      "title": "screenshot.png in the working tree shows the live hubs' addresses and public keys",
+      "area": "conventions",
+      "severity": "minor",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "screenshot.png"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    },
+    {
+      "id": "CR-0040",
+      "fingerprint": "bfd0777b0a9c",
+      "title": "docs/test.md names a test that does not exist",
+      "area": "conventions",
+      "severity": "nit",
+      "confidence": "verified",
+      "status": "open",
+      "locations": [
+        "docs/test.md:507",
+        "internal/fsutil/fsutil_test.go:12"
+      ],
+      "first_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "last_seen": {
+        "date": "2026-12-25",
+        "commit": "73af389"
+      },
+      "resolved": null,
+      "history": [],
+      "notes": "Second look 2026-12-25: Confirmed."
+    }
+  ]
+}

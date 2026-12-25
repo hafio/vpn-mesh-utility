@@ -18,6 +18,7 @@ the reason. The threat model is spec S9; the amendments that changed it are in s
 - [The mesh firewall](#the-mesh-firewall)
 - [DNS](#dns)
 - [TCP fallback (internal/agent/relay)](#tcp-fallback-internalagentrelay)
+- [The control plane past the exit (internal/agent/ctrldial)](#the-control-plane-past-the-exit-internalagentctrldial)
 - [Changes a node asks for](#changes-a-node-asks-for)
 - [What a node sees of the others](#what-a-node-sees-of-the-others)
 - [The local UI (internal/agent/localui)](#the-local-ui-internalagentlocalui)
@@ -30,7 +31,7 @@ the reason. The threat model is spec S9; the amendments that changed it are in s
 | Asset | Protection |
 | --- | --- |
 | Node private keys | generated on the node by `agent join` (`identity.key` Ed25519, `wg.key` X25519), mode 0600 in a 0700 data dir; the agent refuses to start if either is readable by others. Only public keys are sent. |
-| Phone private keys | the one exception (amendment A6): a phone has no agent, so the server generates its X25519 key pair when an operator asks for its profile, keeps only the public key, and puts the private key in that one answer (the profile page, `meshctl node phone`). It is never stored, logged, audited or exported, and no error carries it (`TestRenderRefuses`, `TestPhonePage`); the page is `Cache-Control: no-store` and draws the QR code inline, so no second request has to fetch it. A new profile is a new key, so a profile seen by someone else is revoked by making another; disabling the phone drops it from every hub. |
+| Phone private keys | the one exception (amendment A6): a phone has no agent, so the server generates its X25519 key pair when an operator asks for its profile, keeps only the public key, and puts the private key in that one answer (the profile page, `meshctl node phone`). It is never stored, logged, audited or exported, and no error carries it (`TestRenderRefuses`, `TestPhonePage`); the page is `Cache-Control: no-store` and draws the QR code inline, so no second request has to fetch it; its Download buttons (static/download.js) make their files in the browser from the page (`TestProfileDownloads`), and whoever saves one deletes it. A new profile is a new key, so a profile seen by someone else is revoked by making another; disabling the phone drops it from every hub. |
 | Agent identity | every request after join is signed: method, path with query, timestamp, a per-request nonce and the body hash (docs/agent-protocol.md). +-60 s skew; signatures are remembered for 120 s against replay. |
 | Join tokens | 32 random bytes, stored as SHA-256, single use, valid one hour; issuing a new one revokes the node's unused ones. Never logged, audited or exported; masked in every error. |
 | Admin API | a Unix socket in the data dir, mode 0600: only the server's own user (in the container, `docker exec`) can reach it. Every write is audited with actor `cli`. |
@@ -424,6 +425,15 @@ port only. Its TLS connection leaves the host past the tunnel: with the fwmark e
 let past on Linux (which needs the CAP_NET_ADMIN the agent already holds), bound to the default
 route's interface on Windows.
 
+## The control plane past the exit (internal/agent/ctrldial)
+
+A spoke's connections to the control plane leave the host past the tunnel too (amendment A62), so
+a dead exit can be turned off: the network the spoke is on sees that it talks to the control
+plane, as it sees WireGuard's packets to the hubs. The addresses it was last reached at are kept
+in `server.json` (0600) in the data dir and dialled when DNS does not lead to it. They are hints,
+not trust: TLS checks the certificate against the name in the URL whichever address answers, and
+the agent's requests and the control plane's answers are signed as always.
+
 ## Changes a node asks for
 
 A node can change only its own exit, keepalive and MTU (`POST /api/v1/agent/prefs`, amendment
@@ -505,8 +515,11 @@ machine other people log in to, run the agent with `--ui-listen off`.
   only its own slot's keys, and takes them back on `meshctl dns off` and when it stops.
 - **Exit mode** routes 0.0.0.0/1 and 128.0.0.0/1 into the tunnel, and ::/1 and 8000::/1 too,
   with no IPv6 peer behind them, so IPv6 cannot leak around the exit (amendment A11). The
-  tunnel's own packets are bound to the interface of the host's default route, so they never
-  loop into the tunnel; the agent rebinds them when that route moves. While another mesh's
+  tunnel's own packets are kept from looping into the tunnel by a host route to each hub's
+  public address, beside one to the control plane's (amendment A62), and are bound to the
+  interface of the host's default route; the agent moves both when that route moves. Anything
+  else on the laptop that talks to those addresses, such as a browser on the web UI, goes past
+  the tunnel as well. While another mesh's
   adapter (known by its GUID) holds those routes, exit mode stays off (degraded `exit`,
   amendment A49); the other meshes' tunnels then run through that exit.
 - **Exit mode on a Linux kernel without IPv6 policy routing** (amendment A45) cannot hold IPv6

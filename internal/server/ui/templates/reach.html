@@ -26,7 +26,7 @@
 <h2>Zone to zone</h2>
 {{- if .Zones}}
 <p class="hint">As of {{.MatrixAt}}. Each cell is how the row's zone reaches the column's: allow (everything), deny (nothing) or partial (some services or addresses), with the numbers of the rules that decide it (the Policies tab lists them). Check one flow above for the exact answer.</p>
-<table>
+<table class="matrix">
 <thead><tr><th>From \ To</th>{{range .Zones}}<th>{{.}}</th>{{end}}</tr></thead>
 <tbody>
 {{- range .Rows}}

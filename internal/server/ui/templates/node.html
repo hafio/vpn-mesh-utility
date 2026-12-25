@@ -111,8 +111,8 @@
 </fieldset>
 {{- else}}
 <fieldset class="section"><legend>Connection</legend>
-<label>Hub <select name="hub">
-<option value="">the mesh's default hub</option>
+<label>Relay hub <select name="hub">
+<option value="">the mesh's default relay hub</option>
 {{- range .Servers}}
 <option value="{{.}}"{{if eq . $.Data.Node.Hub}} selected{{end}}>{{.}}</option>
 {{- end}}
@@ -126,6 +126,7 @@
 </select></label>
 {{- end}}
 <label>Keepalive (seconds) <input name="keepalive" value="{{if .Node.OwnKeepalive}}{{.Node.Keepalive}}{{end}}" inputmode="numeric" pattern="[0-9]{1,5}" title="seconds, 0 to 3600; 0 sends none; empty follows the mesh's" placeholder="{{if .Node.OwnKeepalive}}the mesh's{{else}}{{.Node.Keepalive}}, the mesh's{{end}}"></label>
+<p class="hint">The relay hub carries traffic to other spokes and phones; every hub is still reached directly.{{if .IsPhone}} It also answers the phone's DNS lookups. After changing it, make a new profile below.{{end}}</p>
 </fieldset>
 {{- end}}
 {{- if not .IsPhone}}
@@ -148,11 +149,11 @@
 {{- if .IsPhone}}
 
 <h2>Profile for the WireGuard app</h2>
-<p>A new profile has a new key, so the phone's current profile stops working. It is shown once.</p>
+<p>Connects this phone to the mesh: scan the QR code in the WireGuard app, or import the file. It is shown once, and it replaces the phone's current profile, which stops working.</p>
 <form method="post" action="{{$.Base}}/nodes/{{.Node.Name}}/phone" class="grid">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label>Internet <select name="exit">
-<option value="">off the tunnel (mesh only)</option>
+<label>Internet exit <select name="exit">
+<option value="">off: straight from the phone</option>
 {{- range .Exits}}
 <option value="{{.}}">through {{.}}</option>
 {{- end}}

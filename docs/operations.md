@@ -175,7 +175,7 @@ adding a node (or giving it a new token) also lists the ways to run it in a cont
 file, a Swarm service and, for its containers, the network commands; a container-mode node also
 Docker Desktop on Windows, in PowerShell -- filled with the node's values and token (amendment
 A53); a hub node on its host's network runs from `install.sh` only, and the page says why.
-The laptop gets an address from 10.77.2.0/24; `--hub` names the hub that relays for it (default: the mesh's default hub, else
+The laptop gets an address from 10.77.2.0/24; `--hub` names the hub that relays for it (the web UI's Relay hub; default: the mesh's default hub, else
 the first hub). A host without the WireGuard kernel module runs WireGuard inside the agent
 instead (wireguard-go on `/dev/net/tun`): the agent picks that itself (`agent run --wg-backend
 auto`), and `meshctl status` names the backend in use.
@@ -256,7 +256,12 @@ the service runs. meshctl carries the wintun driver and writes `wintun.dll` besi
 `.mesh` names, and the extra domains, resolve through NRPT rules that send them to the laptop's own
 resolver (`Get-DnsClientNrptPolicy` lists them); `meshctl dns off` removes them. `meshctl exit vps-2` works as
 on Linux: the laptop routes everything but the mesh through vps-2, IPv6 is blocked meanwhile, and
-the tunnel follows the laptop from one network to the next.
+the tunnel follows the laptop from one network to the next. The agent keeps a route of its own to
+each hub's public address and to the control plane through the network's gateway meanwhile
+(amendment A62; `Get-NetRoute | ? RouteMetric -eq 20100` lists slot 0's, 20101 slot 1's). It
+never touches a route you added yourself to one of those addresses, and adds none beside it: such
+a route does not follow the laptop to another network, so remove it
+(`Remove-NetRoute -DestinationPrefix <address>/32`).
 
 A Windows laptop in a second mesh (amendment A49) runs a second agent -- install.ps1 again with
 that mesh's token and name -- as the service `meshctl-agent-lab`, with its own data dir
@@ -277,7 +282,8 @@ internet. Then, on the laptop (root, or a member of group `meshctl`):
 | internet straight from the laptop again | `meshctl exit off` |
 
 The command goes through the local agent to the server, which owns every peer list, so it needs
-the server; it returns once the laptop has applied the new config. An operator does the same with
+the server; it returns once the laptop has applied the new config. The agent reaches the server
+past the tunnel (amendment A62), so `meshctl exit off` and a switch work while the exit is dead. An operator does the same with
 `node set laptop --exit vps-2` (`--exit off`). In exit mode the LAN and the mesh still go direct,
 and IPv6 to the internet is blocked rather than sent around the tunnel -- except on a kernel with
 IPv6 but no IPv6 policy routing (some NAS kernels), where the node reports `degraded exit`
@@ -291,12 +297,16 @@ docker exec <container> /app/meshctl node add phone --role phone --hub vps-1
 docker exec <container> /app/meshctl node phone phone --exit vps-2 > phone.conf
 ```
 
-or, on the phone's page in the web UI, **Make a profile**, which shows it as a QR code (in the
-app: **+**, **Scan from QR code**) and as text. The profile holds the phone's private key: the
-server makes the key pair, keeps the public half and shows the profile once, so making another
-replaces the key and the previous profile stops working (amendment A6). Two kinds:
+or, on the phone's page in the web UI, **Make a profile**, which shows it as a QR code (in the app:
+**+**, **Scan from QR code**) and as text, each with a Download button: `phone.png` for the code,
+`phone.conf` to import in the app when the page is open on the phone itself (the name is cut to 15
+characters, the longest tunnel name the app takes, and not at a hyphen). The profile holds the
+phone's private key, so delete a downloaded file once the phone has it: the server makes the key
+pair, keeps the public half and shows the profile once, so making another replaces the key and the
+previous profile stops working (amendment A6). Two kinds:
 
-- mesh only (no `--exit`): only mesh addresses go through the tunnel;
+- mesh only (no `--exit`; Internet exit "off" in the web UI): only mesh addresses and the phone's
+  DNS lookups go through the tunnel;
 - via an exit (`--exit vps-2`, an exit-capable hub): all of the phone's traffic, IPv6
   included, goes through that hub (and out of it when the hub has public IPv6; dropped
   there when not).
@@ -346,8 +356,8 @@ peers' Via column. The node's state stays `in sync`: the fallback works, nothing
 the node. When the TLS connection ends (the spoke moved to another network, the hub's agent
 restarted) the spoke goes back to UDP at once; each end's tag clears only once UDP carries the
 link, when that end has received over it at two heartbeats, so a try the network cuts after one
-exchange keeps the tag. A spoke's end clears within about a minute; a hub's, which hears an idle
-spoke only at its handshakes, can take a few minutes. The spoke's
+exchange keeps the tag. Both ends clear within about a minute (amendment A63: the spoke asks the
+hub for an answer once a keepalive, so each hears the other also while idle). The spoke's
 journal says `TCP fallback: dialling the hub over TLS` when it turns to the fallback and
 `TCP fallback: connected to the hub` once TLS is up; `cannot reach the hub` instead means the
 port is closed on the way (the hub's firewall, or a cloud firewall in front of it).
@@ -533,7 +543,7 @@ lower-id spoke's hub). When that hub goes down, the server moves the pair to the
 else the default hub, else the lowest-id hub that is up, as a new config version audited
 `relay.failover` by `system`; the dashboard shows the hub "down since ...". A hub counts as down
 when its agent has not reported for 2 minutes AND no node has heard from it for 3 (a packet from
-it, which a hub sends at least every keepalive, or a handshake with it): an
+it, which comes at least every keepalive, or a handshake with it): an
 agent that merely stopped, or a hub that cannot reach the hub, moves nothing while its tunnels
 work. It comes back (`relay.restore`) once its agent has reported steadily for 5 minutes, so a
 flapping hub does not bounce the pairs. `meshctl control --hub-down-after 2m` (`MESHCTL_HUB_DOWN_AFTER`) sets the first
@@ -729,14 +739,18 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Firewall | the mesh firewall (below): policies in order (add, edit, move, remove; each optionally scheduled) and the time zone of the schedules, zones with their inbound and outbound rules, objects (groups, addresses, services), and Reachability: check one flow, now or at a time, see how every zone reaches every other |
 | Versions | every config version with what it changed; roll back to one (a new version; a rollback that adds or removes nodes asks for confirmation) |
 | Audit | who changed what, newest first |
-| Settings | the mesh's default MTU, default hub, upstream DNS, DNS zone, extra domains and IPv6 prefix; the mesh CIDR only while the mesh is empty; download its export (`<mesh>-YYYY-MM-DD.yaml`) |
+| Settings | the mesh's default MTU, default relay hub, upstream DNS, DNS zone, extra domains and IPv6 prefix; the mesh CIDR only while the mesh is empty; download its export (`<mesh>-YYYY-MM-DD.yaml`) |
 | Users | (admins) add users, an admin or not; grant and revoke their meshes; make or stop making them admins; disable them, reset their authenticator |
 | Account | change your password (signs you out everywhere) |
 
 Forms are in sections and show only the fields that apply to what is chosen: a hub's endpoint
-and port for a hub, the hub and keepalive for a spoke or phone, the containers' options for a
+and port for a hub, the relay hub and keepalive for a spoke or phone, the containers' options for a
 node that can have them, the IPv6 fields for a family that has IPv6. A hidden field is not sent.
 Without JavaScript every field shows, and the control plane checks the form as always.
+
+The pages fit a phone's screen (760 px and narrower): the links are one row that scrolls sideways,
+and each row of a list is a card with the column's name beside each value (without JavaScript the
+list scrolls sideways instead).
 
 Commands, compose files, join tokens, profiles, authenticator keys and a node's addresses and
 network values have a **Copy** button. Where the browser keeps the clipboard from the page (plain
@@ -950,7 +964,8 @@ server is back. When it is, agents reconnect within a minute.
 | a node shows `dead` | its agent has not reported for 45 s (two heartbeats and five seconds): the host is down, the agent stopped, or it cannot reach the control plane. `systemctl status meshctl-agent@<mesh>` and `meshctl status` on it say which |
 | a node flips between `alive` and `dead`, and its agent logs `status report failed` with `Client.Timeout exceeded while awaiting headers` | its connection to the control plane stopped delivering while staying open (a NAT on the way lost track of it). The agent pings that connection and replaces it within 15 s; an agent built before that keeps it until restarted: `systemctl restart meshctl-agent@<mesh>` |
 | `vps-1 and vps-2 do not reach each other` (or `vps-1 hears nothing from vps-2`) | both hubs report and hear other nodes, but not each other (amendment A59): something between them drops WireGuard -- a firewall without the other's udp port, a wrong endpoint, a NAT. `meshctl node show vps-1` lists each peer `alive` or when it was last seen |
-| a peer shows `last seen ...` on a node's page | the node has received nothing from it for two of its keepalives (39 s at the default): that peer is down, or the path between them is; a spoke with keepalive 0 sends nothing while idle |
+| a peer shows `last seen ...` on a node's page | the node has received nothing from it for two of its keepalives (39 s at the default): that peer is down, or the path between them is; a spoke with keepalive 0 sends nothing while idle. An agent before amendment A63 also shows it for a healthy hub while the link is idle, and logs `endpoint failover` for it: update the agent |
+| no internet, and no `.mesh` name but over the mesh, after `meshctl exit <hub>` | the exit is dead or does not forward: `meshctl exit off`, or another exit, works all the same (amendment A62). An agent before that has to be cut loose first: turn the node's exit off in the web UI, stop its service, delete `config.json` and `config.json.sig` in its data dir, start the service |
 | a peer chip tagged `TCP`, or `Connection: TCP fallback to vps-1` on a node's page | the spoke's network drops WireGuard over UDP, and it reaches the hub through the TCP fallback (amendment A57, "Networks that block WireGuard" above). It works; it clears once the spoke is back on a network that passes UDP. Degraded `tcp` on the hub instead means its agent cannot take TLS on the port: another program listens there |
 | `exit "vps-3" is not exit-capable` | allow it first: `node set vps-3 --can-exit` |
 | `only spokes choose an exit or a keepalive` | `meshctl exit` ran on a hub; exits are for spokes |

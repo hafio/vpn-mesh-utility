@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -489,5 +491,41 @@ func TestMeshCache(t *testing.T) {
 	}
 	if err := d2.SaveMesh(testfix.Signed(proto.SignedMesh, vps1.NodeID, view), 1); err == nil {
 		t.Fatal("SaveMesh over a directory succeeded")
+	}
+}
+
+// The control plane's addresses are kept for the host they were reached
+// under; a damaged file is said to be ignored and a bad entry is dropped.
+func TestServerAddrs(t *testing.T) {
+	d := open(t)
+	const host = "mesh.example.com"
+	if got, err := d.ServerAddrs(host); got != nil || err != nil {
+		t.Fatalf("none saved = %v, %v", got, err)
+	}
+	want := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}
+	if err := d.SaveServerAddrs(host, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.ServerAddrs(host); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("ServerAddrs = %v, %v", got, err)
+	}
+	if got, err := d.ServerAddrs("other.example.com"); got != nil || err != nil {
+		t.Fatalf("another host = %v, %v", got, err)
+	}
+	if st, err := os.Stat(filepath.Join(d.Path, ServerFile)); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
+		t.Fatalf("%s: %v, %v", ServerFile, st, err)
+	}
+	bad := `{"host":"mesh.example.com","addrs":["","nonsense","fe80::1%eth0","192.0.2.1"]}`
+	if err := os.WriteFile(filepath.Join(d.Path, ServerFile), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.ServerAddrs(host); err != nil || !slices.Equal(got, want[:1]) {
+		t.Fatalf("invalid entries = %v, %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(d.Path, ServerFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.ServerAddrs(host); got != nil || err == nil || !strings.Contains(err.Error(), "ignored") || !strings.Contains(err.Error(), ServerFile) {
+		t.Fatalf("a damaged file = %v, %v", got, err)
 	}
 }

@@ -37,14 +37,15 @@
 <p class="hint" data-show="mode=container">In a container the agent cannot see the host's public address: give the endpoint, with the UDP port the host publishes.</p>
 </fieldset>
 <fieldset class="section" data-show="role=spoke,phone"><legend>Connection</legend>
-<label>Hub <select name="hub">
-<option value="">the mesh's default hub</option>
+<label>Relay hub <select name="hub">
+<option value="">the mesh's default relay hub</option>
 {{- range $.Data.Servers}}
 <option value="{{.}}"{{if eq . $.Data.Form.Hub}} selected{{end}}>{{.}}</option>
 {{- end}}
 </select></label>
 <label>Keepalive (seconds) <input name="keepalive" value="{{.Keepalive}}" inputmode="numeric" pattern="[0-9]{1,5}" title="seconds, 1 to 3600; empty follows the mesh's" placeholder="the mesh's"></label>
 <label data-show="role=spoke"><input type="checkbox" name="always_on"{{if .AlwaysOn}} checked{{end}}> Always on (a NAS: an address from the always-on range)</label>
+<p class="hint">The relay hub carries traffic to other spokes and phones; every hub is still reached directly. It also answers a phone's DNS lookups.</p>
 </fieldset>
 <fieldset class="section"><legend>Addresses</legend>
 {{- if $.Data.IPv6}}

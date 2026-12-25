@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,6 +15,39 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/server/store"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
 )
+
+// The profile's files are named after the phone, cut to a tunnel name the
+// WireGuard app takes (15 characters, not ending in a hyphen), and
+// static/download.js makes them in the browser:
+// nothing asks the server for the private key again.
+func TestProfileDownloads(t *testing.T) {
+	r := newRig(t)
+	r.seedServers()
+	cookie, csrf := r.signIn()
+	form := url.Values{"csrf": {csrf}, "name": {"a-phone-with-a-long-name"}, "role": {"phone"}, "hub": {"vps-1"}}
+	if w := r.do(http.MethodPost, "/m/default/nodes", cookie, form); w.Code != http.StatusOK {
+		t.Fatalf("add a phone = %d\n%s", w.Code, w.Body)
+	}
+	w := r.do(http.MethodPost, "/m/default/nodes/a-phone-with-a-long-name/phone", cookie, url.Values{"csrf": {csrf}})
+	for _, want := range []string{` data-download="a-phone-with-a.png"`, ` data-download="a-phone-with-a.conf"`, "<code>a-phone-with-a.conf</code>"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the profile page (%d) has no %s", w.Code, want)
+		}
+	}
+
+	js, err := fs.ReadFile(staticFS, "static/download.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), `querySelectorAll("[data-download]")`) {
+		t.Error("download.js picks other elements")
+	}
+	for _, request := range []string{"fetch(", "XMLHttpRequest", "sendBeacon", "localStorage", "sessionStorage"} {
+		if strings.Contains(string(js), request) {
+			t.Errorf("download.js uses %s: the key must not leave the page", request)
+		}
+	}
+}
 
 // The path draws exactly the dark modules of the symbol the library made.
 func TestQRCode(t *testing.T) {
@@ -82,6 +116,11 @@ func TestPhonePage(t *testing.T) {
 		!strings.Contains(body, `<option value="vps-2">through vps-2</option>`) || !strings.Contains(body, "no profile yet") {
 		t.Fatalf("add a phone = %d\n%s", code, body)
 	}
+	for _, want := range []string{"<label>Relay hub <select", "It also answers the phone's DNS lookups", `<option value="">off: straight from the phone</option>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a phone's page has no %q", want)
+		}
+	}
 	for _, absent := range []string{"New join token", "Run in a container", "Peers as last reported", `<option value="">off</option>`} {
 		if strings.Contains(body, absent) {
 			t.Fatalf("a phone's page has %q:\n%s", absent, body)
@@ -91,9 +130,14 @@ func TestPhonePage(t *testing.T) {
 	r.logs.Reset()
 	w := r.do(http.MethodPost, "/m/default/nodes/phone/phone", cookie, url.Values{"csrf": {csrf}, "exit": {"vps-2"}})
 	body = w.Body.String()
-	if w.Code != http.StatusOK || !strings.Contains(body, `<svg class="qr" viewBox="-4 -4 `) || !strings.Contains(body, "PrivateKey = ") ||
+	if w.Code != http.StatusOK || !strings.Contains(body, ` viewBox="-4 -4 `) || !strings.Contains(body, "PrivateKey = ") ||
 		!strings.Contains(body, "all of the phone's traffic goes through vps-2") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("profile = %d %v\n%s", w.Code, w.Header(), body)
+	}
+	for _, want := range []string{`<svg class="qr" data-download="phone.png" `, `<pre class="secret" data-download="phone.conf">[Interface]`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the profile page has no %s", want)
+		}
 	}
 	// html/template escapes the key's '+' as &#43;; the browser shows '+'.
 	_, key, _ := strings.Cut(body, "PrivateKey = ")

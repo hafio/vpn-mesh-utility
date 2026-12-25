@@ -31,6 +31,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -47,6 +48,7 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/agent/apply"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/client"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/containers"
+	"github.com/hafio/vpn-mesh-utility/internal/agent/ctrldial"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/dns"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/execrun"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/exitmode"
@@ -56,6 +58,7 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/agent/localui"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/names"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/policy"
+	"github.com/hafio/vpn-mesh-utility/internal/agent/probe"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/relay"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/routes"
 	"github.com/hafio/vpn-mesh-utility/internal/agent/state"
@@ -82,6 +85,9 @@ const (
 	// retryFailed is how long a config that failed to apply is left alone
 	// before the same version is tried again (a newer one is tried at once).
 	retryFailed = 5 * time.Minute
+	// controlDialTimeout bounds one plain dial of the control plane, as
+	// http.DefaultTransport does.
+	controlDialTimeout = 30 * time.Second
 	// defaultSafeTick is how often safe apply's window is checked.
 	defaultSafeTick = time.Second
 	// defaultReassert is how often the drift check runs.
@@ -145,6 +151,10 @@ type Deps struct {
 	// fallback (amendment A57); the node's role picks the one it runs.
 	TCPServer apply.TCPServer
 	TCPClient apply.TCPClient
+	// Probe sends each address a datagram that has a quiet hub answer
+	// (amendment A63): internal/agent/probe on the real host, nothing with
+	// Host set.
+	Probe func([]netip.Addr)
 
 	PollEvery   time.Duration
 	StatusEvery time.Duration
@@ -245,6 +255,8 @@ type runner struct {
 	// containers' IPv6 addresses did (M8).
 	scheduleKick chan struct{}
 	proxyKick    chan struct{}
+	// addrKick says the control plane's addresses changed (amendment A62).
+	addrKick chan struct{}
 
 	// cfgMu orders the config transitions -- apply, confirm, rollback -- and
 	// the files that record them.
@@ -376,6 +388,14 @@ func Run(ctx context.Context, d Deps) error {
 			d.Log.Error("the session could not be saved; a restart says hello and may wait for the control plane", "err", err)
 		}
 	}
+	addrKick := make(chan struct{}, 1)
+	control, err := d.controlDialer(dir, enr, func() { kick(addrKick) })
+	if err != nil {
+		return err
+	}
+	if d.Transport == nil {
+		d.Transport = through(control)
+	}
 	cl, err := client.New(client.Options{Server: enr.Server, NodeID: enr.NodeID, Key: keys.Identity, ConfigKey: pinned.Key, Slot: slot,
 		Version: d.Version, Now: d.Now, Transport: d.Transport, Session: carry, Keep: keep})
 	if err != nil {
@@ -389,7 +409,8 @@ func Run(ctx context.Context, d Deps) error {
 		log:      d.Log.With("node", enr.Name),
 		syncKick: make(chan struct{}, 1), statusKick: make(chan struct{}, 1), proxyKick: make(chan struct{}, 1),
 		meshKick: make(chan struct{}, 1), namesKick: make(chan struct{}, 1), scheduleKick: make(chan struct{}, 1),
-		engine: d.engine(host, slot, wg.Key(keys.WG)),
+		addrKick: addrKick,
+		engine:   d.engine(host, slot, wg.Key(keys.WG), control.Addrs),
 	}
 	r.engine.SetDNSOff(local.DNSOff)
 	if r.mesh, err = dir.Mesh(pinned); err != nil {
@@ -428,6 +449,9 @@ func Run(ctx context.Context, d Deps) error {
 	r.recoverPending(cfg)
 	switch {
 	case cfg != nil && here && hasSession:
+		if cfg.Exit != nil && cfg.Exit.Via != "" {
+			control.Learn(ctx) // before the exit takes the host's DNS too
+		}
 		r.apply(ctx, *cfg, proto.SignedBody{}, "cache")
 	case cfg != nil:
 		r.log.Warn("not applying the cached config: this data dir did not last run on this machine; it waits for the control plane")
@@ -457,7 +481,7 @@ func Run(ctx context.Context, d Deps) error {
 	r.log.Info("meshctl agent running", "server", enr.Server, "node_id", enr.NodeID, "version", d.Version, "wg_backend", backend)
 
 	for _, loop := range []func(context.Context){r.sessionLoop, r.syncLoop, r.eventsLoop, r.pollLoop, r.statusLoop, r.safeLoop, r.reassertLoop,
-		r.meshLoop, r.namesLoop, r.scheduleLoop, r.proxyLoop} {
+		r.meshLoop, r.namesLoop, r.scheduleLoop, r.proxyLoop, r.addrLoop} {
 		loops.Add(1)
 		go func() {
 			defer loops.Done()
@@ -619,6 +643,9 @@ func (d *Deps) onHost(dir *state.Dir, enr state.Enrollment) (wg.Host, string, fu
 	slot, iface := enr.Slot, enr.Slot.Interface()
 	host, backend, closeHost := d.Host, d.Backend, func() {}
 	if host == nil {
+		if d.Probe == nil {
+			d.Probe = probe.Send
+		}
 		var err error
 		if host, backend, err = wg.Open(d.Backend, d.Log); err != nil {
 			return nil, "", nil, err
@@ -671,11 +698,83 @@ func bypass(host wg.Host) relay.Bypass {
 	return b
 }
 
-// engine is the apply engine on host, with d's seams (onHost).
-func (d *Deps) engine(host wg.Host, slot proto.Slot, key wg.Key) *apply.Engine {
+// engine is the apply engine on host, with d's seams (onHost); server is
+// where the control plane was last reached, nil on a host the agent is
+// leaving.
+func (d *Deps) engine(host wg.Host, slot proto.Slot, key wg.Key, server func() []netip.Addr) *apply.Engine {
 	return apply.New(apply.Deps{Host: host, Routes: d.Routes, Exit: d.Exit, Sysctl: d.Sysctl, MeshFirewall: d.MeshFirewall,
-		Firewall: d.Firewall, DNS: d.DNS, Containers: d.Containers, TCPServer: d.TCPServer, TCPClient: d.TCPClient, Slot: slot,
-		Iface: slot.Interface(), Key: key, Log: d.Log, Now: d.Now})
+		Firewall: d.Firewall, DNS: d.DNS, Containers: d.Containers, TCPServer: d.TCPServer, TCPClient: d.TCPClient, Server: server,
+		Probe: d.Probe, Slot: slot, Iface: slot.Interface(), Key: key, Log: d.Log, Now: d.Now})
+}
+
+// controlDialer dials the control plane of enr past the tunnel (amendment
+// A62), so a node whose exit is dead still hears `meshctl exit off`: a
+// spoke's connections carry the fwmark that exit mode's rules let by on
+// Linux; on Windows the engine routes its addresses past the tunnel. It
+// finds the control plane without DNS, which exit mode sends through the
+// tunnel too, at the addresses the data dir remembers; changed is called
+// when those change, from within a dial, so it must not wait for one.
+func (d *Deps) controlDialer(dir *state.Dir, enr state.Enrollment, changed func()) (*ctrldial.Dialer, error) {
+	u, err := url.Parse(enr.Server)
+	if err != nil {
+		return nil, fmt.Errorf("the control plane's URL in %s: %w", state.EnrollmentFile, err)
+	}
+	known, err := dir.ServerAddrs(u.Hostname())
+	if err != nil {
+		d.Log.Warn("ignoring the control plane's remembered addresses", "err", err)
+	}
+	plain := (&net.Dialer{Timeout: controlDialTimeout}).DialContext
+	dial := plain
+	if enr.Role == proto.RoleSpoke {
+		dial = relay.Bypass{Mark: proto.FwMark}.Dialer().DialContext
+	}
+	return ctrldial.New(ctrldial.Options{Host: u.Hostname(), Dial: dial, Plain: plain, Known: known, Log: d.Log,
+		Keep: func(addrs []netip.Addr) {
+			if err := dir.SaveServerAddrs(u.Hostname(), addrs); err != nil {
+				d.Log.Warn("the control plane's addresses were not saved; a restart needs DNS to find it", "err", err)
+			}
+			changed()
+		}}), nil
+}
+
+// addrLoop applies the config again when the control plane's addresses
+// change while exit mode is on, so a host that does exit mode itself keeps
+// the new ones out of the tunnel too (amendment A62).
+func (r *runner) addrLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.addrKick:
+		}
+		if !r.exitOn() {
+			continue
+		}
+		if _, err := r.reapply(ctx, r.engine.Apply); err != nil && ctx.Err() == nil {
+			r.log.Warn("exit mode does not follow the control plane's new address yet; the drift check tries again", "err", err)
+		}
+	}
+}
+
+// exitOn is whether the config on the interface has an exit, once an apply
+// that is running is done.
+func (r *runner) exitOn() bool {
+	r.cfgMu.Lock()
+	defer r.cfgMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.applied != nil && r.applied.Exit != nil && r.applied.Exit.Via != ""
+}
+
+// through is the HTTP transport whose connections dial makes.
+func through(dial *ctrldial.Dialer) http.RoundTripper {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	t = t.Clone()
+	t.DialContext = dial.DialContext
+	return t
 }
 
 // Reset takes off the host everything the agent of the data dir's node made
@@ -710,7 +809,7 @@ func Reset(ctx context.Context, d Deps) (int, error) {
 	if err != nil {
 		d.Log.Warn("ignoring the cached config; the container network's IPv6 drops stay", "err", err)
 	}
-	return d.engine(host, enr.Slot, wg.Key{}).Teardown(ctx, cfg)
+	return d.engine(host, enr.Slot, wg.Key{}, nil).Teardown(ctx, cfg)
 }
 
 // uiListen is where the local UI listens for listen: UIAuto is 127.0.0.1 on
@@ -1212,8 +1311,9 @@ func (r *runner) serverError(what string, err error) {
 
 // failover moves each dialled hub that sends nothing on its way to its
 // next one, and each that is to try UDP again to its endpoint (amendments
-// A57, A59, A60), and logs what moved. The heartbeat calls it, and so does
-// a request to try UDP again.
+// A57, A59, A60), and logs what moved; then it has the hubs answer, so the
+// next look tells a quiet hub from a dead one (amendment A63). The
+// heartbeat calls it, and so does a request to try UDP again.
 func (r *runner) failover() {
 	moved, err := r.engine.Failover()
 	if err != nil {
@@ -1222,6 +1322,7 @@ func (r *runner) failover() {
 	if len(moved) > 0 {
 		r.log.Info("endpoint failover: dialling hubs on another way", "peers", moved)
 	}
+	r.engine.Probe()
 }
 
 // retryUDP has the agent try UDP again, at once, with each hub an operator
