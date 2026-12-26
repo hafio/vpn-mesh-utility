@@ -50,10 +50,14 @@ type Registration struct {
 }
 
 // Domain is one of a link's domains; RouteOnly marks a routing domain
-// ("~mesh"), which sends lookups without adding a search suffix.
+// ("~mesh"), which sends lookups without adding a search suffix. Exact
+// marks a full name (amendment A71) for a registrar that can send the host's
+// resolver one name without the names under it (exactRegistrar); with any
+// other it is a routing domain like the rest.
 type Domain struct {
 	Name      string
 	RouteOnly bool
+	Exact     bool
 }
 
 // Registrar registers the resolver with the host.
@@ -64,6 +68,11 @@ type Registrar interface {
 	// Revert drops everything set for iface.
 	Revert(ctx context.Context, iface string) error
 }
+
+// exactRegistrar is a Registrar that registers a full name alone (NRPT's
+// rule for one name). systemd-resolved has no such form: a routing domain
+// takes the names under it too, which the resolver forwards.
+type exactRegistrar interface{ exactNames() }
 
 // Want is what one apply asks of the DNS step.
 type Want struct {
@@ -205,13 +214,15 @@ func (s *Service) serveAlso(slot **resolver, a netip.Addr, what string) (int, er
 	return 1, nil
 }
 
-// desired is the registration for w: the resolver for the mesh zone and the
-// extra domains, and in exit mode for every name.
+// desired is the registration for w: the resolver for the mesh zone, the
+// extra domains and the full names (amendment A71), and in exit mode for
+// every name.
 func desired(w Want) Registration {
 	zone := proto.DefaultZone
 	var extra []string
+	var full []proto.Record
 	if w.Config != nil {
-		zone, extra = w.Config.Zone, w.Config.Domains
+		zone, extra, full = w.Config.Zone, w.Config.Domains, w.Config.FQDNs
 	}
 	r := Registration{DNS: []netip.Addr{w.IP}, Domains: []Domain{{Name: zone, RouteOnly: true}}}
 	if w.IP6.IsValid() {
@@ -219,6 +230,9 @@ func desired(w Want) Registration {
 	}
 	for _, d := range extra {
 		r.Domains = append(r.Domains, Domain{Name: d, RouteOnly: true})
+	}
+	for _, f := range full {
+		r.Domains = append(r.Domains, Domain{Name: f.Name, RouteOnly: true, Exact: true})
 	}
 	if w.Exit {
 		r.Domains = append(r.Domains, Domain{Name: ".", RouteOnly: true})
@@ -246,7 +260,7 @@ func same(a, b Registration) bool {
 			dns = append(dns, ip.Unmap().String())
 		}
 		for _, d := range r.Domains {
-			doms = append(doms, fmt.Sprintf("%s/%v", domainName(d.Name), d.RouteOnly))
+			doms = append(doms, fmt.Sprintf("%s/%v/%v", domainName(d.Name), d.RouteOnly, d.Exact))
 		}
 		slices.Sort(dns)
 		slices.Sort(doms)
@@ -286,6 +300,11 @@ func (s *Service) register(ctx context.Context, w Want) (string, int, error) {
 		return proto.DNSOff, 1, nil
 	}
 	want := desired(w)
+	if _, ok := s.Registrar.(exactRegistrar); !ok {
+		for i := range want.Domains {
+			want.Domains[i].Exact = false
+		}
+	}
 	if same(cur, want) {
 		s.registered = true
 		return proto.DNSOn, 0, nil

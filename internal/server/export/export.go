@@ -81,12 +81,14 @@ type Node struct {
 }
 
 // DNSRecord is a custom record pointing at a node (by name) or a fixed IP
-// (IPv4, IPv6 or both).
+// (IPv4, IPv6 or both). FQDN makes Name a full name outside the zone
+// (amendment A71), which points at a node.
 type DNSRecord struct {
 	Name string `yaml:"name"`
 	Node string `yaml:"node,omitempty"`
 	IP   string `yaml:"ip,omitempty"`
 	IP6  string `yaml:"ip6,omitempty"`
+	FQDN bool   `yaml:"fqdn,omitempty"`
 }
 
 // FirewallRule is a custom rule of an export made before segmentation: a
@@ -120,7 +122,7 @@ func FromSnapshot(s store.Snapshot) Document {
 	}
 	sort.Slice(d.Nodes, func(i, j int) bool { return d.Nodes[i].ID < d.Nodes[j].ID })
 	for _, r := range s.DNS {
-		d.DNS = append(d.DNS, DNSRecord{Name: r.Name, Node: names[r.NodeID], IP: r.IP, IP6: r.IP6})
+		d.DNS = append(d.DNS, DNSRecord{Name: r.Name, Node: names[r.NodeID], IP: r.IP, IP6: r.IP6, FQDN: r.FQDN})
 	}
 	return d
 }
@@ -342,8 +344,14 @@ func ToSnapshot(d Document) (store.Snapshot, error) {
 		f := fmt.Sprintf("dns_records[%d]", i)
 		_, err := validate.DNSName(f+".name", r.Name)
 		bad(err)
-		rec := store.DNSRecord{Name: r.Name}
+		rec := store.DNSRecord{Name: r.Name, FQDN: r.FQDN}
+		if r.FQDN {
+			_, err = validate.FQDN(f+".name", "", r.Name)
+			bad(err)
+		}
 		switch {
+		case r.FQDN && (r.Node == "" || r.IP != "" || r.IP6 != ""):
+			bad(fmt.Errorf("%s: a full name (fqdn) needs a node and no fixed ip/ip6", f))
 		case (r.Node == "") == (r.IP == "" && r.IP6 == ""):
 			bad(fmt.Errorf("%s: needs either a node or a fixed ip/ip6, not both or neither", f))
 		case r.Node != "":

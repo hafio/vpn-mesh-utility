@@ -35,8 +35,14 @@ type zone struct {
 	upstream   []string
 	split      bool
 	forwardFor []netip.Prefix
-	// domains are the extra domains (amendment A39), fully qualified.
+	// domains are the extra domains (amendment A39), fully qualified, and
+	// the full names (below): the host's resolver may send the names under
+	// one of those here too, where they are forwarded like an extra
+	// domain's.
 	domains []string
+	// full holds the full names (amendment A71), lower case and fully
+	// qualified, with their node's addresses.
+	full map[string]hostAddrs
 }
 
 // hostAddrs are a name's addresses, the zero Addr for a family it has none
@@ -58,20 +64,11 @@ func newZone(d *proto.DNS, upstreamPort int) (*zone, error) {
 		return nil, err
 	}
 	apex := d.Zone + "."
-	z := &zone{apex: apex, names: map[string]hostAddrs{apex: {}}, split: d.Split}
+	z := &zone{apex: apex, names: map[string]hostAddrs{apex: {}}, split: d.Split, full: map[string]hostAddrs{}}
 	for _, r := range d.Records {
-		// A record has an IPv4 address, an IPv6 one (M8) or both.
-		var h hostAddrs
-		var err error
-		if r.IP != "" {
-			if h.v4, err = netip.ParseAddr(r.IP); err != nil || !h.v4.Is4() {
-				return nil, fmt.Errorf("dns: record %q: %q is not an IPv4 address", r.Name, r.IP)
-			}
-		}
-		if r.IP6 != "" {
-			if h.v6, err = netip.ParseAddr(r.IP6); err != nil || !h.v6.Is6() || h.v6.Is4In6() {
-				return nil, fmt.Errorf("dns: record %q: %q is not an IPv6 address", r.Name, r.IP6)
-			}
+		h, err := addrsOf(r)
+		if err != nil {
+			return nil, err
 		}
 		name := strings.ToLower(r.Name) + "." + apex
 		z.names[name] = h
@@ -98,7 +95,34 @@ func newZone(d *proto.DNS, upstreamPort int) (*zone, error) {
 	for _, dom := range d.Domains {
 		z.domains = append(z.domains, strings.ToLower(dom)+".")
 	}
+	for _, r := range d.FQDNs {
+		h, err := addrsOf(r)
+		if err != nil {
+			return nil, err
+		}
+		name := strings.ToLower(r.Name) + "."
+		z.full[name] = h
+		z.domains = append(z.domains, name)
+	}
 	return z, nil
+}
+
+// addrsOf parses a record's addresses: an IPv4 one, an IPv6 one (M8) or
+// both.
+func addrsOf(r proto.Record) (hostAddrs, error) {
+	var h hostAddrs
+	var err error
+	if r.IP != "" {
+		if h.v4, err = netip.ParseAddr(r.IP); err != nil || !h.v4.Is4() {
+			return hostAddrs{}, fmt.Errorf("dns: record %q: %q is not an IPv4 address", r.Name, r.IP)
+		}
+	}
+	if r.IP6 != "" {
+		if h.v6, err = netip.ParseAddr(r.IP6); err != nil || !h.v6.Is6() || h.v6.Is4In6() {
+			return hostAddrs{}, fmt.Errorf("dns: record %q: %q is not an IPv6 address", r.Name, r.IP6)
+		}
+	}
+	return h, nil
 }
 
 // inDomain reports whether name (fully qualified, lower case) is one of the
@@ -137,7 +161,8 @@ func (z *zone) mayForward(src netip.Addr) bool {
 
 // answer resolves req, with the containers' names t (nil: none). forward
 // means it is for another zone and src may have it forwarded; resp is nil
-// then. A name of the config wins over a container's.
+// then. A name of the config wins over a container's, and a full name over
+// an extra domain it lies in.
 func (z *zone) answer(req *mdns.Msg, src netip.Addr, t *nameTable) (resp *mdns.Msg, forward bool) {
 	resp = new(mdns.Msg).SetReply(req)
 	if len(req.Question) != 1 {
@@ -146,6 +171,9 @@ func (z *zone) answer(req *mdns.Msg, src netip.Addr, t *nameTable) (resp *mdns.M
 	}
 	q := req.Question[0]
 	name := strings.ToLower(q.Name)
+	if h, ok := z.full[name]; ok {
+		return answerFull(q, resp, h), false
+	}
 	if z.inDomain(name) {
 		return z.answerDomain(req, resp, name, t)
 	}
@@ -197,6 +225,19 @@ func records(q mdns.Question, addrs []netip.Addr, ttl uint32) []mdns.RR {
 		}
 	}
 	return out
+}
+
+// answerFull answers a full name (amendment A71) with its node's mesh
+// addresses, whoever asks: the host sends the name here. Any other type has
+// no record and none is forwarded, since the public name's AAAA or HTTPS
+// record would lead the client past the mesh.
+func answerFull(q mdns.Question, resp *mdns.Msg, h hostAddrs) *mdns.Msg {
+	if q.Qclass != mdns.ClassINET && q.Qclass != mdns.ClassANY {
+		resp.Rcode = mdns.RcodeRefused
+		return resp
+	}
+	resp.Answer = records(q, h.list(), ttl)
+	return resp
 }
 
 // answerDomain answers a name in an extra domain (amendment A39): a

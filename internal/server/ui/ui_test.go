@@ -974,7 +974,21 @@ func TestDNSPage(t *testing.T) {
 	if w := post("/m/default/dns/files/remove", url.Values{}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Record files removed") {
 		t.Fatalf("remove record = %d\n%s", w.Code, w.Body)
 	}
-
+	// A full name (amendment A71) is shown without the zone, follows a node
+	// and is removed by its name; without a node the form keeps its values.
+	if w := post("/m/default/dns", url.Values{"name": {"app.example.org"}, "node": {"vps-2"}, "fqdn": {"on"}}); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "<td>app.example.org</td><td>10.77.0.2</td><td>vps-2</td>") ||
+		!strings.Contains(w.Body.String(), `action="/m/default/dns/app.example.org/remove"`) {
+		t.Fatalf("add a full name = %d\n%s", w.Code, w.Body)
+	}
+	if w := post("/m/default/dns", url.Values{"name": {"web.example.org"}, "fqdn": {"on"}}); w.Code != http.StatusBadRequest ||
+		!strings.Contains(w.Body.String(), "a full name follows a node") || !strings.Contains(w.Body.String(), `name="fqdn" checked`) {
+		t.Fatalf("a full name without a node = %d\n%s", w.Code, w.Body)
+	}
+	if w := post("/m/default/dns/app.example.org/remove", url.Values{}); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "Record app.example.org removed") {
+		t.Fatalf("remove a full name = %d\n%s", w.Code, w.Body)
+	}
 }
 
 // The IPv6 side (M8): Settings sets the mesh's IPv6 prefix, after which the

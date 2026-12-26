@@ -277,6 +277,47 @@ func TestDomains(t *testing.T) {
 	}
 }
 
+func TestFQDN(t *testing.T) {
+	for in, want := range map[string]string{
+		"app.example.com":         "app.example.com",
+		" App.Example.COM. ":      "app.example.com",
+		"a.b.c.d.e.example.co.uk": "a.b.c.d.e.example.co.uk",
+		"nas.home.arpa":           "nas.home.arpa",
+		"home.arpa":               "home.arpa",
+	} {
+		if got, err := FQDN("name", "mesh", in); err != nil || got != want {
+			t.Errorf("FQDN(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	if _, err := FQDN("name", "", "app.mesh"); err != nil {
+		t.Fatalf("no zone given: %v", err)
+	}
+	long := strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + "." + strings.Repeat("c", 60) + "." + strings.Repeat("d", 20)
+	for name, c := range map[string]struct{ zone, s, want string }{
+		"one label":       {"mesh", "intranet", "two labels"},
+		"empty":           {"mesh", "", "two labels"},
+		"too long":        {"mesh", long, "at most 200"},
+		"the zone":        {"home.arpa", "home.arpa", "the mesh's zone"},
+		"inside the zone": {"mesh", "app.lab.mesh", "the mesh's zone"},
+		"around the zone": {"lab.example.com", "example.com", "the mesh's zone"},
+		"local":           {"mesh", "nas.office.local", "local"},
+		"localhost":       {"mesh", "app.localhost", "localhost"},
+		"reverse name":    {"mesh", "1.0.0.10.in-addr.arpa", ".arpa"},
+		"a label":         {"mesh", "-app.example.com", "label"},
+		"an empty label":  {"mesh", "app..example.com", "label"},
+		"a metacharacter": {"mesh", "app.example.com;id", "label"},
+	} {
+		if _, err := FQDN("name", c.zone, c.s); err == nil || !strings.Contains(err.Error(), c.want) || !strings.HasPrefix(err.Error(), "name: ") {
+			t.Errorf("%s: FQDN = %v, want %q", name, err, c.want)
+		}
+	}
+	for _, h := range hostile {
+		if _, err := FQDN("name", "mesh", h); err == nil {
+			t.Errorf("FQDN accepted %q", h)
+		}
+	}
+}
+
 func TestPipePath(t *testing.T) {
 	for _, s := range []string{`\\.\pipe\meshctl-agent`, `\\.\pipe\meshctl-test_1.a`} {
 		if _, err := PipePath("socket", s); err != nil {

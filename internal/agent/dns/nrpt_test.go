@@ -9,9 +9,11 @@ import (
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 )
 
-// The NRPT form of a registration: .mesh always, each extra domain, "."
-// (every name) in exit mode, each under a key of the agent's (the zone's
-// and a domain's from its name); read back it is the same registration.
+// The NRPT form of a registration: .mesh always, each extra domain, each
+// full name without the dot (amendment A71: that name alone), "." (every
+// name) in exit mode, each under a key of the agent's (the zone's, a
+// domain's and a full name's from its name); read back it is the same
+// registration.
 func TestNRPTRules(t *testing.T) {
 	ip := netip.MustParseAddr("10.77.2.1")
 	split := desired(Want{IP: ip})
@@ -39,7 +41,21 @@ func TestNRPTRules(t *testing.T) {
 	if !ownedKey(rootKey(0), 0) || !ownedKey("{6d657368-6374-6c00-8a2f-417e0c5b0001}", 0) || ownedKey("{2b5c0e59-0000-4000-8000-000000000001}", 0) {
 		t.Error("ownedKey claims the wrong keys")
 	}
-	for _, r := range []Registration{split, exit, extra} {
+	full := desired(Want{IP: ip, Exit: true, Config: &proto.DNS{Zone: "mesh", Domains: []string{"example.lan"},
+		FQDNs: []proto.Record{{Name: "app.example.org", IP: "10.77.1.1"}}}})
+	got = rulesFor(full, 0)
+	if len(got) != 4 || got[1].Name != ".example.lan" || got[2].Name != "app.example.org" || got[2].Key != nrptKey("app.example.org", 0) ||
+		got[3].Name != "." || !ownedKey(got[2].Key, 0) || !slices.Equal(got[2].Servers, []netip.Addr{ip}) {
+		t.Fatalf("rules with a full name = %+v", got)
+	}
+	// As a routing domain it would be a suffix rule, another registration.
+	asDomain := full
+	asDomain.Domains = slices.Clone(full.Domains)
+	asDomain.Domains[2].Exact = false
+	if r := rulesFor(asDomain, 0); r[2].Name != ".app.example.org" || r[2].Key != got[2].Key || same(fromRules(r), full) {
+		t.Fatalf("a full name as a routing domain = %+v", r)
+	}
+	for _, r := range []Registration{split, exit, extra, full} {
 		if back := fromRules(rulesFor(r, 0)); !same(back, r) {
 			t.Errorf("%+v reads back as %+v", r, back)
 		}

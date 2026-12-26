@@ -28,6 +28,9 @@ type nrpt struct{ slot proto.Slot }
 // NewRegistrar returns the host's registrar for the agent of slot s: NRPT.
 func NewRegistrar(s proto.Slot) Registrar { return nrpt{slot: s} }
 
+// exactNames makes nrpt an exactRegistrar: a rule can name one host.
+func (nrpt) exactNames() {}
+
 var flushCache = windows.NewLazySystemDLL("dnsapi.dll").NewProc("DnsFlushResolverCache")
 
 // flush drops the DNS Client's cache, so the new rules apply to names

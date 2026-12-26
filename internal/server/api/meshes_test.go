@@ -363,6 +363,26 @@ func TestMeshesStayApart(t *testing.T) {
 // only to one who may know every mesh -- an admin, the host's commands,
 // the control plane itself. A user of some meshes, a node and an actor
 // nobody knows read that it is another mesh's. Nothing is written for any.
+// A record's full name (amendment A71) is a DNS domain of its mesh: no
+// other mesh takes it, a domain around it or a full name in that mesh's
+// zone, since one host may run an agent of each.
+func TestFullNamesKeepMeshesApart(t *testing.T) {
+	h := meshHarness(t)
+	ctx := context.Background()
+	lab := h.addLab(t)
+	first := h.nodes().In(store.FirstMesh)
+	if _, err := first.AddRecord(ctx, cli(), RecordRequest{Name: "app.example.org", Node: "nas", FQDN: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := h.nodes().In(lab.ID)
+	_, err := s.SetSettings(ctx, cli(), SettingsRequest{Domains: &[]string{"example.org"}})
+	refused(t, err, http.StatusConflict, "mesh lab: its DNS domain example.org is mesh default's app.example.org")
+	_, err = s.SetSettings(ctx, cli(), SettingsRequest{Zone: ptr("app.example.org")})
+	refused(t, err, http.StatusConflict, "mesh lab: its DNS domain app.example.org is mesh default's app.example.org")
+	_, err = first.AddRecord(ctx, cli(), RecordRequest{Name: "files.lab", Node: "nas", FQDN: true})
+	refused(t, err, http.StatusConflict, "mesh default: its DNS domain files.lab is mesh lab's lab")
+}
+
 func TestAnOverlapNamesTheMeshOnlyToAnAdmin(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

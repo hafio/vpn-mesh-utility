@@ -148,7 +148,7 @@ func (r *resolved) Get(ctx context.Context, iface string) (Registration, error) 
 		}
 	}
 	for _, d := range domains {
-		reg.Domains = append(reg.Domains, Domain(d))
+		reg.Domains = append(reg.Domains, Domain{Name: d.Name, RouteOnly: d.RouteOnly})
 	}
 	return reg, nil
 }
@@ -170,7 +170,7 @@ func (r *resolved) Set(ctx context.Context, iface string, reg Registration) erro
 	}
 	domains := []linkDomain{}
 	for _, d := range reg.Domains {
-		domains = append(domains, linkDomain(d))
+		domains = append(domains, linkDomain{Name: d.Name, RouteOnly: d.RouteOnly})
 	}
 	for _, m := range []struct {
 		method string

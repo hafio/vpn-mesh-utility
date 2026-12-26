@@ -220,19 +220,7 @@ func (d DNS) validate() error {
 		if _, err := validate.DNSName(field+".name", r.Name); err != nil {
 			errs = append(errs, err)
 		}
-		if r.IP == "" && r.IP6 == "" {
-			errs = append(errs, fmt.Errorf("%s: the record has no address", field))
-		}
-		if r.IP != "" {
-			if _, err := validate.IPv4(field+".ip", r.IP); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if r.IP6 != "" {
-			if _, err := validate.IPv6(field+".ip6", r.IP6); err != nil {
-				errs = append(errs, err)
-			}
-		}
+		errs = append(errs, r.validateAddrs(field)...)
 	}
 	for i, u := range d.Upstream {
 		if _, err := validate.IP(fmt.Sprintf("dns.upstream[%d]", i), u); err != nil {
@@ -249,7 +237,45 @@ func (d DNS) validate() error {
 	} else if !slices.Equal(got, d.Domains) {
 		errs = append(errs, fmt.Errorf("dns.domains: must be lower case and sorted (got %v)", d.Domains))
 	}
+	if len(d.FQDNs) > validate.MaxFQDNs {
+		errs = append(errs, fmt.Errorf("dns.fqdns: %d full names, at most %d", len(d.FQDNs), validate.MaxFQDNs))
+	}
+	for i, r := range d.FQDNs {
+		field := fmt.Sprintf("dns.fqdns[%d]", i)
+		switch got, err := validate.FQDN(field+".name", d.Zone, r.Name); {
+		case err != nil:
+			errs = append(errs, err)
+		case got != r.Name:
+			errs = append(errs, fmt.Errorf("%s.name: must be lower case without a trailing dot (got %q)", field, r.Name))
+		case slices.Contains(d.Domains, r.Name):
+			errs = append(errs, fmt.Errorf("%s.name: %q is an extra domain itself", field, r.Name))
+		}
+		if i > 0 && d.FQDNs[i-1].Name >= r.Name {
+			errs = append(errs, fmt.Errorf("dns.fqdns: must be sorted by name, each once (got %q after %q)", r.Name, d.FQDNs[i-1].Name))
+		}
+		errs = append(errs, r.validateAddrs(field)...)
+	}
 	return errors.Join(errs...)
+}
+
+// validateAddrs checks a record's addresses: an IPv4 one, an IPv6 one or
+// both.
+func (r Record) validateAddrs(field string) []error {
+	var errs []error
+	if r.IP == "" && r.IP6 == "" {
+		errs = append(errs, fmt.Errorf("%s: the record has no address", field))
+	}
+	if r.IP != "" {
+		if _, err := validate.IPv4(field+".ip", r.IP); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if r.IP6 != "" {
+		if _, err := validate.IPv6(field+".ip6", r.IP6); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }
 
 func (f Firewall) validate() error {

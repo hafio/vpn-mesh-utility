@@ -413,6 +413,28 @@ func TestMigrationGivesTheMeshAUDPRetry(t *testing.T) {
 	})
 }
 
+// Migration 0018 leaves every record a name in the zone (amendment A71): a
+// full name is made only by a later change, and fqdn holds a flag only.
+func TestMigrationKeepsRecordsInTheZone(t *testing.T) {
+	s := openAt(t, 17)
+	tx(t, s, func(t2 *MeshTx) error {
+		_, err := t2.exec(`INSERT INTO dns_records (mesh_id, name, ip, created_at) VALUES (1, 'printer', '10.77.1.50', 1)`)
+		return err
+	})
+	if err := s.migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	tx(t, s, func(t2 *MeshTx) error {
+		if recs, err := t2.DNSRecords(); err != nil || len(recs) != 1 || recs[0].Name != "printer" || recs[0].FQDN {
+			t.Errorf("records = %+v, %v", recs, err)
+		}
+		if _, err := t2.exec(`UPDATE dns_records SET fqdn = 2`); err == nil {
+			t.Error("fqdn 2 was stored")
+		}
+		return nil
+	})
+}
+
 // A snapshot made before amendment A58 names the hubs' role server; they
 // are restored as hubs.
 func TestRestoreOfASnapshotWithTheOldRoleName(t *testing.T) {

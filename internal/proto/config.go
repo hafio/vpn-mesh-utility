@@ -174,10 +174,16 @@ type DNS struct {
 	// omitted when there are none, so a config without them hashes as
 	// before.
 	Domains []string `json:"domains,omitempty"`
+	// FQDNs are the records with a full name (amendment A71), by name: one
+	// is answered with its node's mesh addresses whoever asks, no other
+	// record of that name is answered or forwarded, and the host sends the
+	// name to the resolver too. Last and omitted when there are none, so a
+	// config without them hashes as before.
+	FQDNs []Record `json:"fqdns,omitempty"`
 }
 
-// Record is one name in the mesh zone: an A record for IP, an AAAA record
-// for IP6 (M8); one of them at least.
+// Record is one name in the mesh zone, or a full name (DNS.FQDNs): an A
+// record for IP, an AAAA record for IP6 (M8); one of them at least.
 type Record struct {
 	Name string `json:"name"`
 	IP   string `json:"ip,omitempty"`

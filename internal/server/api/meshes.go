@@ -521,7 +521,8 @@ func freeCIDR(spaces []meshSpace) (netip.Prefix, error) {
 }
 
 // meshSpace is what of a mesh no other mesh of the control plane may share:
-// its networks and its DNS domains (the zone first, then the extra ones).
+// its networks and its DNS domains (the zone first, then the extra ones,
+// then its records' full names, amendment A71).
 type meshSpace struct {
 	name    string
 	v4, v6  netip.Prefix
@@ -536,6 +537,15 @@ func spaceOf(tx *store.MeshTx, name string) (meshSpace, error) {
 	}
 	sp := meshSpace{name: name, domains: []string{planner.Input{Zone: settings[store.SettingDNSZone]}.ZoneName()}}
 	sp.domains = append(sp.domains, store.SplitDomains(settings[store.SettingDNSExtraDomains])...)
+	records, err := tx.DNSRecords()
+	if err != nil {
+		return meshSpace{}, err
+	}
+	for _, r := range records {
+		if r.FQDN {
+			sp.domains = append(sp.domains, r.Name)
+		}
+	}
 	sp.v4, _ = netip.ParsePrefix(settings[store.SettingMeshCIDR]) // validated on the way in
 	if v := settings[store.SettingMeshCIDR6]; v != store.MeshCIDR6Off {
 		sp.v6, _ = netip.ParsePrefix(v)

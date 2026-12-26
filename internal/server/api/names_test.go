@@ -61,7 +61,8 @@ func TestPublishNames(t *testing.T) {
 	old := store.Node{ID: 9, Name: "old", ContainerSubnet: "10.77.130.0/24", Disabled: true}
 	vps1 := store.Node{ID: testfix.VPS1.ID, Name: testfix.VPS1.Name}
 	nodes := []store.Node{vps1, nas, laptop, old}
-	records := []store.DNSRecord{{Name: "printer", IP: "192.168.1.9"}}
+	// A fixed record, and a full name (amendment A71) in the extra domain.
+	records := []store.DNSRecord{{Name: "printer", IP: "192.168.1.9"}, {Name: "app.example.lan", NodeID: vps1.ID, FQDN: true}}
 	at := func(n store.Node, name, kind, ip string) store.ContainerName {
 		return store.ContainerName{NodeID: n.ID, Name: name, Kind: kind, IP: ip}
 	}
@@ -79,6 +80,7 @@ func TestPublishNames(t *testing.T) {
 		at(nas, "api", proto.NameAlias, "10.77.128.132"),
 		at(nas, "web.example.org", proto.NameHostname, "10.77.128.132"),
 		at(nas, "web.example.lan", proto.NameHostname, "10.77.128.130"), // an extra domain: as it is
+		at(nas, "app.example.lan", proto.NameHostname, "10.77.128.130"), // a record's full name
 		at(nas, "example.lan", proto.NameAlias, "10.77.128.132"),
 		at(nas, "a.b.mesh", proto.NameHostname, "10.77.128.132"),
 		at(laptop, "db", proto.NameService, "10.77.128.133"),
@@ -110,6 +112,7 @@ func TestPublishNames(t *testing.T) {
 		"nas/web.example.org": "is neither a single name in the zone mesh (<name> or <name>.mesh) nor in an extra domain (Settings)",
 		"nas/a.b.mesh":        "is neither a single name in the zone mesh (<name> or <name>.mesh) nor in an extra domain (Settings)",
 		"nas/example.lan":     "is an extra domain itself",
+		"nas/app.example.lan": "a DNS record has this name",
 		"laptop/db":           "the node's container network no longer holds 10.77.128.133",
 		"laptop/cache":        "the node's container network no longer holds fd10:77::8001:8002",
 		"old/db":              "the node is disabled",
@@ -122,7 +125,7 @@ func TestPublishNames(t *testing.T) {
 	if len(dropped) != 0 {
 		t.Errorf("dropped for no reason the test knows: %v", dropped)
 	}
-	if len(set.Entries) != 17 || set.Entries[0].Name != "a.b.mesh" {
+	if len(set.Entries) != 18 || set.Entries[0].Name != "a.b.mesh" {
 		t.Errorf("Entries (every reported name of a known node, by name) = %v", set.Entries)
 	}
 	resolves := map[string]string{}

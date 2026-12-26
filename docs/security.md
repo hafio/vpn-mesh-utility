@@ -310,6 +310,17 @@ operator chooses them: at most 8, never the zone or around it, no .arpa but home
 the domain of the server's own address (`CheckServerDomains`), which every agent must resolve
 without the mesh.
 
+**Full names** (amendment A71) let whoever may edit a mesh's DNS records decide where its
+members' lookups of one public name go, and only so far: the record follows a node, so the answer
+is always a mesh address of that mesh (there is no fixed IP for a full name), only that name is
+answered, and only members ask the mesh resolver. The name's other records are neither answered
+nor forwarded, so a lookup of it never leaves the node; the names under it are forwarded to the
+mesh's upstream resolvers for anyone, as in an extra domain, since a Linux host sends them along.
+TLS is untouched: the node must hold the name's certificate to be believed. Refused: one label,
+`local`, `localhost` and reverse names, the zone, inside it or around it, an extra domain itself,
+the server's own address or a domain that holds it (`holdsServer`), another mesh's domain, and
+more than 32. A browser's own DNS over HTTPS bypasses it, as it bypasses the host's resolver.
+
 ## A node's agent as a Swarm service
 
 Amendment A53. Where Swarm does not run over the mesh, a node's agent may be a Swarm service
@@ -520,7 +531,8 @@ machine other people log in to, run the agent with `--ui-listen off`.
   on Linux: no key, no token.
 - **Split DNS** is NRPT rules under the agent's own keys in
   `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig`: `.mesh`, one per
-  extra domain (amendment A39), and in exit mode `.` (every name), all to the mesh IP. Every key
+  extra domain (amendment A39), one per full name (amendment A71: the name without a leading dot,
+  so that name alone), and in exit mode `.` (every name), all to the mesh IP. Every key
   is a GUID that starts with the agent's prefix (`{6d657368-6374-`, "meshctl" in hex) and whose
   third part names its mesh's slot (`6c00` and `6c01` for slot 0, `6c00`+2s and `6c01`+2s for
   slot s, amendment A49), a domain's derived from its name; each agent writes, reads and removes

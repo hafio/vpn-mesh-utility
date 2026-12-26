@@ -319,7 +319,12 @@ on the mesh is left out), sorted by name; `upstream` is the operator's resolvers
 through the tunnel; `forward_for` lists, on a hub, the /32 of each phone whose hub it is,
 whose other lookups it forwards too; `domains` (amendment A39, absent when there are none) are
 the extra domains, sorted: the resolver answers the containers' names in them, forwards every
-other name in them for anyone, and the host registers them with the zone. A hub's `firewall` holds udp/51820 in the public zone and,
+other name in them for anyone, and the host registers them with the zone; `fqdns` (amendment A71,
+last and absent when there are none, so a config without them hashes as before) are the records
+with a full name, sorted by name, each with the mesh addresses of the node it follows (one of a
+node that is not on the mesh is left out): the resolver answers such a name for anyone, holds no
+other record of it, forwards the names under it, and the host registers the name too. An agent
+from before A71 drops the field, so its applied hash never matches. A hub's `firewall` holds udp/51820 in the public zone and,
 in the mesh zone, one rule that accepts everything from the mesh CIDR (`proto` `all`, port 0;
 amendment A43): what crosses is the `policy`'s to decide (`note` says where a rule comes from; it
 never reaches firewall-cmd).
@@ -629,6 +634,10 @@ back and logged; an unchanged host costs only the checks.
 too when it has both (M8) -- and answers the zone authoritatively: A and AAAA records (both for
 ANY), NODATA for another type of a name it has (an AAAA of a name with no IPv6), NXDOMAIN for one it
 has not.
+A full name (`fqdns`, amendment A71) is answered first and for anyone, whatever its case: its A
+and AAAA records with the zone's TTL, not authoritatively, and NODATA for every other type, which
+is never forwarded (the public name's AAAA or HTTPS record would lead the client past the mesh);
+a name under one is forwarded for anyone, like a miss in an extra domain.
 A name outside the zone is forwarded to `upstream` (over the transport the query came on) when
 `split` is false or the source is in `forward_for`, and REFUSED otherwise. On Linux it then
 registers with systemd-resolved over the system bus, on wg0 only: the mesh IP (and the IPv6 one)
@@ -637,7 +646,10 @@ LLMNR and mDNS off for the link. It compares what resolved holds first, so a rep
 nothing, and never starts resolved where it is not running. The registration is taken back on
 `dns off` and when the agent stops. An agent in another network namespace than the host's (the
 e2e lab, a container without the host's network) does not register: the host's resolver would read
-its interface index as one of the host's own interfaces.
+its interface index as one of the host's own interfaces. An extra domain and a full name are each
+one more routing domain of the link (`~example.lan`, `~app.example.com`); resolved has no form for
+one name alone, so the names under a full name come to the resolver too. On Windows a full name
+is an NRPT rule whose name has no leading dot, which matches that name alone.
 
 **Exit mode** (spokes, spec S7.3) is wg-quick's policy routing. The planner puts `0.0.0.0/0` on
 the exit hub's peer; step 7 adds, for IPv4 and IPv6:

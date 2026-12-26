@@ -272,7 +272,7 @@ func LoadInput(tx *store.MeshTx) (planner.Input, []store.Node, error) {
 		return planner.Input{}, nil, err
 	}
 	for _, r := range records {
-		pr := planner.Record{Name: r.Name, Node: r.NodeID}
+		pr := planner.Record{Name: r.Name, Node: r.NodeID, FQDN: r.FQDN}
 		if r.IP != "" {
 			pr.IP, _ = netip.ParseAddr(r.IP)
 		}

@@ -3,6 +3,7 @@ package planner
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 
@@ -272,7 +273,8 @@ func checkNode6(in Input, n Node, ips map[string]string, errf func(node, format 
 
 // checkDNS checks the zone, the extra domains, the custom records and the
 // upstream resolvers. Node names are records already, so a custom record
-// may not take one; record names are given without the zone.
+// may not take one; record names are given without the zone, but for a full
+// name (checkFQDN).
 func checkDNS(in Input, nodeNames map[string]bool, byID map[int64]Node, errf func(node, format string, args ...any)) {
 	zone := in.ZoneName()
 	if _, err := validate.Domains("extra DNS domains", zone, in.Domains); err != nil {
@@ -282,7 +284,19 @@ func checkDNS(in Input, nodeNames map[string]bool, byID map[int64]Node, errf fun
 		errf("", "%v", err)
 	}
 	seen := map[string]bool{}
+	full := 0
 	for _, r := range in.Records {
+		if r.FQDN {
+			if full++; full == validate.MaxFQDNs+1 {
+				errf("", "more than %d DNS records have a full name; remove one first", validate.MaxFQDNs)
+			}
+			if seen[r.Name] {
+				errf("", "DNS record %q is defined twice", r.Name)
+			}
+			seen[r.Name] = true
+			checkFQDN(in, zone, r, byID, errf)
+			continue
+		}
 		if _, err := validate.DNSName("dns record", r.Name); err != nil {
 			errf("", "%v", err)
 			continue
@@ -332,6 +346,29 @@ func checkDNS(in Input, nodeNames map[string]bool, byID map[int64]Node, errf fun
 		case in.MeshCIDR.IsValid() && in.MeshCIDR.Contains(u), in.MeshCIDR6.IsValid() && in.MeshCIDR6.Contains(u):
 			errf("", "upstream DNS %s is inside the mesh; a mesh resolver forwarding to another would loop", u)
 		}
+	}
+}
+
+// checkFQDN checks a record with a full name (amendment A71): a name outside
+// the zone that is no extra domain itself, and that follows a node.
+func checkFQDN(in Input, zone string, r Record, byID map[int64]Node, errf func(node, format string, args ...any)) {
+	switch got, err := validate.FQDN("dns record", zone, r.Name); {
+	case err != nil:
+		errf("", "%v", err)
+		return
+	case got != r.Name:
+		errf("", "DNS record %q is a full name, which is lower case without a trailing dot (%s)", r.Name, got)
+	case slices.Contains(in.Domains, r.Name):
+		errf("", "DNS record %q is an extra domain itself; a full name is a name inside one or outside them all", r.Name)
+	}
+	_, known := byID[r.Node]
+	switch {
+	case r.IP.IsValid() || r.IP6.IsValid():
+		errf("", "DNS record %q is a full name with a fixed IP; a full name follows a node", r.Name)
+	case r.Node == 0:
+		errf("", "DNS record %q is a full name that follows no node; name the node it points at", r.Name)
+	case !known:
+		errf("", "DNS record %q points at node id %d, which does not exist", r.Name, r.Node)
 	}
 }
 

@@ -83,8 +83,13 @@ func PublishNames(zone string, domains []string, serverHost string, nodes []stor
 		byID[n.ID] = n
 		taken[n.Name] = "node " + n.Name + " has this name"
 	}
+	// A full name (amendment A71) is not in the zone: it takes that name
+	// alone, which a container may have in an extra domain.
+	full := map[string]bool{}
 	for _, r := range records {
-		if _, ok := taken[r.Name]; !ok {
+		if r.FQDN {
+			full[r.Name] = true
+		} else if _, ok := taken[r.Name]; !ok {
 			taken[r.Name] = "a DNS record has this name"
 		}
 	}
@@ -111,6 +116,8 @@ func PublishNames(zone string, domains []string, serverHost string, nodes []stor
 			e.Dropped = "is an extra domain itself"
 		case extra && c.Name == host:
 			e.Dropped = "is the server's address"
+		case extra && full[c.Name]:
+			e.Dropped = "a DNS record has this name"
 		case extra:
 		case strings.Contains(c.Name, ".") && (!inZone || strings.Contains(label, ".")):
 			e.Dropped = fmt.Sprintf("is neither a single name in the zone %s (<name> or <name>.%s) nor in an extra domain (Settings)", zone, zone)
@@ -179,18 +186,26 @@ func (a *api) publishedNames(tx *store.MeshTx) (NameSet, error) { return LoadNam
 // server's own address: every host would send it to the mesh's resolvers,
 // which an agent needs the server to set up.
 func CheckServerDomains(serverURL string, domains []string) error {
-	u, err := url.Parse(serverURL)
-	if err != nil {
-		return nil // not a URL: no host to protect
-	}
-	host := strings.ToLower(u.Hostname())
 	for _, d := range domains {
-		if host == d || strings.HasSuffix(host, "."+d) {
+		if host, ok := holdsServer(serverURL, d); ok {
 			return &validate.Error{Field: "dns_extra_domains", Value: d,
 				Reason: "holds the server's address " + host + ", which every node must resolve without the mesh"}
 		}
 	}
 	return nil
+}
+
+// holdsServer returns the host of the server's URL when it is the domain d
+// or inside it; a URL without a host has none to protect. A record with a
+// full name (amendment A71) is held to it like an extra domain: a host may
+// send the names under one to the mesh's resolvers too.
+func holdsServer(serverURL, d string) (string, bool) {
+	u, err := url.Parse(serverURL)
+	if err != nil {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host, host != "" && (host == d || strings.HasSuffix(host, "."+d))
 }
 
 // names takes a node's container names (amendment A38): they replace what

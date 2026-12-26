@@ -158,6 +158,39 @@ func Domains(field, zone string, ds []string) ([]string, error) {
 	return out, nil
 }
 
+// MaxFQDNs caps the mesh's DNS records with a full name.
+const MaxFQDNs = 32
+
+// FQDN validates the name of a DNS record outside the mesh zone (amendment
+// A71): a full name such as app.example.com, which every node answers with
+// the mesh addresses of the node it follows. Two labels or more as in
+// DNSName, lower case without a trailing dot, at most 200 characters (so it
+// is a DNSName too: a record is removed by its name), not under local,
+// localhost or arpa other than home.arpa, as for Domains, and neither zone,
+// inside it nor around it ("" skips that check). It returns the name
+// normalised.
+func FQDN(field, zone, s string) (string, error) {
+	n := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
+	labels := strings.Split(n, ".")
+	if len(n) > 200 || len(labels) < 2 {
+		return "", fail(field, s, "must be a full name of two labels or more, at most 200 chars, such as app.example.com")
+	}
+	for _, l := range labels {
+		if !reLabel.MatchString(l) {
+			return "", fail(field, s, "each dot-separated label must be 1-63 chars of a-z, 0-9 and '-', not starting or ending with '-'")
+		}
+	}
+	switch last := labels[len(labels)-1]; {
+	case last == "local" || last == "localhost":
+		return "", fail(field, s, "must not end in local or localhost, which hosts resolve themselves (mDNS, loopback)")
+	case last == "arpa" && n != "home.arpa" && !strings.HasSuffix(n, ".home.arpa"):
+		return "", fail(field, s, "must not be an .arpa name other than home.arpa's (reverse lookups are the host's)")
+	case zone != "" && (n == zone || strings.HasSuffix(n, "."+zone) || strings.HasSuffix(zone, "."+n)):
+		return "", fail(field, s, "must not be the mesh's zone "+zone+", inside it (a name there is a record without a full name) or around it")
+	}
+	return n, nil
+}
+
 // Hostname validates a hostname an agent reports about itself (RFC 1123,
 // case-folded to lowercase).
 func Hostname(field, s string) (string, error) {

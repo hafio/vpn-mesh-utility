@@ -5,11 +5,12 @@
 {{- if .Domains}}
 <p>Extra domains (<a href="{{$.Base}}/settings">Settings</a>): {{range $i, $d := .Domains}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}. Every node answers the containers' names in them and forwards every other name in them to the upstream resolvers.</p>
 {{- end}}
+<p class="hint">A record with a full name (<code>app.example.com</code>) is outside the zone: every node, and a phone through its hub, resolves that one name to the mesh address of the node it follows, so a member reaches the service through the mesh under its public name and certificate, and the service sees the member's mesh address. Everyone else gets the public answer, and so does a member while that node is not on the mesh.</p>
 <table>
 <thead><tr><th>Name</th><th>Address</th><th>Follows</th><th></th></tr></thead>
 <tbody>
 {{- range .Records}}
-<tr><td>{{.Name}}.{{$.Data.View.Zone}}</td><td>{{.IP}}{{if and .IP .IP6}}, {{end}}{{.IP6}}{{if not .Live}} (not on the mesh yet){{end}}</td><td>{{if .Node}}{{.Node}}{{else}}-{{end}}</td><td>{{if .Custom}}<form method="post" action="{{$.Base}}/dns/{{.Name}}/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="link">Remove</button></form>{{else}}automatic{{end}}</td></tr>
+<tr><td>{{.Name}}{{if not .FQDN}}.{{$.Data.View.Zone}}{{end}}</td><td>{{.IP}}{{if and .IP .IP6}}, {{end}}{{.IP6}}{{if not .Live}} (not on the mesh yet){{end}}</td><td>{{if .Node}}{{.Node}}{{else}}-{{end}}</td><td>{{if .Custom}}<form method="post" action="{{$.Base}}/dns/{{.Name}}/remove" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="link">Remove</button></form>{{else}}automatic{{end}}</td></tr>
 {{- end}}
 </tbody>
 </table>
@@ -35,15 +36,16 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 {{- with .Data.Form}}
 <label>Name <input name="name" value="{{.Name}}" required placeholder="files or files.office"></label>
+<label><input type="checkbox" name="fqdn"{{if .FQDN}} checked{{end}}> A full name outside the zone, such as app.example.com (follows a node)</label>
 <label>Follows a node <select name="node">
 <option value="">none: a fixed address</option>
 {{- range $.Data.View.Nodes}}
 <option value="{{.}}"{{if eq . $.Data.Form.Node}} selected{{end}}>{{.}}</option>
 {{- end}}
 </select></label>
-<label data-show="node=">Fixed mesh IP <input name="ip" value="{{.IP}}" placeholder="10.77.1.200"></label>
+<label data-show="node=;fqdn!=on">Fixed mesh IP <input name="ip" value="{{.IP}}" placeholder="10.77.1.200"></label>
 {{- if $.Data.View.IPv6}}
-<label data-show="node=">Fixed mesh IPv6 <input name="ip6" value="{{.IP6}}" placeholder="optional, with or without the IPv4 one"></label>
+<label data-show="node=;fqdn!=on">Fixed mesh IPv6 <input name="ip6" value="{{.IP6}}" placeholder="optional, with or without the IPv4 one"></label>
 {{- end}}
 {{- end}}
 <button type="submit">Add record</button>

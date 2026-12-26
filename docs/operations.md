@@ -253,8 +253,9 @@ The agent runs WireGuard itself (wireguard-go) on a wintun adapter named `wg0`, 
 the service runs. meshctl carries the wintun driver and writes `wintun.dll` beside
 `meshctl.exe`, checked against its pinned hash at every start. Windows Defender Firewall treats
 `wg0` as a public network: other nodes reach the laptop's services only where you allow them.
-`.mesh` names, and the extra domains, resolve through NRPT rules that send them to the laptop's own
-resolver (`Get-DnsClientNrptPolicy` lists them); `meshctl dns off` removes them. `meshctl exit vps-2` works as
+`.mesh` names, the extra domains and the records' full names resolve through NRPT rules that send
+them to the laptop's own resolver (`Get-DnsClientNrptPolicy` lists them); `meshctl dns off` removes
+them. `meshctl exit vps-2` works as
 on Linux: the laptop routes everything but the mesh through vps-2, IPv6 is blocked meanwhile, and
 the tunnel follows the laptop from one network to the next. The agent keeps a route of its own to
 each hub's public address and to the control plane through the network's gateway meanwhile
@@ -520,9 +521,9 @@ an agent belongs to one (a host in two meshes runs two agents).
 | remove it | `node rm --mesh lab <name>` for each node, then `mesh rm lab` |
 
 With more than one mesh, a command without `--mesh` says which there are. Meshes share no network
-and no DNS domain: a mesh's IPv4 network and IPv6 prefix may not overlap another's, nor its zone
-or extra domains equal, sit inside or hold another's, since agents of two meshes may run on one
-host. A change that would overlap is refused; the refusal names the other mesh and its network or
+and no DNS domain: a mesh's IPv4 network and IPv6 prefix may not overlap another's, nor its zone,
+extra domains or records' full names equal, sit inside or hold another's, since agents of two
+meshes may run on one host. A change that would overlap is refused; the refusal names the other mesh and its network or
 domain to an admin and on the host's command line, and says only that it is another mesh's to a
 user who manages single meshes. On the web UI each mesh's pages are under `/m/<mesh>/`; its Meshes page lists, adds,
 renames and removes them.
@@ -723,6 +724,27 @@ not your LAN's or your company's. At most 8; never the zone, inside it or around
 but `home.arpa`, and never the domain of the server's own address. The DNS page lists them with
 every container name and how it resolves.
 
+**Full names** (DNS page, amendment A71) are records outside the zone, for a service that has a
+public name: tick *A full name* and give the name, such as `app.example.com`, with the node it
+follows. Every node then answers that one name with the node's mesh address (A, and AAAA on a
+dual-stack mesh) and no other record of it, so nothing leads a browser back to the public address;
+a phone gets the same answer through its hub. Each host-mode node's registration sends the name to
+the mesh: `~app.example.com` in `resolvectl status wg0`, which sends the names under it too (the
+node forwards those to the upstream resolvers), and on Windows an NRPT rule for that name alone.
+So a member reaches the service under its public name and certificate but through the mesh, and
+the service sees the member's mesh address whether an exit is on or not; everyone else gets the
+public answer, and so does a member while the node is not enrolled or is disabled. The service
+must listen on the node's mesh address (or on all), and the mesh firewall must let the member in.
+At most 32; two labels or more; never the zone, inside it or around it, an extra domain itself,
+or the name of the server's own address or a domain that holds it. A full name is removed like
+any record, and goes with its node.
+
+Two things to know. A browser that uses its own secure DNS (DNS over HTTPS) asks neither the host
+nor the mesh, so the name stays public there until that is turned off for it. And update every
+agent before adding the first full name: an agent from before A71 does not know the field, so it
+serves the zone without the name, shows as not in sync and fetches its config again at every
+heartbeat until it is updated.
+
 ## 7. Firewall
 
 On hubs the agent owns firewalld's `mesh` zone on wg0 (target DROP, one rule accepting the mesh
@@ -760,7 +782,7 @@ than one a row below it switches between them; `/` opens the first mesh.
 | Meshes | (admins) every mesh (open it, rename it, remove one without nodes); add one with its name and, optionally, its IPv4 network, DNS zone and IPv6 prefix (`auto`, `off` or a prefix) |
 | Dashboard | every node with its state (green in sync, amber applying / degraded / two hubs that do not hear each other, red dead or rolled back, grey disabled or not joined; a phone green while its tunnel is on, amber when its profile is out of date, grey idle), applied and current version, agent, `alive` or when it was last seen (a node with an agent is dead after 45 s without a heartbeat), each peer `alive` or last seen as the node reports it, tagged `TCP` when the TCP fallback carries the link (amendment A57), and exit; refreshes every 10 s |
 | Nodes | add a node (the join command is shown once), open one to see its computed config, peers and DNS state, edit it, disable / enable, issue a new token, make a phone's profile (a QR code, shown once), remove it |
-| DNS | the mesh zone: one name per node and the custom records (add, remove); the upstream resolvers |
+| DNS | the mesh zone: one name per node and the custom records (add, remove), full names outside the zone among them; the upstream resolvers |
 | Firewall | the mesh firewall (below): policies in order (add, edit, move, remove; each optionally scheduled) and the time zone of the schedules, zones with their inbound and outbound rules, objects (groups, addresses, services), and Reachability: check one flow, now or at a time, see how every zone reaches every other |
 | Versions | every config version with what it changed; roll back to one (a new version; a rollback that adds or removes nodes asks for confirmation) |
 | Audit | who changed what, newest first |
@@ -1032,6 +1054,8 @@ connection by name.
 | a node container stops with `lock the data dir: open /data/agent.lock: permission denied` | its volume was made by an older image and belongs to the control plane's uid 65532; the agent runs as root without `CAP_DAC_OVERRIDE`. Give the volume to root, or remove it if the node never joined (docs/containers.md, "One image, two modes") |
 | `dns` listed as degraded, `is another DNS server using port 53 on this address?` | something else listens on port 53 of the mesh IP or of every address (a DNS app on the NAS); bind it to another address |
 | `DNS record "nas" has the name of a node` | a custom record cannot take a node's name; that name resolves already |
+| `a full name follows a node` | a record with a full name points at a node, never at a fixed IP: choose the node in *Follows a node* |
+| a node shows as not in sync once a full name exists | its agent is from before amendment A71: update it (section 6, "Full names") |
 | `no hub has joined with an endpoint yet` for a phone | a phone's profile lists the hubs it dials; join a hub first |
 | `... cannot be this phone's exit` | the exit must be a joined hub with an endpoint that can be an exit: `node set vps-2 --can-exit`; or it has no endpoint the phone's `--family` lets it dial: pick another exit, or `node set phone --family dual` |
 | `phone ... can dial none of the hubs` | no hub has an endpoint in a family the phone's `--family` allows, or none shares a mesh address family with it: give a hub such an endpoint (`node set vps-1 --endpoint IP:PORT` or `--endpoint6`), or `node set phone --family dual` |

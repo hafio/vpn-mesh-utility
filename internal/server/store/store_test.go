@@ -77,8 +77,8 @@ func TestOpenAppliesMigrations(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if v != 17 {
-			t.Errorf("schema version = %d, want 17", v)
+		if v != 18 {
+			t.Errorf("schema version = %d, want 18", v)
 		}
 		cidr, err := t2.Setting(SettingMeshCIDR)
 		if err != nil {
@@ -377,8 +377,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	defer s2.Close()
 	tx(t, s2, func(t2 *MeshTx) error {
 		v, err := t2.SchemaVersion()
-		if v != 17 {
-			t.Errorf("schema version after reopen = %d, want 17", v)
+		if v != 18 {
+			t.Errorf("schema version after reopen = %d, want 18", v)
 		}
 		return err
 	})
@@ -712,6 +712,13 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		}
 		if err := t2.InsertDNSRecord(&DNSRecord{Name: "printer", IP: "10.77.1.50"}); err != nil {
 			return err
+		}
+		// A full name (amendment A71, migration 0018) is kept as one.
+		if err := t2.InsertDNSRecord(&DNSRecord{Name: "app.example.org", NodeID: nodes["nas"].ID, FQDN: true}); err != nil {
+			return err
+		}
+		if recs, err := t2.DNSRecords(); err != nil || len(recs) != 3 || !recs[0].FQDN || recs[0].Name != "app.example.org" || recs[1].FQDN {
+			t.Errorf("records = %+v, %v; want the full name first and only it marked", recs, err)
 		}
 		if err := t2.SetSegmentation(testSegmentation()); err != nil {
 			return err

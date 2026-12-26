@@ -13,7 +13,9 @@ import (
 // The Windows registration is the Name Resolution Policy Table (NRPT): one
 // rule per namespace, naming the servers that answer it. The agent owns one
 // for the mesh zone (".mesh" by default), one for each extra domain
-// (amendment A39) and in exit mode one for "." (every name).
+// (amendment A39), one for each full name (amendment A71: the name without
+// a leading dot, which matches it alone) and in exit mode one for "."
+// (every name).
 // The mapping lives here, apart from the registry, so every platform's
 // tests pin it.
 
@@ -68,6 +70,8 @@ func rulesFor(r Registration, s proto.Slot) []nrptRule {
 		case !d.RouteOnly:
 		case name == ".":
 			out = append(out, nrptRule{Key: rootKey(s), Name: ".", Servers: r.DNS})
+		case d.Exact:
+			out = append(out, nrptRule{Key: nrptKey(name, s), Name: name, Servers: r.DNS})
 		default:
 			out = append(out, nrptRule{Key: nrptKey(name, s), Name: "." + name, Servers: r.DNS})
 		}
@@ -76,15 +80,16 @@ func rulesFor(r Registration, s proto.Slot) []nrptRule {
 }
 
 // fromRules is the registration the agent's rules stand for; a "." rule is
-// exit mode, so it carries the default route.
+// exit mode, so it carries the default route, and a name without a leading
+// dot is a full name's.
 func fromRules(rules []nrptRule) Registration {
 	var r Registration
 	for _, rule := range rules {
-		name := strings.TrimPrefix(domainName(rule.Name), ".")
+		name, suffix := strings.CutPrefix(domainName(rule.Name), ".")
 		if name == "" {
 			name = "."
 		}
-		r.Domains = append(r.Domains, Domain{Name: name, RouteOnly: true})
+		r.Domains = append(r.Domains, Domain{Name: name, RouteOnly: true, Exact: !suffix})
 		r.DefaultRoute = r.DefaultRoute || name == "."
 		for _, ip := range rule.Servers {
 			if !slices.Contains(r.DNS, ip) {

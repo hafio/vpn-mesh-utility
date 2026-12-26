@@ -6,7 +6,8 @@ import (
 )
 
 // DNSRecord is a custom record in the mesh zone: a name pointing at either a
-// node (NodeID, follows its mesh IP) or a fixed IP.
+// node (NodeID, follows its mesh IP) or a fixed IP. FQDN makes Name a full
+// name outside the zone (amendment A71), which follows a node.
 type DNSRecord struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
@@ -14,11 +15,14 @@ type DNSRecord struct {
 	IP6       string `json:"ip6,omitempty"`
 	NodeID    int64  `json:"node_id,omitempty"`
 	CreatedAt int64  `json:"created_at"`
+	// FQDN is last and omitted when false, so a snapshot without a full
+	// name encodes as before.
+	FQDN bool `json:"fqdn,omitempty"`
 }
 
 // DNSRecords lists the mesh's custom records by name.
 func (t *MeshTx) DNSRecords() ([]DNSRecord, error) {
-	rows, err := t.query(`SELECT id, name, ip, ip6, node_id, created_at FROM dns_records WHERE mesh_id = ? ORDER BY name`, t.mesh)
+	rows, err := t.query(`SELECT id, name, ip, ip6, node_id, created_at, fqdn FROM dns_records WHERE mesh_id = ? ORDER BY name`, t.mesh)
 	if err != nil {
 		return nil, fmt.Errorf("list dns records: %w", err)
 	}
@@ -30,7 +34,7 @@ func (t *MeshTx) DNSRecords() ([]DNSRecord, error) {
 			ip, ip6 sql.NullString
 			node    sql.NullInt64
 		)
-		if err := rows.Scan(&r.ID, &r.Name, &ip, &ip6, &node, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &ip, &ip6, &node, &r.CreatedAt, &r.FQDN); err != nil {
 			return nil, fmt.Errorf("list dns records: %w", err)
 		}
 		r.IP, r.IP6, r.NodeID = ip.String, ip6.String, node.Int64
@@ -54,8 +58,8 @@ func (t *MeshTx) InsertDNSRecord(r *DNSRecord) error {
 	if r.NodeID == 0 && r.IP == "" && r.IP6 != "" {
 		ip = ""
 	}
-	res, err := t.exec(`INSERT INTO dns_records (id, mesh_id, name, ip, ip6, node_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		nullInt(r.ID), t.mesh, r.Name, ip, nullStr(r.IP6), nullInt(r.NodeID), r.CreatedAt)
+	res, err := t.exec(`INSERT INTO dns_records (id, mesh_id, name, ip, ip6, node_id, created_at, fqdn) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		nullInt(r.ID), t.mesh, r.Name, ip, nullStr(r.IP6), nullInt(r.NodeID), r.CreatedAt, boolInt(r.FQDN))
 	if err != nil {
 		return fmt.Errorf("insert dns record %q: %w", r.Name, err)
 	}

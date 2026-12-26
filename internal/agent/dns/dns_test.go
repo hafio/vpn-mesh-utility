@@ -226,6 +226,107 @@ func TestZoneAnswersExtraDomains(t *testing.T) {
 	}
 }
 
+// Full names (amendment A71): the name alone is answered with its node's
+// addresses, whoever asks and in any case; any other type of it has no
+// record and is never forwarded; the names under it are forwarded, as the
+// host's resolver may send them here; and one inside an extra domain wins
+// over a container's.
+func TestZoneAnswersFullNames(t *testing.T) {
+	d := meshDNS(true, "1.1.1.1")
+	d.Domains = []string{"example.lan"}
+	d.FQDNs = []proto.Record{{Name: "app.example.org", IP: "10.77.1.1", IP6: "fd10:77::1:1"}, {Name: "web.example.lan", IP: "10.77.0.1"}}
+	z, err := newZone(d, 53)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := newNameTable([]proto.MeshName{{Name: "web.example.lan", Node: "nas", IP: "10.77.128.129"}})
+	laptop, stranger := netip.MustParseAddr("10.77.2.1"), netip.MustParseAddr("10.77.9.9")
+	for _, src := range []netip.Addr{laptop, stranger} {
+		resp, fwd := z.answer(query("App.Example.ORG.", mdns.TypeA), src, names)
+		if fwd || len(resp.Answer) != 1 || resp.Answer[0].(*mdns.A).A.String() != "10.77.1.1" || resp.Answer[0].Header().Ttl != ttl ||
+			resp.Answer[0].Header().Name != "App.Example.ORG." || resp.Authoritative {
+			t.Fatalf("app.example.org for %s = %v, forwarded %v", src, resp, fwd)
+		}
+	}
+	if resp, fwd := z.answer(query("app.example.org.", mdns.TypeAAAA), laptop, names); fwd || len(resp.Answer) != 1 ||
+		resp.Answer[0].(*mdns.AAAA).AAAA.String() != "fd10:77::1:1" {
+		t.Fatalf("app.example.org AAAA = %v, forwarded %v", resp, fwd)
+	}
+	if resp, _ := z.answer(query("app.example.org.", mdns.TypeANY), laptop, names); len(resp.Answer) != 2 {
+		t.Fatalf("app.example.org ANY = %v", resp)
+	}
+	// The public name's other records would lead past the mesh.
+	for _, qtype := range []uint16{mdns.TypeHTTPS, mdns.TypeMX, mdns.TypeTXT, mdns.TypeCNAME} {
+		if resp, fwd := z.answer(query("app.example.org.", qtype), laptop, names); fwd || len(resp.Answer) != 0 || resp.Rcode != mdns.RcodeSuccess {
+			t.Errorf("app.example.org type %d = %v, forwarded %v; want no record and no forwarding", qtype, resp, fwd)
+		}
+	}
+	if resp, fwd := z.answer(query("web.example.lan.", mdns.TypeAAAA), laptop, names); fwd || len(resp.Answer) != 0 || resp.Rcode != mdns.RcodeSuccess {
+		t.Errorf("AAAA of an IPv4 full name = %v, forwarded %v", resp, fwd)
+	}
+	if resp, fwd := z.answer(query("web.example.lan.", mdns.TypeA), laptop, names); fwd || len(resp.Answer) != 1 ||
+		resp.Answer[0].(*mdns.A).A.String() != "10.77.0.1" {
+		t.Errorf("a full name a container has too = %v, forwarded %v; want the record's", resp, fwd)
+	}
+	for _, name := range []string{"api.app.example.org.", "a.b.app.example.org."} {
+		if resp, fwd := z.answer(query(name, mdns.TypeA), laptop, names); !fwd || resp != nil {
+			t.Errorf("%s = %v, want it forwarded from a split node too", name, resp)
+		}
+	}
+	for _, name := range []string{"example.org.", "www.example.org.", "xapp.example.org."} {
+		if resp, fwd := z.answer(query(name, mdns.TypeA), laptop, names); fwd || resp.Rcode != mdns.RcodeRefused {
+			t.Errorf("%s = %v, forwarded %v; a full name takes that name and those under it only", name, resp, fwd)
+		}
+	}
+	chaos := query("app.example.org.", mdns.TypeTXT)
+	chaos.Question[0].Qclass = mdns.ClassCHAOS
+	if resp, _ := z.answer(chaos, laptop, names); resp.Rcode != mdns.RcodeRefused {
+		t.Errorf("CHAOS for a full name = rcode %d", resp.Rcode)
+	}
+	if resp, fwd := z.answer(query("nas.mesh.", mdns.TypeA), laptop, names); fwd || len(resp.Answer) != 1 {
+		t.Errorf("the zone beside full names = %v, forwarded %v", resp, fwd)
+	}
+	d.FQDNs[0].IP = "2001:db8::1"
+	if _, err := newZone(d, 53); err == nil {
+		t.Error("a full name with an IPv6 address as its IPv4 one: accepted")
+	}
+}
+
+// exactFake is NRPT: a registrar that registers a full name alone.
+type exactFake struct{ *fakeRegistrar }
+
+func (exactFake) exactNames() {}
+
+// The host sends a full name (amendment A71) to the resolver: as one name
+// where the registrar can say so (NRPT), as a routing domain elsewhere
+// (systemd-resolved), and either way a repeat of the apply changes nothing.
+func TestServiceRegistersFullNames(t *testing.T) {
+	ctx, lo := context.Background(), netip.MustParseAddr("127.0.0.1")
+	d := meshDNS(true, "127.0.0.1")
+	d.FQDNs = []proto.Record{{Name: "app.example.org", IP: "10.77.1.1"}}
+	for _, exact := range []bool{false, true} {
+		fake := newRegistrar()
+		var reg Registrar = fake
+		if exact {
+			reg = exactFake{fake}
+		}
+		s := &Service{Registrar: reg}
+		w := Want{Iface: "wg0", IP: lo, Config: d}
+		if state, n, err := s.Apply(ctx, w); err != nil || state != proto.DNSOn || n != 3 {
+			t.Fatalf("exact %v: Apply = %q, %d, %v", exact, state, n, err)
+		}
+		want := Registration{DNS: []netip.Addr{lo}, Domains: []Domain{{Name: "mesh", RouteOnly: true},
+			{Name: "app.example.org", RouteOnly: true, Exact: exact}}}
+		if r := fake.link("wg0"); !same(r, want) {
+			t.Errorf("exact %v: registered %+v, want %+v", exact, r, want)
+		}
+		if state, n, err := s.Apply(ctx, w); err != nil || state != proto.DNSOn || n != 0 {
+			t.Errorf("exact %v: the same apply again = %q, %d, %v", exact, state, n, err)
+		}
+		s.Close(ctx, "wg0")
+	}
+}
+
 func TestNewZoneRejects(t *testing.T) {
 	for name, edit := range map[string]func(*proto.DNS){
 		"zone":        func(d *proto.DNS) { d.Zone = "office.local" },
@@ -569,6 +670,7 @@ func TestSameRegistration(t *testing.T) {
 	for _, c := range []Registration{
 		{DNS: ip, Domains: a.Domains},
 		{DNS: ip, Domains: []Domain{{Name: "mesh", RouteOnly: false}, {Name: ".", RouteOnly: true}}, DefaultRoute: true},
+		{DNS: ip, Domains: []Domain{{Name: "mesh", RouteOnly: true, Exact: true}, {Name: ".", RouteOnly: true}}, DefaultRoute: true},
 		{Domains: a.Domains, DefaultRoute: true},
 	} {
 		if same(a, c) {

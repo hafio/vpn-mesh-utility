@@ -102,6 +102,9 @@ type Record struct {
 	Node int64
 	IP   netip.Addr
 	IP6  netip.Addr
+	// FQDN makes Name a full name (amendment A71), outside the zone; the
+	// record follows Node.
+	FQDN bool
 }
 
 // Node is the planner's view of one node.
@@ -330,6 +333,7 @@ type plan struct {
 	others  []Node         // active spokes and phones, by id
 	exits   []string       // names of planned exit-capable servers, sorted
 	records []proto.Record // the mesh zone, by name
+	fqdns   []proto.Record // the full names (amendment A71), by name
 	// policy is what every server enforces.
 	policy *proto.Policy
 }
@@ -366,6 +370,12 @@ func newPlan(in Input) *plan {
 	for _, r := range in.Records {
 		target, ok := p.byID[r.Node]
 		switch {
+		case r.FQDN:
+			// Left out while its node is not on the mesh, the name is the
+			// public DNS's again.
+			if ok && target.active() {
+				p.fqdns = append(p.fqdns, record(r.Name, target.MeshIP, target.MeshIP6))
+			}
 		case r.Node == 0:
 			p.records = append(p.records, record(r.Name, r.IP, r.IP6))
 		case ok && target.active():
@@ -373,6 +383,7 @@ func newPlan(in Input) *plan {
 		}
 	}
 	sort.Slice(p.records, func(i, j int) bool { return p.records[i].Name < p.records[j].Name })
+	sort.Slice(p.fqdns, func(i, j int) bool { return p.fqdns[i].Name < p.fqdns[j].Name })
 	return p
 }
 
@@ -679,6 +690,9 @@ func (p *plan) dns(n Node, exitOn bool) *proto.DNS {
 	d := &proto.DNS{Zone: p.in.ZoneName(), Records: slices.Clone(p.records), Split: !exitOn}
 	if len(p.in.Domains) > 0 {
 		d.Domains = slices.Sorted(slices.Values(p.in.Domains))
+	}
+	if len(p.fqdns) > 0 {
+		d.FQDNs = slices.Clone(p.fqdns)
 	}
 	for _, u := range p.in.Upstream {
 		d.Upstream = append(d.Upstream, u.String())

@@ -10,9 +10,11 @@ import (
 
 // The DNS page (spec S8.3): the mesh zone, and the custom records.
 
-// recordForm is the add form's values, kept on a refusal.
+// recordForm is the add form's values, kept on a refusal. FQDN is the
+// "full name" box (amendment A71).
 type recordForm struct {
 	Name, Node, IP, IP6 string
+	FQDN                bool
 }
 
 type dnsData struct {
@@ -36,8 +38,8 @@ func (u *ui) renderDNS(w http.ResponseWriter, r *http.Request, s auth.Session, s
 
 func (u *ui) addRecord(w http.ResponseWriter, r *http.Request, s auth.Session) {
 	f := recordForm{Name: strings.TrimSpace(r.PostFormValue("name")), Node: r.PostFormValue("node"), IP: strings.TrimSpace(r.PostFormValue("ip")),
-		IP6: strings.TrimSpace(r.PostFormValue("ip6"))}
-	ch, err := u.Nodes.AddRecord(r.Context(), actor(s), api.RecordRequest{Name: f.Name, Node: f.Node, IP: f.IP, IP6: f.IP6})
+		IP6: strings.TrimSpace(r.PostFormValue("ip6")), FQDN: r.PostFormValue("fqdn") != ""}
+	ch, err := u.Nodes.AddRecord(r.Context(), actor(s), api.RecordRequest{Name: f.Name, Node: f.Node, IP: f.IP, IP6: f.IP6, FQDN: f.FQDN})
 	if err != nil {
 		status, msg := u.refusal(r, err)
 		u.renderDNS(w, r, s, status, page{Error: msg}, f)

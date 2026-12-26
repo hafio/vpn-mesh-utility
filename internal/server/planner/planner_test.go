@@ -3,6 +3,7 @@ package planner
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
+	"github.com/hafio/vpn-mesh-utility/internal/validate"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/*.golden.json from the current planner (review the diff)")
@@ -94,6 +96,9 @@ func topology(name string) Input {
 	in.Nodes = []Node{vps1, vps2, vps3, nas, laptop, phone}
 	return in
 }
+
+// fullName is a record with a full name (amendment A71) that follows node.
+func fullName(name string, node int64) Record { return Record{Name: name, Node: node, FQDN: true} }
 
 func mustCompute(t *testing.T, in Input) map[int64]proto.NodeConfig {
 	t.Helper()
@@ -701,6 +706,26 @@ func TestCheckRejects(t *testing.T) {
 		{"upstream mapped", func(in *Input) { in.Upstream = []netip.Addr{netip.MustParseAddr("::ffff:1.1.1.1")} }, "", "not an IPv4 or IPv6"},
 		{"zone", func(in *Input) { in.Zone = "office.local" }, "", "dns zone"},
 		{"record with the zone", func(in *Input) { in.Records[0].Name = "files.mesh" }, "", "ends with the zone"},
+		{"full name in the zone", func(in *Input) { in.Records = append(in.Records, fullName("app.mesh", testfix.NAS.ID)) }, "", "the mesh's zone"},
+		{"full name of one label", func(in *Input) { in.Records = append(in.Records, fullName("intranet", testfix.NAS.ID)) }, "", "two labels"},
+		{"full name not lower case", func(in *Input) { in.Records = append(in.Records, fullName("App.example.org", testfix.NAS.ID)) }, "", "lower case"},
+		{"full name without a node", func(in *Input) { in.Records = append(in.Records, fullName("app.example.org", 0)) }, "", "follows no node"},
+		{"full name of a missing node", func(in *Input) { in.Records = append(in.Records, fullName("app.example.org", 99)) }, "", "does not exist"},
+		{"full name with a fixed ip", func(in *Input) {
+			in.Records = append(in.Records, Record{Name: "app.example.org", IP: netip.MustParseAddr("10.77.1.200"), FQDN: true})
+		}, "", "with a fixed IP"},
+		{"full name that is an extra domain", func(in *Input) {
+			in.Domains = []string{"example.org"}
+			in.Records = append(in.Records, fullName("example.org", testfix.NAS.ID))
+		}, "", "an extra domain itself"},
+		{"full name defined twice", func(in *Input) {
+			in.Records = append(in.Records, fullName("app.example.org", testfix.NAS.ID), fullName("app.example.org", testfix.VPS1.ID))
+		}, "", "defined twice"},
+		{"too many full names", func(in *Input) {
+			for i := 0; i <= validate.MaxFQDNs; i++ {
+				in.Records = append(in.Records, fullName(fmt.Sprintf("a%02d.example.org", i), testfix.NAS.ID))
+			}
+		}, "", "more than 32"},
 		{"unknown mode", func(in *Input) { in.Nodes[3].Mode = "bridge" }, "nas", "unknown mode"},
 		{"container mode without a subnet", func(in *Input) { in.Nodes[3].Mode = proto.ModeContainer }, "nas", "no container subnet"},
 		{"phone with containers", func(in *Input) { in.Nodes[5].Containers = netip.MustParsePrefix("10.77.131.0/24") }, "phone", "no agent"},
@@ -972,6 +997,34 @@ func TestDNS(t *testing.T) {
 	for _, c := range mustCompute(t, in) {
 		if c.DNS != nil && strings.Join(c.DNS.Domains, ",") != "example.lan,home.arpa" {
 			t.Errorf("%s: domains %v", c.Node.Name, c.DNS.Domains)
+		}
+	}
+	// The full names (amendment A71) reach every resolver by name, each with
+	// the mesh address of the node it follows and none of them in the zone;
+	// one of a node that is not on the mesh is left out, and with none the
+	// section has none, so it hashes as before.
+	for _, c := range full {
+		if c.DNS != nil && c.DNS.FQDNs != nil {
+			t.Errorf("full names %v without any set", c.DNS.FQDNs)
+		}
+	}
+	for name, wantFull := range map[string]string{
+		"full":     "app.example.org=10.77.1.1 www.example.org=10.77.2.1",
+		"degraded": "app.example.org=10.77.1.1", // the laptop is disabled
+	} {
+		in = topology(name)
+		in.Records = append(in.Records, fullName("www.example.org", testfix.Laptop.ID), fullName("app.example.org", testfix.NAS.ID))
+		for _, c := range mustCompute(t, in) {
+			if c.DNS == nil {
+				continue
+			}
+			var got []string
+			for _, r := range c.DNS.FQDNs {
+				got = append(got, r.Name+"="+r.IP)
+			}
+			if strings.Join(got, " ") != wantFull || strings.Contains(names(c.DNS), "example.org") {
+				t.Errorf("%s, %s: full names %v beside the zone %s, want %s", name, c.Node.Name, got, names(c.DNS), wantFull)
+			}
 		}
 	}
 	// A disabled node's name, and an alias of it, resolve no more.

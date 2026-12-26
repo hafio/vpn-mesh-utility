@@ -138,3 +138,86 @@ func TestCustomDNSRecords(t *testing.T) {
 		t.Fatal("the removal was not audited")
 	}
 }
+
+// A record with a full name (amendment A71): the name reaches every config
+// outside the zone with the mesh address of the node it follows, and not at
+// all while that node is not on the mesh; it is refused without a node,
+// with a fixed IP, in the zone, and when it holds the server's address.
+func TestFullNameRecords(t *testing.T) {
+	h := meshHarness(t)
+	s, ctx, by := h.nodes(), context.Background(), Actor{Name: "user:ops", UserID: 1}
+
+	ch, err := s.AddRecord(ctx, by, RecordRequest{Name: " App.Example.ORG. ", Node: "nas", FQDN: true})
+	if err != nil || ch.Version == 0 {
+		t.Fatalf("full name of the nas = %+v, %v", ch, err)
+	}
+	// One of a node that is not on the mesh changes no config yet.
+	if ch, err = s.AddRecord(ctx, by, RecordRequest{Name: "work.example.org", Node: "laptop", FQDN: true}); err != nil || ch.Version != 0 {
+		t.Fatalf("full name of the unjoined laptop = %+v, %v", ch, err)
+	}
+	for _, n := range []string{"vps-1", "nas"} {
+		d := h.config(t, n).DNS
+		if len(d.FQDNs) != 1 || d.FQDNs[0] != (proto.Record{Name: "app.example.org", IP: "10.77.1.1"}) {
+			t.Errorf("%s holds the full names %+v, want app.example.org at the nas", n, d.FQDNs)
+		}
+		for _, r := range d.Records {
+			if strings.Contains(r.Name, "example") {
+				t.Errorf("%s has the full name %s in its zone", n, r.Name)
+			}
+		}
+	}
+	v, err := s.DNS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, e := range v.Records {
+		if e.FQDN {
+			rows = append(rows, strings.Join([]string{e.Name, e.IP, e.Node, map[bool]string{true: "custom"}[e.Custom],
+				map[bool]string{true: "live"}[e.Live]}, ","))
+		}
+	}
+	if want := []string{"app.example.org,10.77.1.1,nas,custom,live", "work.example.org,10.77.2.1,laptop,custom,"}; !slices.Equal(rows, want) {
+		t.Errorf("DNS page rows of full names:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Refused before the database: no transaction runs.
+	h.db.n.Store(0)
+	for _, c := range []struct {
+		req  RecordRequest
+		want string
+	}{
+		{RecordRequest{Name: "x.example.org", FQDN: true}, "follows a node"},
+		{RecordRequest{Name: "x.example.org", Node: "nas", IP: "10.77.1.9", FQDN: true}, "follows a node"},
+		{RecordRequest{Name: "intranet", Node: "nas", FQDN: true}, "two labels"},
+		{RecordRequest{Name: "x.example.org;id", Node: "nas", FQDN: true}, "name"},
+		{RecordRequest{Name: "x.example.org", Node: "NAS box", FQDN: true}, "node"},
+		{RecordRequest{Name: "mesh.example.com", Node: "nas", FQDN: true}, "holds the server's address mesh.example.com"},
+		{RecordRequest{Name: "example.com", Node: "nas", FQDN: true}, "holds the server's address mesh.example.com"},
+	} {
+		_, err := s.AddRecord(ctx, by, c.req)
+		refused(t, err, http.StatusBadRequest, c.want)
+	}
+	if n := h.db.n.Load(); n != 0 {
+		t.Fatalf("a refused request ran %d transactions", n)
+	}
+	// Refused by the store or the plan: nothing is written.
+	before := h.latestVersion(t)
+	_, err = s.AddRecord(ctx, by, RecordRequest{Name: "app.example.org", Node: "vps-1", FQDN: true})
+	refused(t, err, http.StatusConflict, "exists already")
+	_, err = s.AddRecord(ctx, by, RecordRequest{Name: "app.mesh", Node: "nas", FQDN: true})
+	refused(t, err, http.StatusConflict, "the mesh's zone")
+	_, err = s.AddRecord(ctx, by, RecordRequest{Name: "x.example.org", Node: "ghost", FQDN: true})
+	refused(t, err, http.StatusNotFound, "ghost")
+	if h.latestVersion(t) != before || h.audits(t, "dns.add") != 2 {
+		t.Fatalf("a refused change was written: version %d -> %d, %d audit rows", before, h.latestVersion(t), h.audits(t, "dns.add"))
+	}
+
+	// It is removed by its name, like any record.
+	if ch, err = s.RemoveRecord(ctx, by, "app.example.org"); err != nil || ch.Version == 0 {
+		t.Fatalf("remove = %+v, %v", ch, err)
+	}
+	if d := h.config(t, "nas").DNS; d.FQDNs != nil {
+		t.Fatalf("the removed full name is still served: %+v", d.FQDNs)
+	}
+}

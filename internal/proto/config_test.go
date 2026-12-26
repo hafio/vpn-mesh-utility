@@ -2,11 +2,13 @@ package proto_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/hafio/vpn-mesh-utility/internal/proto"
 	"github.com/hafio/vpn-mesh-utility/internal/testfix"
+	"github.com/hafio/vpn-mesh-utility/internal/validate"
 )
 
 // goldenConfig is the config whose canonical encoding and hash are pinned
@@ -82,6 +84,13 @@ func withDomains(c proto.NodeConfig, ds ...string) proto.NodeConfig {
 	return c
 }
 
+// withFQDNs is a spoke whose resolver holds full names (amendment A71).
+func withFQDNs(fs ...proto.Record) proto.NodeConfig {
+	c := withDomains(testfix.SpokeConfig(""), "example.lan")
+	c.DNS.FQDNs = fs
+	return c
+}
+
 func TestValidateAcceptsFixtures(t *testing.T) {
 	// A host-mode server whose containers are on the mesh: its firewall
 	// forwards to their bridge (amendment A37).
@@ -103,6 +112,8 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 	// The mesh's keepalive, which every hub sends (amendment A59).
 	kept := testfix.SpokeConfig("")
 	kept.HubKeepalive = proto.DefaultKeepalive
+	// Full names (amendment A71), one of them inside an extra domain.
+	named := withFQDNs(proto.Record{Name: "app.example.org", IP: "10.77.1.1"}, proto.Record{Name: "web.example.lan", IP6: "fd10:77::1:1"})
 	for name, c := range map[string]proto.NodeConfig{
 		"golden":                     goldenConfig(),
 		"testfix server":             testfix.ServerConfig(),
@@ -111,6 +122,7 @@ func TestValidateAcceptsFixtures(t *testing.T) {
 		"container-mode spoke":       testfix.ContainerSpokeConfig(),
 		"server with containers":     hosting,
 		"extra domains":              withDomains(testfix.SpokeConfig(""), "example.lan", "home.arpa"),
+		"full names":                 named,
 		"server with a policy":       firewalled,
 		"dual-stack spoke":           testfix.DualSpokeConfig(""),
 		"dual-stack spoke, exit":     testfix.DualSpokeConfig(testfix.VPS2.Name),
@@ -251,6 +263,37 @@ func TestValidateRejects(t *testing.T) {
 		{"dns domains unsorted", func(c *proto.NodeConfig) {
 			c.DNS = &proto.DNS{Zone: proto.DefaultZone, Domains: []string{"home.arpa", "example.lan"}}
 		}, "sorted"},
+		{"dns full name of one label", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "intranet", IP: "10.77.1.1"})
+		}, "dns.fqdns[0].name"},
+		{"dns full name in the zone", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "app.mesh", IP: "10.77.1.1"})
+		}, "the mesh's zone"},
+		{"dns full name not lower case", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "App.example.org", IP: "10.77.1.1"})
+		}, "lower case"},
+		{"dns full name that is an extra domain", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "example.lan", IP: "10.77.1.1"})
+		}, "an extra domain itself"},
+		{"dns full names unsorted", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "b.example.org", IP: "10.77.1.1"}, proto.Record{Name: "a.example.org", IP: "10.77.1.1"})
+		}, "sorted by name"},
+		{"dns full name twice", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "a.example.org", IP: "10.77.1.1"}, proto.Record{Name: "a.example.org", IP: "10.77.1.2"})
+		}, "each once"},
+		{"dns full name without an address", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "app.example.org"})
+		}, "dns.fqdns[0]: the record has no address"},
+		{"dns full name address", func(c *proto.NodeConfig) {
+			*c = withFQDNs(proto.Record{Name: "app.example.org", IP: "10.77.1.1;reboot"})
+		}, "dns.fqdns[0].ip"},
+		{"dns too many full names", func(c *proto.NodeConfig) {
+			var fs []proto.Record
+			for i := 0; i <= validate.MaxFQDNs; i++ {
+				fs = append(fs, proto.Record{Name: fmt.Sprintf("a%02d.example.org", i), IP: "10.77.1.1"})
+			}
+			*c = withFQDNs(fs...)
+		}, "at most 32"},
 		{"firewall bridge", func(c *proto.NodeConfig) { c.Firewall.Bridge = "docker0" }, "firewall.bridge"},
 		{"containers mode", func(c *proto.NodeConfig) { c.Containers = withMode("bridge") }, "containers.mode"},
 		{"containers subnet garbage", func(c *proto.NodeConfig) {

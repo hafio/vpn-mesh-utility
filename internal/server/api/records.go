@@ -26,7 +26,8 @@ type MeshChange struct {
 // DNSView is the mesh zone (spec S7.4).
 type DNSView struct {
 	Zone string `json:"zone"`
-	// Records are one per node, then the custom ones, each by name.
+	// Records are one per node, then the custom ones, each by name; a
+	// full name (amendment A71) is a custom one.
 	Records  []DNSEntry `json:"records"`
 	Upstream []string   `json:"upstream"`
 	// Domains are the extra domains (amendment A39).
@@ -53,15 +54,19 @@ type DNSEntry struct {
 	// Live is false while the name does not resolve: its node is not
 	// enrolled yet, or disabled.
 	Live bool `json:"live"`
+	// FQDN says Name is a full name (amendment A71), not one in the zone.
+	FQDN bool `json:"fqdn,omitempty"`
 }
 
 // RecordRequest adds a custom record: an alias of Node, or a fixed IP,
-// IPv6 address or both.
+// IPv6 address or both. FQDN makes Name a full name outside the zone
+// (amendment A71), which follows Node.
 type RecordRequest struct {
 	Name string `json:"name"`
 	Node string `json:"node,omitempty"`
 	IP   string `json:"ip,omitempty"`
 	IP6  string `json:"ip6,omitempty"`
+	FQDN bool   `json:"fqdn,omitempty"`
 }
 
 // DNS returns the mesh zone.
@@ -87,7 +92,7 @@ func (s *Nodes) DNS(ctx context.Context) (DNSView, error) {
 		}
 		var custom []DNSEntry
 		for _, r := range records {
-			e := DNSEntry{Name: r.Name, IP: r.IP, IP6: r.IP6, Custom: true, Live: true}
+			e := DNSEntry{Name: r.Name, IP: r.IP, IP6: r.IP6, Custom: true, Live: true, FQDN: r.FQDN}
 			if n, ok := byID[r.NodeID]; ok {
 				e.IP, e.IP6, e.Node, e.Live = n.MeshIP, n.MeshIP6, n.Name, live(n)
 			}
@@ -108,6 +113,9 @@ func (s *Nodes) DNS(ctx context.Context) (DNSView, error) {
 
 // AddRecord adds a custom record.
 func (s *Nodes) AddRecord(ctx context.Context, by Actor, req RecordRequest) (MeshChange, error) {
+	if req.FQDN {
+		return s.addFQDN(ctx, by, req)
+	}
 	name, err := validate.DNSName("name", req.Name)
 	if err != nil {
 		return MeshChange{}, invalid(err)
@@ -148,6 +156,45 @@ func (s *Nodes) AddRecord(ctx context.Context, by Actor, req RecordRequest) (Mes
 				rec.NodeID = n.ID
 			}
 			err := tx.InsertDNSRecord(&rec)
+			if errors.Is(err, store.ErrConflict) {
+				return errorf(http.StatusConflict, proto.CodeConflict, "a DNS record named %q exists already; remove it first", name)
+			}
+			return err
+		})
+	return meshChange(res, err)
+}
+
+// addFQDN adds a record with a full name (amendment A71): every node
+// answers the name with the mesh addresses of the node it follows. What
+// depends on the mesh's other settings is the planner's check to refuse: a
+// name in or around the zone, an extra domain's own name, one record too
+// many.
+func (s *Nodes) addFQDN(ctx context.Context, by Actor, req RecordRequest) (MeshChange, error) {
+	name, err := validate.FQDN("name", "", req.Name)
+	if err != nil {
+		return MeshChange{}, invalid(err)
+	}
+	if req.Node == "" || req.IP != "" || req.IP6 != "" {
+		return MeshChange{}, errorf(http.StatusBadRequest, proto.CodeBadRequest,
+			"record %q: a full name follows a node; name the node and give no fixed IP", name)
+	}
+	if _, err := validate.Name("node", req.Node); err != nil {
+		return MeshChange{}, invalid(err)
+	}
+	if host, ok := holdsServer(s.serverURL, name); ok {
+		return MeshChange{}, invalid(&validate.Error{Field: "name", Value: name,
+			Reason: "holds the server's address " + host + ", which every node must resolve without the mesh"})
+	}
+	rec := store.DNSRecord{Name: name, FQDN: true}
+	res, err := s.apply(ctx, Change{Actor: by.Name, UserID: by.UserID, Action: "dns.add", Target: name,
+		Detail: map[string]any{"node": req.Node, "fqdn": true}},
+		func(tx *store.MeshTx, _ *Change) error {
+			n, err := nodeByName(tx, req.Node, "node")
+			if err != nil {
+				return err
+			}
+			rec.NodeID = n.ID
+			err = tx.InsertDNSRecord(&rec)
 			if errors.Is(err, store.ErrConflict) {
 				return errorf(http.StatusConflict, proto.CodeConflict, "a DNS record named %q exists already; remove it first", name)
 			}
