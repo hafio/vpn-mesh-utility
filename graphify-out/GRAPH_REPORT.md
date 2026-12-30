@@ -1,7 +1,7 @@
-# Graph Report - vpn-mesh-utility  (2026-12-26)
+# Graph Report - vpn-mesh-utility  (2026-12-30)
 
 ## Corpus Check
-- 403 files · ~545,212 words
+- 403 files · ~545,371 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 24 file(s) not represented in the graph (top: .tmpl 18, (none) 5, .service 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9b8ce77a`
+- Built from commit: `2f8260f2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -192,20 +192,29 @@
 10. `runner` - 62 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `2. Enroll the hub nodes` --references--> `ui`  [INFERRED]
+  docs/operations.md → internal/server/ui/dns.go
 - `Mesh view` --references--> `NodeConfig`  [INFERRED]
   docs/agent-protocol.md → internal/proto/config.go
 - `Releases` --references--> `plan`  [INFERRED]
   docs/developer.md → internal/server/planner/planner.go
-- `2. Enroll the hub nodes` --references--> `ui`  [INFERRED]
-  docs/operations.md → internal/server/ui/dns.go
-- `Add a validator` --references--> `mask()`  [INFERRED]
-  docs/developer.md → internal/validate/validate.go
-- `A node's agent as a Swarm service` --references--> `checkStackSample()`  [INFERRED]
-  docs/security.md → deploy/samples_test.go
+- `The host firewall` --references--> `TestForwardingPolicies()`  [INFERRED]
+  docs/security.md → internal/agent/firewall/firewall_test.go
+- `Several meshes on one host` --references--> `TestTwoMeshes()`  [INFERRED]
+  docs/security.md → test/e2e/meshes_test.go
 
 ## Import Cycles
-- 2-file cycle: `internal/proto/config_test.go -> internal/proto/release_test.go -> internal/proto/config_test.go`
+- 2-file cycle: `internal/agent/apply/apply_test.go -> internal/agent/apply/enforce_test.go -> internal/agent/apply/apply_test.go`
+- 2-file cycle: `internal/agent/apply/apply_test.go -> internal/agent/apply/hearing_test.go -> internal/agent/apply/apply_test.go`
+- 2-file cycle: `internal/agent/apply/apply_test.go -> internal/agent/apply/marks_test.go -> internal/agent/apply/apply_test.go`
+- 2-file cycle: `internal/agent/apply/enforce_test.go -> internal/agent/apply/hearing_test.go -> internal/agent/apply/enforce_test.go`
+- 2-file cycle: `internal/agent/apply/enforce_test.go -> internal/agent/apply/marks_test.go -> internal/agent/apply/enforce_test.go`
+- 2-file cycle: `internal/agent/apply/hearing_test.go -> internal/agent/apply/marks_test.go -> internal/agent/apply/hearing_test.go`
+- 2-file cycle: `internal/agent/exitmode/direct_test.go -> internal/agent/exitmode/exitmode_test.go -> internal/agent/exitmode/direct_test.go`
+- 2-file cycle: `internal/agent/exitmode/exitmode_test.go -> internal/agent/exitmode/marks_test.go -> internal/agent/exitmode/exitmode_test.go`
+- 2-file cycle: `internal/agent/policy/nft_other_test.go -> internal/agent/policy/policy_test.go -> internal/agent/policy/nft_other_test.go`
 - 2-file cycle: `internal/proto/config_test.go -> internal/testfix/testfix.go -> internal/proto/config_test.go`
+- 2-file cycle: `internal/proto/config_test.go -> internal/proto/release_test.go -> internal/proto/config_test.go`
 - 2-file cycle: `internal/proto/sign_test.go -> internal/testfix/testfix.go -> internal/proto/sign_test.go`
 - 2-file cycle: `internal/agent/agentfake/agentfake.go -> internal/agent/exitmode/exitmode_test.go -> internal/agent/agentfake/agentfake.go`
 - 2-file cycle: `internal/agent/agentfake/agentfake.go -> internal/agent/exitmode/marks_test.go -> internal/agent/agentfake/agentfake.go`
@@ -213,15 +222,6 @@
 - 2-file cycle: `internal/agent/agentfake/agentfake_test.go -> internal/agent/policy/policy_test.go -> internal/agent/agentfake/agentfake_test.go`
 - 2-file cycle: `internal/agent/agentfake/agentfake_test.go -> internal/agent/exitmode/exitmode_test.go -> internal/agent/agentfake/agentfake_test.go`
 - 2-file cycle: `internal/agent/agentfake/agentfake_test.go -> internal/agent/exitmode/marks_test.go -> internal/agent/agentfake/agentfake_test.go`
-- 2-file cycle: `internal/agent/apply/apply_test.go -> internal/agent/apply/enforce_test.go -> internal/agent/apply/apply_test.go`
-- 2-file cycle: `internal/agent/apply/apply_test.go -> internal/agent/apply/hearing_test.go -> internal/agent/apply/apply_test.go`
-- 2-file cycle: `internal/agent/apply/apply_test.go -> internal/agent/apply/marks_test.go -> internal/agent/apply/apply_test.go`
-- 2-file cycle: `internal/agent/apply/enforce_test.go -> internal/agent/apply/hearing_test.go -> internal/agent/apply/enforce_test.go`
-- 2-file cycle: `internal/agent/apply/enforce_test.go -> internal/agent/apply/marks_test.go -> internal/agent/apply/enforce_test.go`
-- 2-file cycle: `internal/agent/apply/hearing_test.go -> internal/agent/apply/marks_test.go -> internal/agent/apply/hearing_test.go`
-- 2-file cycle: `internal/agent/exitmode/exitmode_test.go -> internal/agent/exitmode/marks_test.go -> internal/agent/exitmode/exitmode_test.go`
-- 2-file cycle: `internal/agent/exitmode/direct_test.go -> internal/agent/exitmode/exitmode_test.go -> internal/agent/exitmode/direct_test.go`
-- 2-file cycle: `internal/agent/policy/nft_other_test.go -> internal/agent/policy/policy_test.go -> internal/agent/policy/nft_other_test.go`
 - 3-file cycle: `internal/proto/names_test.go -> internal/proto/policy_test.go -> internal/testfix/trust.go -> internal/proto/names_test.go`
 - 3-file cycle: `internal/proto/names_test.go -> internal/proto/session_test.go -> internal/testfix/trust.go -> internal/proto/names_test.go`
 
@@ -787,17 +787,17 @@ Nodes (11): Health(), SharesLine(), writeHTML(), pages, dashboardData, nodeForm,
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `17. Amendments` connect `ui` to `env`, `Slot`, `net/netip.Addr`, `deploy_test.go`, `Name`, `meshctl — Design Spec`, `.AddMesh`, `Open`, `Store`, `direct_test.go`?**
-  _High betweenness centrality (0.026) - this node is a cross-community bridge._
+- **Why does `Command reference` connect `Command reference` to `README.md`, `meshctl/main.go`?**
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
 - **Are the 388 inferred relationships involving `Agent (`internal/agent/...`)` (e.g. with `.Flush()` and `.SetReplaceErr()`) actually correct?**
   _`Agent (`internal/agent/...`)` has 388 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `github.com/hafio/vpn-mesh-utility`, `NO_COLOR` to the rest of the system?**
   _2 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `ui/ui_test.go` be split into smaller, more focused modules?**
   _Cohesion score 0.0741131084950684 - nodes in this community are weakly interconnected._
-- **Why does `Net` connect `Net` to `ui/ui_test.go`, `net/netip.Addr`, `Container`, `Sync`, `net/netip.Prefix`, `Net`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **Why does `TestCommandsDoc()` connect `meshctl/main.go` to `testing.T`, `Command reference`, ``cmd/meshctl``?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **Should `WGKey` be split into smaller, more focused modules?**
   _Cohesion score 0.08281573498964803 - nodes in this community are weakly interconnected._
-- **Why does `Command reference` connect `Command reference` to `README.md`, `meshctl/main.go`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Why does `Slot` connect `Slot` to `ui/ui_test.go`, `Name`, `newClient`, `Open`, `api`, `Sync`, `ui`, `testing.T`, `Registration`, `Host`, `netlinkNet`, `Sync`, `rulesFor`, `serveRuntime`, `context.Context`, `splitExit`, `Net`, `Firewall`, `net/netip.Addr`, `newSplitExit`, `Input`, `state.Dir`, `Deps`, `env`, `fakeServer`, `errorf`, `direct_test.go`?**
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._

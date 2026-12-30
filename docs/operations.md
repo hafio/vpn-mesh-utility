@@ -330,6 +330,17 @@ when the hubs or the phone's hub change, the phone shows `profile out of date` u
 a new one. It shows `tunnel on` while a hub hears from it (a packet within two of the phone's
 keepalives: 39 s at the default 20 s), `idle` otherwise.
 
+**A laptop's hotspot.** meshctl does not manage the Mobile hotspot of a Windows laptop: a device
+on it is not a node, its lookups go to Windows' own relay (the `SharedAccess` service) and not to
+the mesh's resolver, and its traffic leaves through the connection the hotspot's settings share,
+normally the LAN or Wi-Fi, whatever exit the laptop uses. A phone with its own profile works
+through such a hotspot, also while the laptop's exit is on: its tunnel runs to its hub, and its
+lookups go to that hub's resolver. That is the way to put a hotspot device on the mesh or behind
+an exit. Windows can be made to share `wg0` instead while exit mode is on (its tethering API takes
+it; Settings may not list it): the hotspot's devices then reach the mesh and the exit as this
+laptop, and the mesh firewall cannot tell them from it. Section 12 has the row for a hotspot whose
+devices resolve no names.
+
 **Safe apply.** On a hub node every pushed change has to prove the server is still reachable:
 if no heartbeat is answered within 60 s of applying it, the agent puts the previous config back.
 The node then shows `rolled back` (red on the dashboard; `node show` says why) and stays on the
@@ -1062,6 +1073,8 @@ connection by name.
 | `phone ... cannot dial its relay hub` | the hub it relays through is in the other address family: `node set phone --hub <one of the hubs the message lists>`, or `--family dual` |
 | a phone shows `profile out of date` | the hubs or its hub changed under its static profile: make a new profile and import it |
 | a phone resolves nothing while its tunnel is on | its profile sends every lookup to its hub's resolver: that hub is down, or the phone's hub changed (make a new profile) |
+| devices on a Windows laptop's Mobile hotspot get an address and reach `1.1.1.1`, but resolve no names | Windows' sharing service (`SharedAccess`) did not start its DNS relay when the hotspot was turned on again: the devices are given no DNS server, and `192.168.137.1` does not answer. Turn the hotspot off, run `sc.exe stop SharedAccess` in an elevated PowerShell, wait until `Get-Service SharedAccess` shows `Stopped`, run `Start-Service SharedAccess`, and turn the hotspot on again. The service also serves Hyper-V's Default Switch, so its machines may lose their network for a moment. meshctl does not touch the service (section 4, "A laptop's hotspot"). Test from a device on the hotspot: a lookup from the laptop itself does not tell. Until then a device works with its own profile, or with a DNS server set by hand on it |
+| devices on a Windows laptop's Mobile hotspot do not use the exit the laptop uses | the hotspot shares the connection chosen in its settings, whatever `meshctl exit` says: give the device its own profile with that exit (section 4, "Phones" and "A laptop's hotspot") |
 | `fetch the mesh view failed; will retry` | the server is unreachable (the node shows its cached view meanwhile), or older than the agent and has no mesh view yet: upgrade the server |
 | `this reader fell behind the log and was dropped` | `meshctl logs -f` was read too slowly (a paused terminal); run it again |
 | `the local UI is not running: ... address already in use` | another program has port 7443: `agent run --ui-listen 127.0.0.1:<port>` (and forward that port) |
